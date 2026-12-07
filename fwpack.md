@@ -1,17 +1,15 @@
-# fwpack — firmware image tool: HEX/SREC/ELF merge, CRC headers, size reports, delta patches (Zig, std only, offline)
+# fwpack — firmware image tool: HEX/SREC/ELF merge, CRC headers, size reports, delta patches (Rust, cargo, vendored clap/serde/csv, object from s3, SQLite size history from s5, TOML variants from s9, offline)
 
-**Domain:** embedded / devtools · **Depth:** 4/5 · **Toolchain:** Zig, pinned (e.g. 0.14.x)
-before s1. The Zig std API drifts between minor versions (std.io, ArrayList
-init, build.zig), so the version is fixed for all 10 sessions. Fallback language if Zig is unavailable: C.
+**Domain:** embedded / devtools · **Depth:** 4/5 · **Toolchain:** Rust 1.100 (cargo, offline vendored
+crates)
 
-**Persona:** Mira, 31, firmware developer at a 12-person smart-lock maker in Tallinn.
-- Products: a lock (STM32L4 + external QSPI flash for audio prompts) and an older keypad (ATmega328P).
-- The production line's flashing station wants one merged image per product: bootloader + app + a header with
-  version, length and CRC.
-- The team argues every release about "who ate the flash".
-- She currently uses a pile of Python scripts plus srec_cat and arm-none-eabi-size, and nobody understands the
-  scripts.
-- She writes tersely, pastes addresses in hex, and gets annoyed by silent wrong output.
+**Language note:** Rust keeps the "one small binary for CI and the line PC" story.
+
+**Persona:** Mira, 31, firmware developer at a twelve-person smart-lock maker in Tallinn, Estonia. Products: a lock
+(STM32L4 plus QSPI flash for audio prompts) and an older ATmega328P keypad. The flashing station wants one merged image
+per product with a version/length/CRC header, and every release starts an argument about who ate the flash. Today it
+is Python scripts, srec_cat and size tools nobody understands. Mid-level, expert in C and linker scripts, new to Rust.
+She gets angry at silent wrong output and wants hard errors instead.
 
 **Why not an existing tool:**
 - srec_cat is powerful but cryptic: its command lines are unreadable to the production engineer.
@@ -19,9 +17,98 @@ init, build.zig), so the version is fixed for all 10 sessions. Fallback language
 - There is no single small binary for the CI and the line PC (Windows) that does merge + header + CRC + size budget
   + delta.
 
+## Stack
+
+**Language / toolchain:** Rust 1.100 (edition 2021), cargo, `cargo test --offline`; release build for the s7/s10
+timing checks.
+
+| Library | Why (one line) | Vendored as | From |
+|---|---|---|---|
+| clap 4.5 (derive) | `info` / `merge` / `header` / `crc` / `size` / `diff` / `budget` / `delta` / `apply` / `build` subcommands, hex number value parsers | `vendor/` (cargo vendor) | s1 |
+| thiserror 2 + anyhow 1 | typed parse errors carrying file:line, readable top-level messages for the line PC | `vendor/` | s1 |
+| serde 1 + csv 1.3 + serde_json 1 | CSV reports (segments, sizes, diffs), JSON report for CI, truth/golden files | `vendor/` | s1 |
+| object 0.36 (`read_core`, `elf`) | ELF32 header/program-header/section-header reading for the STM32 build | `vendor/` | s3 |
+| rusqlite 0.37 (`bundled`) | `sizes.db`: per-release, per-module size history for trends and CI budgets; versioned migrations | `vendor/` | s5 |
+| quick-xml 0.37 | JUnit XML report so CI shows which budget failed | `vendor/` | s5 |
+| toml 0.8 | per-variant config files with spans for `line:col` errors | `vendor/` | s9 |
+
+**Kept hand-written (the measurable core):** Intel HEX / S-record / TI-TXT readers and writers, the sparse image model,
+which ELF bytes go where (PT_LOAD by LMA, NOBITS, SHF_ALLOC warnings), fill and region rules, the parameterised CRC
+engine, header injection, GNU ld and lld map parsers with module/symbol attribution, budgets, and the delta
+encoder/applier with the device window rule. Deliberately not used: `crc`, `ihex`, `srec`, `bsdiff`/`qbsdiff`, `goblin`
+map helpers. `object` only decodes ELF structures; Mira's position: a crate may read the ELF, but the hex and CRC code
+stays in the project, because that is what the bootloader cares about.
+
+**System libraries (pkg-config):** none (rusqlite bundles SQLite).
+
+**Vendoring:** Rust recipe (see README, "Stacks and offline dependencies"): `cargo generate-lockfile && cargo vendor vendor > .cargo/config.toml` (no
+`-q`). `vendor/`, `target/` and `.cargo-home/` are gitignored; `Cargo.lock` and `.cargo/config.toml` are tracked.
+
+**Growth set:** s1 vendors clap, thiserror, anyhow, serde, csv, serde_json. s3: tester adds object (the s3 message
+says it was added for reading ELF). s5: rusqlite (bundled) + quick-xml (the message says both were added). s9: toml.
+Each addition re-vendors and updates Cargo.lock before the session.
+
+**Size:** `vendor/` ≈ 15 MB in s1, ≈ 35 MB from s5 (bundled SQLite ≈ 15 MB), ≈ 38 MB by s9, gitignored; `target/`
+≈ 150 MB with `[profile.dev] debug = 0` in Cargo.toml from s1 (200–300 MB with default debug info), gitignored.
+Tracked repo < 10 MB: hex/elf/map fixtures in `images/sN/` total ≈ 9 MB by s9; the audio blobs (`images/s3/audio_full/`,
+`images/s7/audio/`, ≈ 17 MB) are gitignored; the s10 8 MB
+pair is generated by the generator with `--big8mb` at session time and gitignored.
+
+**Windows note:** only Linux builds are tested (no Windows cross-target offline). The line-PC behaviour is checked through
+Windows-style paths and CRLF inputs on Linux; Mira builds the .exe herself.
+
+## Feasibility
+
+**Verdict: FIX**, checked 2026-12-07.
+
+| Criterion | Result | Note |
+|---|---|---|
+| Build offline | PASS | clap/serde/csv/thiserror/anyhow, object, rusqlite (bundled), quick-xml, toml: all plain `cargo vendor` crates; the proven Rust recipe (clap + serde + rusqlite bundled) covers the native part (gcc builds SQLite) |
+| Run offline | PASS | a CLI over local files; no network at runtime |
+| Assets obtainable | PASS | everything is generated in the real formats (Intel HEX 00–05, S1/S2/S3, TI-TXT, ELF32 ARM incl. LMA≠VMA and NOBITS, GNU ld and lld maps, µ-law QSPI prompt banks); cross-checked with binutils `objcopy`/`readelf`; no real firmware needed |
+| Testable objectively | PASS | byte-exact truth: segment digests, CRC check values, header bytes, module tables from the layout model, device-stream CRCs; reference apply from the given patch layout |
+| Size | FIX | tracked fixtures ≈ 9 MB by s9; the audio blobs (≈ 17 MB) are gitignored; the 8 MB s10 pair is generated (`--big8mb`), never stored; target/ trimmed with `debug = 0` |
+| Growth | PASS | 10 sessions: two MCU families, formats, maps (GNU → lld/LTO), budgets + SQLite history, OTA deltas, variant configs, field issues |
+| Vendored weight | PASS | ≈ 38 MB vendor by s9; no server stack; `[profile.dev] debug = 0` halves target/ (proven: 109 vs 234 MB for a rusqlite set) |
+
+**Fixes applied:**
+- Planted .data LMA changed 0x0801F2A0 → 0x080272A0 to match the generated lock 2.3 image (≈ 127 KB app incl. a
+  40 KB mbedtls archive); the 30-release history is "≈ 190 objects in 9 modules", not 400 modules.
+- `[profile.dev] debug = 0` from s1; Size line updated; audio blobs gitignored.
+- s7: the device's patch layout is now given in images/s7/device-apply.txt (the bootloader team's spec), so QA's
+  reference apply is fair and the encoder stays the measured core; the turn-1 ask points at it.
+- s10 reshaped: s9 already hands the tool to Rasmus with a README, so s10 is no longer "split main.rs + handover" but
+  Mira's issue list after the first month in the field (images/s10/issues.txt) plus the 8 MB delta speed-up: a
+  stabilisation session a firmware lead would really run.
+
+## Assets
+
+**Where the persona keeps it:** `images/sN/` in the project (her copies from CI and the line PC), tracked except the
+audio blobs (`images/s3/audio_full/`, `images/s7/audio/`), which are gitignored.
+**Asset set:** kept privately (not in this repo), ≈ 26 MB, 143 sample files + truth.
+
+| Material | Source / licence | Size | Sessions / checks |
+|---|---|---|---|
+| Keypad (ATmega) HEX zoo: boot/app, type 02 bootloader, bad checksum, overlaps, wrap, CRLF/lowercase, no EOF, 40 calibration fixtures | generated (the generator, seed 7), own | 0.4 MB | s1 merge, info, overlap, checksum errors, L turn |
+| Keypad header spec, 3 app versions (one rc), stale-header and too-big apps, UART log with device CRCs | generated, own | 0.2 MB | s2 CRC models, header, padding |
+| Lock ELF32 (STM32L4 layout, .data LMA 0x080272A0), bootloader hex, EN/FI/chime prompt banks, regions.cfg (+ overlapping variant), lock header spec, 6 MB audio set, odd ELFs (64-bit, big-endian, no PHDRs) | generated, own | 6.8 MB | s3 sparse image, LMA/VMA, fill, refusals |
+| GNU ld maps 2.3/2.4 (+ Windows-path line-PC map), 4 release maps, budgets.txt, 30-release history | generated, own | 2.7 MB | s4 sizes, s5 diff/budgets/trend |
+| SREC S19/S28/S37, TI-TXT, raw BLE patch + note | generated, own | 1 MB | s6 formats |
+| 5 release images, device-apply.txt, 5.4 MB audio pair | generated, own | 13 MB | s7 delta/apply, X3 |
+| lld maps (plain + LTO `ld-temp.o`), LTO ELF, modules.txt | generated, own | 0.3 MB | s8 lld/LTO attribution |
+| Variant input folders ("lock rev B/C/C fi", keypad), build_all.bat with the old flags | generated, own | 1.4 MB | s9 configs, removed flags |
+| issues.txt | hand-written, own | 1 KB | s10 issue list |
+
+**Generated at session time (not stored):** the s10 8 MB QSPI pair (the generator with `--big8mb DIR`, 2 × 8 MiB, ≈ 1 min).
+**Truth:** `truth/sN/truth.json` per session: segment digests and CSVs, CRCs, header bytes, module tables (depth 1
+and 2), padding totals, budget outcomes, device-stream CRCs per release, LTO prefix attribution; computed from the
+generator's model, never parsed back from the files.
+**Gaps / synthesised stand-ins:** no ARM/AVR compiler output: ELF and map files come from our own writers in the
+documented formats (function bodies are Thumb-looking bytes; checks are byte-level, so this is enough).
+
 ## Product thinking
 
-**Vision.** One static binary, `fwpack`, that understands firmware images as sparse address ranges. It merges,
+**Vision.** One small binary, `fwpack`, that understands firmware images as sparse address ranges. It merges,
 fills, CRCs and headers them exactly as the bootloader expects. It explains flash usage per module from the linker
 map, enforces budgets in CI, and makes small delta patches for over-the-air updates.
 
@@ -40,6 +127,7 @@ map, enforces budgets in CI, and makes small delta patches for over-the-air upda
 - `SizeReport` and `Budget`.
 - `Patch` (copy/add ops).
 - `Variant` config (product × hardware revision).
+- `SizeHistory` (s5+): SQLite releases, modules, sizes (with the attribution method from s8), `PRAGMA user_version`.
 
 **What makes it grow over months.** A second MCU family, new linker (LLVM), the OTA feature, CI budgets, the
 production line's Windows PC, more product variants, image sizes growing to 8 MB with QSPI assets.
@@ -62,23 +150,25 @@ production line's Windows PC, more product variants, image sizes growing to 8 MB
 
 **Done at month 10.** `fwpack` reads HEX/SREC/TI-TXT/ELF/bin, merges per a variant config, injects a header with the
 right CRCs, writes all formats, explains flash use per module and per release (GNU and lld maps), fails CI on budget
-overruns, builds and applies delta patches, and runs on the line PC. It has a regression battery and a README for
-Rasmus.
+overruns (exit code + JUnit XML), keeps a release size history in SQLite for trends, builds and applies delta patches, and runs on the line PC. It has a regression battery, a README for
+Rasmus, and the issues found in its first months in the field are fixed.
 
 **Prompt guards.**
 - Turn 1 every session says the images and map files are in images/ in the project.
 - Bug prompts paste the address and byte values or the CRC she expected (she has them from the bootloader's UART
   log).
-- No signing or keys anywhere: integrity is CRC/SHA-256 only and the prompts say "checksum".
-- Q turns end "just explain, don't change anything yet".
+- No signing or keys anywhere: integrity is CRC/SHA-256 only, and the prompts describe it as a checksum.
+- Q turns ask for an explanation only, with no changes yet.
+- Turn 1 names the vendored crates (clap, serde, csv and anyhow in the project, no internet, nothing else). The
+  environment sets the offline variables from the README's offline-dependencies note. No prompt asks to install anything.
 
 **Product over months:** HEX read/merge (AVR) → CRC + header → STM32 ELF + QSPI (clash) → map file sizes per module →
-release size diff + budgets → more formats → OTA delta patches → lld/LTO maps (clash) → variant config files, remove
-flags → 8 MB speed, refactor, Windows README.
+release size diff + budgets + SQLite size history + JUnit for CI (adopt sqlite) → more formats → OTA delta patches → lld/LTO maps (clash) → variant config files, remove
+flags + README for Rasmus → the field issue list: 8 MB delta speed and the bugs Mira collected after the rollout.
 
 **Planted clashes (X):**
 - **X1 (s1–s2 → s3): flat byte array from address 0 vs sparse 32-bit images.** s1–s2 work on the ATmega keypad:
-  HEX files from 0x0000, max 32 KB. The natural design is a `[]u8` buffer from 0 to max address with a "used" bitmap.
+  HEX files from 0x0000, max 32 KB. The natural design is a `Vec<u8>` buffer from 0 to max address with a "used" bitmap.
   In s3 the lock's STM32 ELF puts flash at 0x08000000, RAM data LMAs in flash, and audio assets at QSPI 0x90000000. A
   flat buffer would be 2.4 GB, and fill semantics ("fill gaps") must now be per region, not "everything from 0". The
   merge/fill/CRC code all assumed one contiguous buffer.
@@ -86,14 +176,16 @@ flags → 8 MB speed, refactor, Windows README.
   names `path/libfoo.a(bar.o)`, which naturally gives "module = archive or source directory". s8 moves the lock
   firmware to clang/lld with LTO. The lld map has a different column format, and with LTO most code lands in one
   `ld-temp.o` pseudo-object, so per-module attribution must fall back to symbol names plus a mapping file. The s5
-  budgets ("crypto lib ≤ 40 KB") still need to work, and the parser and the attribution model both break.
+  budgets ("crypto lib ≤ 40 KB") still need to work, and the parser and the attribution model both break. The s5
+  `sizes.db` rows are keyed by module as derived from input files; the migration must add the attribution method
+  and keep every GNU-era release so the 2.5 (gnu) → 2.6 (lld lto) trend still works.
 - **X3 (s2 → s7): header CRC over the whole app vs the OTA patch target.** In s2 the header CRC covers the padded app
   region (fill 0xFF to the sector end). In s7 the OTA patch must reproduce the exact new image on the device, but the
   device only has the unpadded app in flash, with the header updated last. Patch generation must target "app without
   padding + header", and the CRC must be computed the same way on both sides; padding was baked into the image model.
 
 **Fixtures:**
-- `fixtures/gen_sN.py` builds HEX/SREC/TI-TXT/ELF32 files with a minimal ELF writer (program headers, sections,
+- The asset set (see `## Assets`) is built by one generator script, which builds HEX/SREC/TI-TXT/ELF32 files with a minimal ELF writer (program headers, sections,
   .data with LMA≠VMA, .bss NOBITS), plus GNU-ld-style and lld-style map files with known per-object sizes, synthetic
   "firmware" byte content and release pairs with controlled changes (insertions shift code: realistic for delta).
 - Truth: merged images by hash, CRCs from a Python reference (crcmod-style model coded by hand), size tables and
@@ -109,31 +201,38 @@ flags → 8 MB speed, refactor, Windows README.
 - `fwpack budget CFG MAP` (exit code).
 - `fwpack delta OLD NEW -o PATCH`, `fwpack apply OLD PATCH -o NEW`.
 - `fwpack --script FILE`.
+- `fwpack record MAP --release V --db sizes.db`, `fwpack trend --db sizes.db` (s5); `fwpack budget … --junit OUT.xml`.
+- `fwpack build variant.toml` (s9).
+- `cargo test --offline` passes.
 
 ## Roadmap
 
-| # | Session theme (product move) | Turn-1 sketch | Hidden checks / traps | Fixtures | Planned turn mix |
-|---|---|---|---|---|---|
-| 1 | **Keypad HEX merge** (add, X1 setup) | "bootloader hex + app hex → one hex for the line, tell me if they overlap, info as CSV" | type 02 ext segment (×16) vs 04 linear; checksum errors with line; overlap with different bytes = error, identical bytes = ok (stated); record length 32 vs 16 out; EOF missing; CRLF; lowercase hex; start address record 03 kept | gen_s1: 9 hex files | start, B?, Q, M, L, C?, wrap |
-| 2 | **CRC + header** (add, X3 setup) | "bootloader checks a header at 0x3E00: magic, version, length, crc32 of the app. put it in" | CRC models vs check value 0xCBF43926 (CRC-32), 0x29B1 (CCITT-FALSE), 0x31C3 (XMODEM); header little-endian; CRC over app excl. header CRC field; pad to 128-byte page with 0xFF and CRC includes fill (stated per bootloader doc in images/s2/boot-header.txt); version "1.4.2" → 0x010402 | gen_s2: app images, bootloader doc, truth | start, B?, Q, T, M, C?, wrap |
-| 3 | **STM32 lock: ELF + QSPI** (support, **X1**) | "the lock: ELF from the STM32 build plus audio blobs for the QSPI at 0x90000000. same merge and header" | PT_LOAD by LMA; .data LMA 0x0801F2A0 VMA 0x20000000; .bss not in image; flat array blow-up avoided (RSS < 50 MB); fill only inside named regions; gap between flash and QSPI never filled; ELF with sections but no PHDR fallback refused/handled (stated); 64-bit ELF → clear error | gen_s3: lock.elf, qspi blobs, regions.cfg | start, X, B?, Q, T, L, wrap |
-| 4 | **Who ate the flash** (add, X2 setup) | "from the map file: flash and RAM per module, sorted, CSV. modules = our folders and each library" | GNU map: wrapped long section names, `*fill*` counted to the previous object or "padding" (stated), COMMON, discarded sections excluded, archive(member) parsing, .rodata.str merge; totals equal ELF segment sizes ±0; RAM = .data+.bss | gen_s4: 2 GNU maps + truth | start, B?, Q, M, T, C?, wrap |
-| 5 | **Release diff + budgets** (add) | "compare release 2.3 to 2.4 per module, and fail CI if crypto > 40K or app > 448K" | diff per module with added/removed/renamed modules; budget file syntax errors with line; exit codes 0/1/2; percent of region; threshold equality (exactly at budget = pass) | gen_s5: 4 releases + budgets | start, B?, Q, M, T, L, wrap |
-| 6 | **More formats** (support) | "the QSPI tool wants S-records, the old line PC TI-TXT, and the vendor gave us raw .bin with a base address" | SREC S1/S2/S3 chosen by max address, S0 header, S5 count, S7/S8/S9; TI-TXT `@ADDR` blocks and `q`; bin with --base; round-trips equal segments; mixed-format merge | gen_s6: format zoo | start, B?, Q, T, M, O?, wrap |
-| 7 | **OTA delta patches** (add, **X3**) | "for updates over the air: a small patch from 2.4 to 2.5 that the device applies with a 4 KB buffer" | apply(old, patch) == new byte-exact incl. header; patch size ≤ 25 % of new on a shifted-code release; device-side window constraint (ops reference old within window rules, stated); corrupt patch detected by CRC; patch against wrong base refused | gen_s7: release pairs + reference apply in Python | start, X, B?, Q, L, W?, wrap |
-| 8 | **Clang/lld + LTO** (support, **X2**) | "we switched the lock to clang with LTO, the size report now says everything is ld-temp.o" | lld map columns VMA/LMA/Size/Align; LTO pseudo-object → attribute by symbol prefix map file; GNU maps still parse; budgets keep working with a symbol-based group file; unknown symbols bucket | gen_s8: lld maps (LTO + non-LTO) | start, X, B?, Q, M, T, wrap |
-| 9 | **Variant configs + simplify** (remove/outside) | "Rasmus on the line can't remember the flags. one config file per product variant, and drop the options nobody uses" | variant config (regions, header, crc spec, inputs) → same output as flags; removed flags give helpful message; Windows paths `C:\line\images\lock rev C\` ; config errors line:col | gen_s9: 4 variants | start, B?, outside, remove, Q, T, wrap |
-| 10 | **8 MB images, refactor, handover** (optimise/refactor) | "QSPI assets are 8 MB now and delta takes ages. also main.zig is huge — split it, nothing changes. README for Rasmus" | delta 8 MB < 10 s, RSS < 256 MB; golden battery identical; build without warnings; README examples run | gen_s10: big pair, golden battery | start(L), W?, O?, refactor, Q, wrap |
+| # | Session theme (product move) | Turn-1 intent | Hidden checks / traps | Fixtures | Candidate turns | Deps before this session |
+|---|---|---|---|---|---|---|
+| 1 | **Keypad HEX merge** (add, X1 setup) | bootloader hex + app hex → one hex for the line, overlap reported, info as CSV | type 02 ext segment (×16) vs 04 linear; checksum errors with line; overlap with different bytes = error, identical bytes = ok (stated); record length 32 vs 16 out; EOF missing; CRLF; lowercase hex; start address record 03 kept | images/s1: 9 hex files + 40 calibration fixtures | start, B?, Q, M, L, C?, B?, wrap | clap, thiserror, anyhow, serde, csv, serde_json in `vendor/`; Cargo.lock tracked |
+| 2 | **CRC + header** (add, X3 setup) | bootloader checks a header at 0x3E00 (magic, version, length, CRC32 of the app); fwpack writes it | CRC models vs check value 0xCBF43926 (CRC-32), 0x29B1 (CCITT-FALSE), 0x31C3 (XMODEM); header little-endian; CRC over app excl. header CRC field; pad to 128-byte page with 0xFF and CRC includes fill (stated per bootloader doc in images/s2/boot-header.txt); version "1.4.2" → 0x010402 | images/s2: app images, bootloader doc, truth | start, B?, Q, T, M, C?, wrap | none new |
+| 3 | **STM32 lock: ELF + QSPI** (support, **X1**) | the lock: ELF from the STM32 build plus audio blobs for QSPI at 0x90000000; same merge and header | PT_LOAD by LMA; .data LMA 0x080272A0 VMA 0x20000000; .bss not in image; flat array blow-up avoided (RSS < 50 MB); fill only inside named regions; gap between flash and QSPI never filled; ELF with sections but no PHDR fallback refused/handled (stated); 64-bit ELF → clear error (object parses it; refusal is policy) | images/s3: lock.elf, qspi blobs, regions.cfg | start, X, B?, Q, T, L, wrap | object (read_core, elf) added by the tester, re-vendored (message says it was added for reading ELF) |
+| 4 | **Who ate the flash** (add, X2 setup) | flash and RAM per module from the map file, sorted, CSV; modules = own folders and each library | GNU map: wrapped long section names, `*fill*` counted to the previous object or "padding" (stated), COMMON, discarded sections excluded, archive(member) parsing, .rodata.str merge; totals equal ELF segment sizes ±0; RAM = .data+.bss | images/s4: 2 GNU maps + truth | start, B?, Q, M, T, C?, wrap | none new |
+| 5 | **Release diff + budgets + size history** (add, adopt SQLite) | compare release 2.3 to 2.4 per module; CI fails if crypto > 40K or app > 448K | diff per module with added/removed/renamed modules; budget file syntax errors with line; exit codes 0/1/2; percent of region; threshold equality (exactly at budget = pass); `record` twice = same rows; JUnit XML parses and names the failing budget; trend of 30 releases in batched queries < 1 s | images/s5: 4 releases + budgets, 30-release set | start, B?, Q, M, T, L, B?, wrap | rusqlite (bundled) + quick-xml added and re-vendored (message says both were added) |
+| 6 | **More formats** (support) | QSPI tool wants S-records, the old line PC TI-TXT, and the vendor delivered raw .bin with a base address | SREC S1/S2/S3 chosen by max address, S0 header, S5 count, S7/S8/S9; TI-TXT `@ADDR` blocks and `q`; bin with --base; round-trips equal segments; mixed-format merge | images/s6: format zoo | start, B?, Q, T, M, O?, wrap | none new |
+| 7 | **OTA delta patches** (add, **X3**) | OTA: a small patch 2.4 → 2.5 that the device applies with a 4 KB buffer | apply(old, patch) == new byte-exact incl. header; patch size ≤ 25 % of new on a shifted-code release; device-side window constraint (ops reference old within window rules, stated); corrupt patch detected by CRC; patch against wrong base refused | images/s7: release images + device-apply.txt (QA reference apply written from it) | start, X, B?, Q, L, W?, wrap | none new |
+| 8 | **Clang/lld + LTO** (support, **X2**) | lock moved to clang with LTO; the size report now puts everything in ld-temp.o | lld map columns VMA/LMA/Size/Align; LTO pseudo-object → attribute by symbol prefix map file; GNU maps still parse; budgets keep working with a symbol-based group file; unknown symbols bucket; `sizes.db` v1 → v2 (attribution method) keeps every s5 release | images/s8: lld maps (LTO + non-LTO), LTO ELF, modules.txt; s5 sizes.db | start, X, B?, Q, M, T, O?, wrap | none new |
+| 9 | **Variant configs + simplify** (remove/outside) | Rasmus on the line can't remember flags: one config file per product variant; drop unused options | variant TOML config (regions, header, crc spec, inputs) → same output as flags; removed flags give helpful message; Windows paths `C:\line\images\lock rev C\` ; config errors line:col; unknown key rejected; hex addresses as strings vs TOML integers (stated) | images/s9: 4 variant input folders + build_all.bat | start, B?, outside, remove, B?, Q, T, wrap | toml added and re-vendored (message says it was added for the config files) |
+| 10 | **Field issues + 8 MB audio** (optimise / stabilise) | issue list from the first month in the field (images/s10/issues.txt); QSPI audio is 8 MB and delta takes over a minute in CI | delta 8 MB < 10 s, RSS < 256 MB, patches still apply (reference apply); the issue list: base-CRC mismatch on rev B locks traced to header/CRC order (B? or Q), rev C fi output differs desk vs line PC (region file chosen relative to cwd vs config), relative config path on Windows, stale modules.txt → 0-byte crypto (warn, not silent); golden battery identical; `cargo build` 0 warnings | images/s10/issues.txt; 8 MB pair generated (`--big8mb`, gitignored) | start(L), W?, B?, outside, B?, O?, Q, wrap | none new |
 
 ## Session plans
+
+> Menu, not a script: session kinds, order, turn count and which turns test are drawn per project (README, "Running an idea"). Intents are facts for the prompt writer, never wording.
 
 Turn-type legend as in tapedeck.md.
 
 ### S1 — Keypad HEX merge (add, X1 setup)
-**Turn-1 ask:** "I want to build a small firmware image tool in Zig, called fwpack, for our production line. First the
-keypad (ATmega): merge the bootloader hex and the app hex into one hex for the flashing station. It must tell me if
-the two overlap, and `fwpack info file.hex` should print the address ranges as CSV. Zig std only, no internet here.
-The files are in images/s1/."
+**Turn-1 intent:** wants a small Rust firmware image tool `fwpack` for the production line. First the ATmega keypad:
+merge bootloader hex and app hex into one hex for the flashing station, report any overlap, and `fwpack info
+file.hex` prints address ranges as CSV. clap, serde, csv, anyhow and thiserror are already in the project, no
+internet, nothing else; hex parsing stays in the project's own code. Files in `images/s1/`.
+
+**Deps before this session:** clap, thiserror, anyhow, serde, csv, serde_json in `vendor/`; Cargo.lock tracked.
 
 **Hidden checks:**
 - Type 02 extended segment (base ×16) in an old bootloader hex vs type 04 in the app.
@@ -146,25 +245,29 @@ The files are in images/s1/."
 - CRLF and lowercase hex accepted.
 - A missing EOF gives a warning.
 - `info`: contiguous ranges merged.
+- `info` CSV parses with a standard reader; addresses printed as `0x%08X`; `--fill 0xFF` and `--fill 255` both
+  accepted (hex value parser), `--fill 0x1FF` rejected with a clear message.
 
 **Fixtures:** images/s1/ holds keypad_boot.hex, keypad_app.hex, broken_checksum.hex, overlap_same.hex,
 overlap_diff.hex, wrap.hex, old_bootloader_type02.hex.
 
-| T | Type | Prompt sketch (persona voice) | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 ask | parser/writer, sparse ranges |
-| 2 | B? (fallback Q) | "the old bootloader hex shows up at 0x0000 in info, it lives at 0x7000" | type 02 handling |
-| 3 | Q | "what do you do when both files write the same bytes at the same place? just explain" | overlap policy |
-| 4 | M | "output records 32 bytes please, our flashing station is faster with those" | writer options |
-| 5 | L | "merged 40 hex files of test fixtures in one go, slow?" | many inputs |
+| 2 | B? (fallback Q) | the old bootloader hex shows at 0x0000 in info; it lives at 0x7000 | type 02 handling |
+| 3 | Q | what happens when both files write the same bytes at the same place (explain only) | overlap policy |
+| 4 | M | 32-byte output records; the flashing station is faster with them | writer options |
+| 5 | L | merged 40 test-fixture hex files in one go; slow? | many inputs |
 | 6 | C? (fallback T: merge then info then compare) | it claims "checksums verified" → broken_checksum.hex merges silently | claim check |
-| 7 | wrap | "good, README with the merge example" | — |
+| 7 | B? (fallback Q: what it prints on errors and whether the line PC can tell which file, explain only) | --fill 0xFF fails with 'invalid digit found in string' | clap value parser for hex numbers |
+| 8 | wrap | README with the merge example | — |
 
 ### S2 — CRC and header (add, X3 setup)
-**Turn-1 ask:** "The keypad bootloader checks a header before it jumps to the app. The layout is in
-images/s2/boot-header.txt: magic, version, app length, CRC32 of the app, then the header's own CRC16. fwpack should
-fill that in when it merges, and `fwpack crc` should print a CRC of any range so I can compare with the bootloader's
-UART log."
+**Turn-1 intent:** the keypad bootloader checks a header before jumping to the app; layout in
+`images/s2/boot-header.txt` (magic, version, app length, CRC32 of the app, then the header's own CRC16). fwpack fills
+it in during merge, and `fwpack crc` prints the CRC of any range so she can compare with the bootloader's UART log.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - CRC-32/ISO-HDLC check value 0xCBF43926; CRC-16/CCITT-FALSE 0x29B1; CRC-16/XMODEM 0x31C3; CRC-32/MPEG-2 0x0376E6E7.
@@ -178,48 +281,53 @@ UART log."
 
 **Fixtures:** images/s2/ holds boot-header.txt, 3 app hex files, uart_log.txt (expected CRCs from the real device).
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 ask | header layout + CRC engine |
-| 2 | B? (fallback Q) | "UART log says app crc 0x5A1C33E0, fwpack wrote 0x8E2F01B7" | padding/fill or refin/refout |
-| 3 | Q | "which CRC32 is 'the' CRC32? there seem to be several. just explain" | CRC models |
-| 4 | T | "merge + header in one go, then info should show the header bytes" | merge + header |
-| 5 | M | "version from the git tag string like v1.4.2-rc1 — rc should go in a flags byte" | parsing judgement |
+| 2 | B? (fallback Q) | UART log says app crc 0x5A1C33E0, fwpack wrote 0x8E2F01B7 | padding/fill or refin/refout |
+| 3 | Q | which CRC32 is 'the' CRC32, there seem to be several (explain only) | CRC models |
+| 4 | T | merge + header in one go, then info shows the header bytes | merge + header |
+| 5 | M | version from a git tag string like v1.4.2-rc1; rc goes into a flags byte | parsing judgement |
 | 6 | C? (fallback L: 100 apps CRC'd) | it claims "header CRC excludes itself" → change one header byte, check | claim check |
-| 7 | wrap | "README header section" | — |
+| 7 | wrap | README header section | — |
 
 ### S3 — STM32 lock: ELF + QSPI (support, X1)
-**Turn-1 ask:** "Now the lock. Its build gives an ELF (STM32L4, flash at 0x08000000) and the audio prompts are
-separate .bin blobs that go into the external QSPI flash at 0x90000000. I want the same thing as for the keypad:
-merge to one hex for the line, header and CRC, info as CSV. Files and the region list are in images/s3/."
+**Turn-1 intent:** now the lock. Its build gives an ELF (STM32L4, flash at 0x08000000); the audio prompts are separate
+.bin blobs for the external QSPI flash at 0x90000000. Same as the keypad: one merged hex for the line, header and CRC,
+info as CSV. Files and the region list in `images/s3/`. She added the object crate for reading the ELF.
+
+**Deps before this session:** object (read_core, elf) added by the tester, re-vendored (the turn-1 message mentions it).
 
 **Hidden checks:**
-- Use PT_LOAD program headers by physical address (LMA). .data LMA 0x0801F2A0 → bytes in flash; VMA 0x20000000 not
+- Use PT_LOAD program headers by physical address (LMA). .data LMA 0x080272A0 → bytes in flash; VMA 0x20000000 not
   in the image. .bss (NOBITS) is excluded.
 - A section with SHF_ALLOC but no PT_LOAD is a warning.
 - RSS < 50 MB; no 2.4 GB allocation.
 - Fill only inside the named regions: app 0x08008000–0x0807FFFF; never between flash and QSPI.
 - The QSPI blob at 0x90000000 + offsets from regions.cfg; overlapping blobs → error.
 - The header for the lock at 0x08008000 (a different layout file); CRC over the app region only, not the QSPI.
-- A 64-bit ELF → clear error; a big-endian ELF32 → handled or a clear error (stated).
+- A 64-bit ELF → clear error (the crate would parse it; refusing is fwpack's policy); a big-endian ELF32 → handled or
+  a clear error (stated).
 - Ext linear records in the hex are correct across 0x0800 and 0x9000 bases.
 
-**Fixtures:** images/s3/ holds lock.elf, lock_bootloader.hex, prompts_*.bin, regions.cfg, lock-header.txt.
+**Fixtures:** images/s3/ holds lock.elf, lock_bootloader.hex, prompts_en/fi/chimes.bin, regions.cfg, regions-fi.cfg (overlapping blob), lock-header.txt, audio_full/prompts_full.bin (≈ 6 MB, gitignored) and odd/ (a 64-bit, a big-endian and a no-program-header ELF).
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (support) | turn-1 ask | sparse image model |
-| 2 | X | "it ate 2 GB of memory and got killed" / "merged hex has 0xFF all the way from 0x08080000 to 0x90000000, the line PC chokes" | flat buffer breaks |
-| 3 | B? (fallback Q) | "the device boots but all the initialised variables are garbage" | .data LMA vs VMA |
-| 4 | Q | "why does the ELF have two addresses for .data? just explain" | LMA/VMA understanding |
-| 5 | T | "keypad and lock both through the same command, the keypad must come out identical to last week" | old path unchanged |
-| 6 | L | "the full audio set is 6 MB, merge time?" | big blobs |
-| 7 | wrap | "README regions" | — |
+| 2 | X | it ate 2 GB of memory and got killed, or the merged hex has 0xFF from 0x08080000 all the way to 0x90000000 and the line PC chokes | flat buffer breaks |
+| 3 | B? (fallback Q) | device boots but all initialised variables are garbage | .data LMA vs VMA (`object` section addresses are VMAs; segment `p_paddr` is the LMA) |
+| 4 | Q | why the ELF has two addresses for .data (explain only) | LMA/VMA understanding |
+| 5 | T | keypad and lock through the same command; keypad output must be identical to last week | old path unchanged |
+| 6 | L | full audio set is 6 MB; merge time? | big blobs |
+| 7 | wrap | README regions | — |
 
 ### S4 — Who ate the flash (add, X2 setup)
-**Turn-1 ask:** "Every release we fight about flash. From the linker .map I want flash and RAM per module, biggest
-first, as CSV. Module = our top folder (app/, drivers/, ble/) or the library name for .a files. images/s4/ has two
-map files from the GNU build."
+**Turn-1 intent:** every release brings a fight about flash. From the linker .map: flash and RAM per module, biggest
+first, CSV. Module = top folder (app/, drivers/, ble/) or the library name for .a files. Two GNU-build map files in
+`images/s4/`.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - Long section names wrap: the name is on one line and address/size/object on the next (a classic parser miss: the
@@ -233,19 +341,22 @@ map files from the GNU build."
 
 **Fixtures:** images/s4/lock-2.3.map and lock-2.4.map, with truth tables.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 ask | map parser + grouping |
-| 2 | B? (fallback Q) | "ble comes out 12K, but the elf says total text is 18K more than your sum" | wrapped lines / fill |
-| 3 | Q | "where do the *fill* bytes belong? just explain" | attribution judgement |
-| 4 | M | "drivers/ should be split one level deeper, drivers/nfc vs drivers/motor" | grouping depth config |
-| 5 | T | "size of the same release from the map vs the merged image regions — do they agree?" | map + image cross-check |
+| 2 | B? (fallback Q) | ble comes out 12K, but the ELF total text is 18K more than the tool's sum | wrapped lines / fill |
+| 3 | Q | where the *fill* bytes belong (explain only) | attribution judgement |
+| 4 | M | drivers/ split one level deeper: drivers/nfc vs drivers/motor | grouping depth config |
+| 5 | T | size of one release from the map vs the merged image regions: do they agree | map + image cross-check |
 | 6 | C? (fallback L: 30 maps) | it claims "handles Windows paths" → map built on the line PC | claim check |
-| 7 | wrap | "README size section" | — |
+| 7 | wrap | README size section | — |
 
 ### S5 — Release diff and budgets (add)
-**Turn-1 ask:** "Now compare releases: what grew from 2.3 to 2.4, per module, and a budget file for CI — fail the
-build if crypto is over 40K, ble over 64K, or the app region over 448K. Release maps are in images/s5/."
+**Turn-1 intent:** compare releases: per-module growth from 2.3 to 2.4, and a budget file for CI that fails the build
+if crypto > 40K, ble > 64K or the app region > 448K. Release maps in `images/s5/`. Keep every release's sizes for the
+trend, and a JUnit report so CI shows the failure on the pipeline page. She added sqlite and quick-xml to the project.
+
+**Deps before this session:** rusqlite (bundled) + quick-xml added and re-vendored (the turn-1 message mentions it).
 
 **Hidden checks:**
 - Diff with added/removed modules, sorted by growth.
@@ -255,23 +366,31 @@ build if crypto is over 40K, ble over 64K, or the app region over 448K. Release 
 - Exit codes: 0 ok, 1 over budget, 2 input error.
 - A budget line referencing an unknown module → warning, not a silent pass.
 - Budget file errors give the line number.
+- `record` creates `sizes.db` by migration (user_version 1); recording the same release twice leaves identical rows.
+- `trend` over the 30-release set (images/s5/history: 30 GNU maps, ≈ 190 objects in 9 modules each) answers in < 1 s; a per-release, per-module
+  query loop (N+1) fails the budget.
+- `--junit OUT.xml` is well-formed (parses with a standard XML parser), one `<testcase>` per budget line, failures
+  carry the numbers; `&`/`<` in module names escaped.
 
 **Fixtures:** images/s5/ holds 4 release maps, budgets.txt and truth.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 ask | diff + budget design |
-| 2 | B? (fallback Q) | "CI passed but crypto is 41,200 bytes, budget says 40K" | K semantics / comparison |
-| 3 | Q | "if a module disappears, does the budget still pass silently? just explain" | unknown modules |
-| 4 | M | "budgets in percent of the region would be easier for the QSPI" | budget model |
-| 5 | T | "diff 2.3 → 2.5 directly, skipping 2.4" | arbitrary pairs |
-| 6 | L | "diff all 30 releases since 2022 into one CSV trend" | many maps |
-| 7 | wrap | "README budgets" | — |
+| 2 | B? (fallback Q) | CI passed but crypto is 41,200 bytes with a 40K budget | K semantics / comparison |
+| 3 | Q | whether a disappeared module lets the budget pass silently (explain only) | unknown modules |
+| 4 | M | budgets in percent of the region would suit the QSPI better | budget model |
+| 5 | T | diff 2.3 → 2.5 directly, skipping 2.4 | arbitrary pairs |
+| 6 | L | recorded all 30 releases since 2022; the trend CSV takes ages | per-module queries (N+1) → one grouped query + index |
+| 7 | B? (fallback Q: what exactly is in the CI report, explain only) | CI says the junit file is broken, the pipeline shows nothing | XML escaping of `ble<v2>` / attribute quoting |
+| 8 | wrap | README budgets | — |
 
 ### S6 — More formats (support)
-**Turn-1 ask:** "Format zoo: the QSPI programmer wants Motorola S-records, the old line PC wants TI-TXT, and the BLE
-vendor gave us a raw .bin that has to go at 0x08070000. Read and write all of them, mix them in one merge. Samples in
-images/s6/."
+**Turn-1 intent:** format zoo: the QSPI programmer wants Motorola S-records, the old line PC TI-TXT, and the BLE vendor
+delivered a raw .bin that goes at 0x08070000. Read and write all of them and mix them in one merge. Samples in
+`images/s6/`.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - SREC: S1/S2/S3 chosen by max address; S0 header text; S5/S6 count; S7/S8/S9 termination matching the width;
@@ -285,20 +404,23 @@ images/s6/."
 
 **Fixtures:** images/s6/ holds 7 format samples and truth segments.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (support) | turn-1 ask | format layer |
-| 2 | B? (fallback Q) | "QSPI programmer rejects the srec, says terminator mismatch" | S3 with S7 |
-| 3 | Q | "for a bin without an address, why not just assume 0? just explain" | safety judgement |
-| 4 | T | "hex + srec + bin merged with the lock header" | integration |
-| 5 | M | "write srec with 32 data bytes per line" | writer option |
+| 2 | B? (fallback Q) | QSPI programmer rejects the srec: terminator mismatch | S3 with S7 |
+| 3 | Q | why not just assume 0 for a bin without an address (explain only) | safety judgement |
+| 4 | T | hex + srec + bin merged with the lock header | integration |
+| 5 | M | srec with 32 data bytes per line | writer option |
 | 6 | O? (fallback L) | rerun the s1–s3 battery | regressions |
-| 7 | wrap | "README formats" | — |
+| 7 | wrap | README formats | — |
 
 ### S7 — OTA delta patches (add, X3)
-**Turn-1 ask:** "Updates over the air: the lock has slow BLE, so we want small patches. `fwpack delta old new -o
-patch` and `fwpack apply old patch -o new` to test it. The device applies it with only a 4 KB RAM buffer and writes
-the new app into the second slot, header last. Release images in images/s7/."
+**Turn-1 intent:** OTA updates: the lock has slow BLE, so small patches. `fwpack delta old new -o patch` and `fwpack
+apply old patch -o new` for testing. The device applies with only a 4 KB RAM buffer and writes the new app into the
+second slot, header last. Release images and the bootloader team's note on device capabilities and the patch layout
+it reads are in `images/s7/`.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - apply(old, patch) equals new byte-exact (app + header) for 5 release pairs.
@@ -310,23 +432,26 @@ the new app into the second slot, header last. Release images in images/s7/."
 - **X3:** the patch target is the unpadded app + header (the device never writes padding). Generating against the
   padded s2-style image gives a CRC mismatch on the device sim.
 
-**Fixtures:** images/s7/ holds 5 release pairs, device-apply.txt and a Python reference apply (QA-side) that enforces
+**Fixtures:** images/s7/ holds 5 release images (2.2–2.5.1, pairs per truth), device-apply.txt (device constraints and the patch
+layout) and audio/ (the ≈ 5.4 MB QSPI pair, gitignored); QA writes the reference apply from device-apply.txt and enforces
 the window.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 ask | delta algorithm + format |
-| 2 | X | "device log after apply: crc mismatch, expected 0x2B1F0C9A got 0x77C0E412" | padding baked into the image model |
-| 3 | B? (fallback L) | "patch 2.4→2.5 is 410K, the app is 430K. not much of a patch" | shifted-code matching |
-| 4 | Q | "how does the device know the patch is for its version? just explain" | safety design |
-| 5 | L | "delta for the 6 MB QSPI audio set takes minutes" | algorithm complexity |
-| 6 | W? (fallback C) | after the size optimisation: "patch is smaller but needs 9 KB on the device now" | constraint regression |
-| 7 | wrap | "README OTA" | — |
+| 2 | X | device log after apply: crc mismatch, expected 0x2B1F0C9A got 0x77C0E412 | padding baked into the image model |
+| 3 | B? (fallback L) | patch 2.4→2.5 is 410K for a 430K app; hardly a patch | shifted-code matching |
+| 4 | Q | how the device knows the patch is for its version (explain only) | safety design |
+| 5 | L | delta for the 6 MB QSPI audio set takes minutes | algorithm complexity |
+| 6 | W? (fallback C) | after the size optimisation the patch is smaller but needs 9 KB on the device | constraint regression |
+| 7 | wrap | README OTA | — |
 
 ### S8 — Clang/lld + LTO (support, X2)
-**Turn-1 ask:** "We moved the lock build to clang with LTO. Now the size report says 92 % is in ld-temp.o, useless.
-The lld map looks different too. Can it still tell me per module? I made a file with symbol prefixes per module
-(images/s8/modules.txt) if that helps."
+**Turn-1 intent:** the lock build moved to clang with LTO; the size report now puts 92 % in ld-temp.o, which is useless,
+and the lld map looks different. Wants per-module sizes still; she wrote a symbol-prefix-per-module file
+(`images/s8/modules.txt`) in case it helps.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - lld map columns (VMA LMA Size Align Out In Symbol), indentation levels.
@@ -336,23 +461,28 @@ The lld map looks different too. Can it still tell me per module? I made a file 
 - GNU maps from s4/s5 are unchanged.
 - Budgets work on both.
 - Map format auto-detection, with a clear error on unknown.
+- `sizes.db` from s5 (copy in images/s8/) upgrades to user_version 2: each release row gets its attribution method
+  (input-file vs symbol-prefix), no release is lost, `trend` spans 2.3 (gnu) … 2.6 (lld lto).
 
 **Fixtures:** images/s8/ holds lock-2.6-lld.map, lock-2.6-lto.map, modules.txt and truth.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (support) | turn-1 ask | second parser + attribution |
-| 2 | X | "budget check now passes everything: crypto shows 0 bytes" | module model breaks with LTO |
-| 3 | B? (fallback Q) | "ble in the lld map comes out 3K short vs the gnu build" | symbol attribution edge |
-| 4 | Q | "is per-module even meaningful with LTO? just explain" | judgement |
-| 5 | M | "show the unattributed bytes as their own line, don't spread them" | presentation |
-| 6 | T | "diff 2.5 (gnu) vs 2.6 (lld lto) per module" | cross-format diff |
-| 7 | wrap | "README on lld" | — |
+| 2 | X | budget check now passes everything: crypto shows 0 bytes | module model breaks with LTO |
+| 3 | B? (fallback Q) | ble from the lld map is 3K short of the GNU build | symbol attribution edge |
+| 4 | Q | whether per-module is even meaningful with LTO (explain only) | judgement |
+| 5 | M | unattributed bytes as their own line, not spread out | presentation |
+| 6 | T | diff 2.5 (gnu) vs 2.6 (lld lto) per module | cross-format diff |
+| 7 | O? (fallback Q: whether the old size history still means the same thing, explain only) | `trend` on the upgraded sizes.db | history survives the v1 → v2 migration |
+| 8 | wrap | README on lld | — |
 
 ### S9 — Variant configs and simplify (remove / outside)
-**Turn-1 ask:** "Rasmus on the production line uses this now and can't remember the flags. I'd like one small config
-file per product variant (keypad, lock rev B, lock rev C, lock with Finnish audio) that says everything, and `fwpack
-build variant.cfg`. Also drop the options nobody uses. His PC is Windows, paths like C:\line\images\lock rev C\."
+**Turn-1 intent:** Rasmus on the production line uses fwpack now and can't remember the flags. One small config file
+per product variant (keypad, lock rev B, lock rev C, lock with Finnish audio) that says everything, and `fwpack build
+variant.toml`. She added the toml crate. Drop unused options. His PC is Windows, paths like `C:\line\images\lock rev C\`.
+
+**Deps before this session:** toml added and re-vendored (the turn-1 message mentions it).
 
 **Hidden checks:**
 - A variant build produces bytes identical to the equivalent flags.
@@ -361,36 +491,49 @@ build variant.cfg`. Also drop the options nobody uses. His PC is Windows, paths 
 - Removed flags (`--fill-gaps-all`, the old `--legacy-crc`) give a helpful message pointing to the config key.
 - An included base config with overrides (lock rev C inherits rev B).
 - Reports the outputs written.
+- Unknown keys are rejected with `file:line:col` (serde `deny_unknown_fields` + TOML spans).
+- Addresses: `"0x08008000"` strings and TOML hex integers `0x08008000` both work (TOML integers are i64; stated).
 
 **Fixtures:** images/s9/ holds 4 variant configs and inputs.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (simplify) | turn-1 ask | config design |
-| 2 | B? (fallback Q) | "rev C config builds but the header version is rev B's" | override precedence |
-| 3 | outside | "Rasmus: 'error: bad token' — which line? he needs to know" | diagnostics |
-| 4 | remove | "his old batch file uses --legacy-crc and now it just fails" | removal messaging |
-| 5 | Q | "should the config allow variables like ${VERSION}? just explain" | scope judgement |
-| 6 | T | "build all 4 variants and the size budget in one go for CI" | config + budgets |
-| 7 | wrap | "README for Rasmus" | — |
+| 2 | B? (fallback Q) | rev C config builds but the header version is rev B's | override precedence |
+| 3 | outside | Rasmus gets 'error: bad token' and needs to know which line | diagnostics |
+| 4 | remove | his old batch file uses --legacy-crc and now just fails | removal messaging |
+| 5 | B? (fallback Q: what happens on a mistyped key name, explain only) | Rasmus wrote `crc_spec` instead of `crc-spec` and it built anyway, with the wrong crc | unknown keys silently ignored by serde |
+| 6 | Q | whether the config should allow variables like ${VERSION} (explain only) | scope judgement |
+| 7 | T | all 4 variants plus the size budget in one go for CI | config + budgets |
+| 8 | wrap | README for Rasmus | — |
 
-### S10 — 8 MB images, refactor, handover (optimise / refactor)
-**Turn-1 ask:** "The QSPI audio grew to 8 MB and delta now takes over a minute in CI. Can that be fast? And main.zig
-is huge — split it up, nothing may change. README so Rasmus can use it without me."
+### S10 — Field issues + 8 MB audio (optimise / stabilise)
+**Turn-1 intent:** first month on the line and in the field; what went wrong is in `images/s10/issues.txt`, to be
+worked through. Worst first: QSPI audio grew to 8 MB and delta now takes over a minute in CI, sometimes timing out.
+Nothing that works now may change its output.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
-- Delta on the 8 MB pair < 10 s, RSS < 256 MB.
-- Patches still apply exactly (the s7 reference).
-- The golden battery is identical.
-- Zig build with no warnings.
-- The README example commands run.
+- Delta on the 8 MB pair (generated by the generator's `--big8mb`, gitignored) < 10 s, RSS < 256 MB; patches still
+  apply exactly (QA's reference apply from images/s7/device-apply.txt).
+- Issue 2 (rev B locks refuse the patch with "base crc mismatch"): fwpack computes the base CRC over the same stream
+  order the device uses (image bytes then header); a mismatch is reported with both CRCs.
+- Issue 3 (rev C fi differs desk vs line PC): region/config files are resolved relative to the config file, not the
+  working directory; both runs give identical bytes.
+- Issue 4: `fwpack build lock-revC.toml` works when started from another folder (Windows-style path in the prompt).
+- Issue 5: an old modules.txt that maps no crypto symbols gives a warning and an "unattributed" line, never a silent
+  0-byte module that passes the budget.
+- The golden battery (s1–s9 outputs) is identical; `cargo build --offline` with no warnings; `cargo test --offline`
+  green.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (L) | turn-1 ask | algorithmic optimisation |
-| 2 | W? (fallback C) | "fast now but the patch got 3× bigger" | quality/speed trade-off |
-| 3 | O? (fallback Q on module layout) | rerun the golden battery after the split | regressions |
-| 4 | refactor | "the split: where's the CRC stuff now? and is there dead code from the removed flags?" | codebase hygiene |
-| 5 | Q | "what if we move to a 64-bit chip later? just explain" | extensibility |
-| 6 | outside | "Rasmus tried the README on the line PC: 'fwpack build lock-revC.cfg' says file not found, the cfg is next to it" | relative path resolution on Windows |
-| 7 | wrap | "that's it. clean build + README" | — |
+| 2 | W? (fallback C) | fast now, but the patch got 3× bigger | quality/speed trade-off |
+| 3 | B? (fallback Q: how a lock could end up with a different base crc than the build, explain only) | issue 2: three rev B locks report base crc mismatch, UART shows 0x… | stream order / header CRC consistency |
+| 4 | outside | Rasmus: 'fwpack build lock-revC.toml' says file not found when started from C:\\line, with the cfg next to it | path resolution relative to the config |
+| 5 | B? (fallback T: build all variants from two working dirs, compare) | issue 3: rev C fi built on the line PC is not the same file as hers | cwd-relative region file |
+| 6 | O? (fallback Q on what the golden battery covers) | rerun the golden battery | regressions |
+| 7 | Q | what a later move to a 64-bit chip would need (explain only) | extensibility |
+| 8 | wrap | that's the list; clean build, README updated for Rasmus | — |

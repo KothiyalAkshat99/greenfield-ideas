@@ -1,23 +1,112 @@
-# kinfile — GEDCOM merge, check and report tool (Python 3, standard library only, offline)
+# kinfile — GEDCOM merge, check and report tool (Python 3.12, Typer + pytest, FastAPI review page from s6, Jinja2 reports, SQLAlchemy/Alembic store from s9, offline)
 
 **Domain:** genealogy / docs · **Depth:** 5/5 · **Shortlist rank:** alternate
 
-**Persona:** Margaret, 71, retired history teacher in Kingston, Ontario. She has 20 years of family research spread
-over three programs:
-- her own tree in an old PAF file, exported as GEDCOM 5.5 in ANSEL;
-- her cousin Doreen's Ancestry export (UTF-8, ~9,000 people, lots of copied junk);
-- a recent FamilySearch GEDCOM 7.0 download for the Irish side.
-
-She wants one clean file, a list of mistakes, proper reports for the family reunion, and "how is Doreen's grandson
-related to me". She reads old parish registers fluently and knows dating quirks (Old Style/New Style, "abt"). She
-doesn't care about code. Linux mini PC her grandson set up.
+**Persona:** Margaret, 71, retired database administrator in Kingston, Ontario, Canada, after 30 years running Oracle
+systems for the provincial government. Genealogy is her retirement project: her own PAF tree (GEDCOM 5.5, ANSEL),
+cousin Doreen's 7,000-person Ancestry export, and a FamilySearch download for the Irish side. She wants one clean file,
+a list of mistakes, reunion reports and relationship answers. Expert SQL and data modelling; Python learned in
+retirement, packaging and web are new. She reads old parish registers fluently and expects every merge to be undoable.
 
 **Why not an existing tool:**
 - Desktop genealogy programs import GEDCOM lossily: ANSEL accents get mangled, custom tags get dropped, and they
   silently "fix" dates.
-- Merging means clicking through 9,000 people.
+- Merging means clicking through 7,000 people.
 - She wants something that tells her what it did and why, keeps her own file the master, and remembers her merge
   decisions when Doreen sends an updated export next year.
+
+## Stack
+
+**Language / toolchain:** Python 3.12, a project `.venv`, `pyproject.toml` with a `kinfile` console script. Tests with
+pytest (`python -m pytest -p no:cacheprovider`).
+
+| Library | Why (one line) | Vendored as | From |
+|---|---|---|---|
+| Typer (+ click, rich) | subcommands (`people`, `check`, `dupes`, `merge`, `rel`, `report`, `export`) with typed options and help | wheels in `vendor/wheels/` | s1 |
+| pytest 8 | test suite for the parser, encodings and date grammar | wheels | s1 |
+| hypothesis | property tests: write → reread round-trips, date text → interval → text | wheels | s1 (used from s4) |
+| FastAPI + uvicorn | s6 local review page for duplicate pairs (127.0.0.1 only), JSON API under `/api/` | wheels | s6 |
+| Jinja2 | server-rendered review page (s6) and the reunion register / ancestors report as text + HTML (s7) | wheels | s6 |
+| python-multipart | form posts from the review page (yes / no / prefer buttons) | wheels | s6 |
+| httpx | Starlette `TestClient` for the review page and API tests | wheels | s6 |
+| SQLAlchemy 2.0 + Alembic | s9 project store `kinfile.db`: identities, decisions, person index; versioned migrations | wheels | s9 |
+
+**Kept hand-written (the measurable core):** the GEDCOM line parser and writer, the ANSEL codec, encoding detection,
+the date grammar with Julian / French Republican calendars, the consistency rules, Soundex / Daitch–Mokotoff matching,
+the relationship calculator, NGSQ numbering and the GEDCOM 7 mapping. No `python-gedcom`, `ged4py`, `convertdate`,
+`jellyfish` or `networkx`. Margaret's s1 intent gives the reason: every program she tried changed her file behind her
+back, and she wants to see exactly what the tool does with it.
+
+**System libraries (pkg-config):** none (SQLite comes with Python's own `sqlite3` module).
+
+**Vendoring:** Python recipe (see README, "Stacks and offline dependencies"): `requirements.in` → pinned `requirements.txt` via `uv pip compile
+--python-version 3.12`, then `pip download --no-deps --only-binary=:all:` into `vendor/wheels/`; in the session
+`python3 -m venv .venv && .venv/bin/pip install --no-index --find-links vendor/wheels -r requirements.txt`.
+`vendor/`, `.venv/`, `.pytest_cache/` and `*.db` are gitignored; `requirements.in` / `requirements.txt` are tracked.
+
+**Growth set:** s1 vendors Typer, pytest, hypothesis. s6: tester vendors FastAPI, uvicorn, Jinja2, python-multipart and
+httpx before the session (the s6 message says the parts for a small web page were added). s9: tester vendors SQLAlchemy
+(+ greenlet) and Alembic (+ Mako) (the s9 message says they were added because a proper database now beats the files).
+s10: tester vendors `vendor/wheels-win/` from a `uv pip compile --universal` lock
+is better than all these files now"). s10: tester vendors `vendor/wheels-win/` from a `uv pip compile --universal` lock
+(it keeps `colorama ; sys_platform == 'win32'`, which a manylinux-only lock drops) via
+`pip download --only-binary=:all: --platform win_amd64 --python-version 3.12 --implementation cp --abi cp312 --abi none
+--platform any`. Checked: all 36 pinned packages of the s9 set (incl. pydantic-core, MarkupSafe,
+SQLAlchemy, hypothesis native wheels) resolve for win_amd64/cp312, ≈ 10 MB.
+
+**Size:** `vendor/wheels/` ≈ 3 MB in s1, ≈ 11 MB after s6, ≈ 16 MB after s9 (no numpy); `.venv` ≈ 90 MB; all
+gitignored. Tracked repo < 5 MB: hand-sized GEDCOMs under `trees/sN/` (≤ 3 MB each, the 7k Ancestry file ≈ 2 MB).
+The ≈ 56k tree for s9 is generated by the asset generator (`--bulk 60000`) at session time and gitignored.
+From s10 a second wheel set `vendor/wheels-win/` (≈ 10 MB, cp312 win_amd64 + pure wheels) is vendored for Ethan's
+Windows laptop; also gitignored.
+
+## Feasibility
+
+**Verdict: FIX**, checked 2026-12-07.
+
+| Criterion | Result | Note |
+|---|---|---|
+| Build offline | PASS | Typer/click/rich, pytest, hypothesis, FastAPI/uvicorn/Jinja2/python-multipart/httpx, SQLAlchemy/Alembic: proven Python wheel recipe |
+| Run offline | PASS | GEDCOM files in, CSV/GED/HTML out, review page on 127.0.0.1 via TestClient |
+| Assets obtainable | PASS | real family data is personal, so every file is generated from one simulated family world and written in each program's real dialect (PAF ANSEL, Ancestry UTF-8 + BOM with `_APID`/`_MILT`/"Living", FamilySearch 5.5.1 and 7.0, Legacy UTF-16, a mislabelled cp1252 file) |
+| Testable objectively | PASS | people tables, planted errors, date intervals, relationship paths, cross-file identities and living ids come from the generator's world |
+| Size | PASS | stored trees ≤ 2 MB each (11 MB in all); the s9 big tree (≈ 56k people, 13 MB) is generated at session time and gitignored |
+| Growth | PASS | read → encodings → checks → old dates → relationships → merge + review page → booklet → GEDCOM 7/partners/adoption → privacy + database → Windows handover |
+| Vendored weight | FIX | Linux set ≈ 16 MB wheels; the Windows handover needed a second wheel set, now planned and checked (≈ 10 MB) |
+
+**Fixes applied:**
+- Windows handover: s10 now has a universal lock and a vendored `vendor/wheels-win/` set; hidden checks verify it on
+  the Linux machine (pip resolution for win_amd64 without network, `colorama` marker present, cp1252 console output,
+  pathlib paths, CRLF/BOM input). The Linux-only lock would have dropped `colorama` and shipped no Windows wheels.
+- Numbers restated from the generated world: Doreen's export ≈ 7,100 records with 82 "Living" placeholders; the merge
+  truth has 1,346 cross-file identities of which 93 carry spelling/nickname variants (recall is checked on both);
+  the s9 big tree is ≈ 56k people.
+- The FamilySearch download in s6 is GEDCOM 5.5.1 (as FamilySearch exported it); GEDCOM 7.0 arrives in s8 as planned.
+- Session mix kept: the s10 handover is genuinely motivated (Ethan on Windows), and it is the only refactor session.
+
+## Assets
+
+**Where the persona keeps it:** `trees/sN/` inside the project, as she copied them off her old PC, Doreen's
+e-mails and the FamilySearch site (small, tracked or gitignored as the session prefers); the s9 big tree is generated
+into `trees/s9/` and gitignored.
+**Asset set (not included here):** 11 MB, 33 files.
+
+| Material | Source / licence | Size | Sessions / checks |
+|---|---|---|---|
+| Margaret's PAF export (ANSEL header, ASCII names, CRLF, `_UID`, `_FREL/_MREL`, CONC/CONT, `@@`) + a truncated copy | generated (generator script, fixed seed) | 640 KB | s1 parse/write round trip, truncated file |
+| ANSEL accents file, Doreen's Ancestry export (BOM, `_APID`, `_MILT`, 82 "Living", reused xref), UTF-16LE, cp1252 labelled ANSEL | generated | 2.7 MB | s2 encodings and junk |
+| planted-errors (2,000 people, 14 errors, 3 non-errors) | generated | 314 KB | s3 checks |
+| dates zoo (61 forms incl. Julian dual dates, French Republican, invalid) + colonial file (3,000 people, 30 Julian dates) | generated | 122 KB | s4 date grammar |
+| families file (half relations via two marriages, two cousin marriages, double first cousins) | generated | 299 KB | s5 relationships |
+| three source files + Doreen v2 (all xrefs renumbered); two Patrick Byrnes b. 1832 | generated | 0.9 MB | s6 merge + review page, s7 register (`&`, `<illegible>`) |
+| Doreen 2027 (same-sex couple, adopted daughter) + GEDCOM 7.0 file (EXID, PHRASE, @VOID@, SNOTE) | generated | 558 KB | s8 |
+| master + Doreen v3, Windows CRLF+BOM copy | generated | 755 KB | s9 privacy/store, s10 |
+
+**Generated at session time (not stored):** the s9 big tree (`--bulk 60000` → ≈ 56k people, 13 MB, ≈ 4 s).
+**Truth:** people table and xref maps, planted errors/non-errors, every zoo date's interval, 40 relationship pairs with
+all lowest-common-ancestor paths, cross-file identities (+ variant flags), adoption/partner ids, living ids.
+**Gaps / synthesised stand-ins:** no real trees (personal data); program dialects follow the GEDCOM 5.5/5.5.1/7.0
+specs and the documented vendor tags. All people are fictional; living people carry only invented details.
 
 ## Product thinking
 
@@ -39,12 +128,17 @@ reports.
 - `Place`: a hierarchy plus a normalisation table.
 - `Identity`: a cross-file person id, plus a `decisions` file (same / not-same / prefer field).
 - `Graph`: parent-child edges with a pedigree type (birth/adopted/foster) and partner edges.
+- `Review`: candidate duplicate pairs with scores and reasons, shown on a local page (s6) whose buttons write the same
+  decisions the file holds.
+- `Store` (s9): `kinfile.db` with identities, decisions and a person index, schema managed by Alembic.
 
 **What makes it grow over months.**
 - Each new source file brings a new dialect.
 - Checks need the full date grammar.
 - Merging needs persistent decisions.
 - The reunion needs reports, the society needs privacy, and GEDCOM 7 brings new structures.
+- Clicking through hundreds of duplicate pairs in a text file is too fiddly, so a small local review page arrives (s6), and by
+  s9 decisions, identities and a ≈ 56k-person index move into a real database with migrations.
 
 **Hard technical cores.**
 - GEDCOM line grammar: CONT/CONC edge cases (a CONC leading space), @@ escapes, line length, and the encodings ANSEL,
@@ -58,10 +152,13 @@ reports.
   cousins.
 - NGSQ register numbering.
 - GEDCOM 7 mapping (SNOTE, EXID, PHRASE, no CONC, PEDI moved).
-- 60k-person performance.
+- ≈ 56k-person performance, including loading people with events from the s9 store without per-person queries.
+- Moving decisions from a text file into SQLite (s9) without losing a single yes/no, and keeping the text file as an
+  import/export format.
 
 **Done at month 10.** Margaret has:
-- one master file merged from three sources, with a decisions file that survives re-imports;
+- one master file merged from three sources, with decisions (made on a local review page or in the file) that survive
+  re-imports and live in a migrated SQLite store from s9;
 - a checks report she trusts (no false alarms on "abt" dates or Julian dates);
 - a relationship calculator;
 - a descendant register and a reunion booklet in text/HTML;
@@ -71,12 +168,17 @@ reports.
 
 **Prompt guards.**
 - Every GEDCOM a session needs is in trees/sN/ before the chat starts.
-- Q turns end with "just explain, don't change anything yet".
-- Bug prompts paste the person's name and the date line they see.
+- Q turns ask for an explanation only, with no changes yet.
+- Bug prompts give the person's name and the date line they see.
+- Turn 1 of s1 names the vendored set (Typer and pytest in the project, no internet, nothing else); s6 and s9 turn 1
+  say what was added. The environment sets the offline variables (`PIP_NO_INDEX=1`, `PIP_FIND_LINKS=vendor/wheels`,
+  `PIP_NO_CACHE_DIR=1`). No prompt asks to install or download anything.
+- The review page is checked through `TestClient` and the HTML it returns; no prompt needs a real browser.
 
-**Product over months:** read my PAF file → Ancestry quirks + ANSEL → consistency checks → full date grammar (clash)
-→ relationship calculator → merge three files with persistent decisions (clash) → reports → GEDCOM 7, partners and
-adoptions (clash) → privacy export + speed, drop a check → refactor + handover.
+**Product over months:** read the PAF file → Ancestry quirks + ANSEL → consistency checks → full date grammar (clash)
+→ relationship calculator → merge three files with persistent decisions and a review page (clash) → reports from
+templates → GEDCOM 7, partners and adoptions (clash) → database store with migrations + privacy export + speed, drop a
+check → refactor + handover.
 
 **Planted clashes (X):**
 - **X1 (s1–s3 → s4): one date value vs intervals.**
@@ -93,6 +195,10 @@ adoptions (clash) → privacy export + speed, drop a check → refactor + handov
     ("these two are the same", "these are NOT the same, two Patrick Byrnes") to persist when Doreen sends a new export
     with renumbered xrefs.
   - Identity has to move from xref to a content- and decision-based key with stable mapping.
+  - The s6 review page makes the clash sharper: a button handler naturally posts the xrefs it showed
+    (`/decide?a=@I1@&b=@I77@`). Those decisions break on Doreen's renumbered export exactly like the file would.
+  - s9 extends it: decisions move into `kinfile.db`. The Alembic baseline migration must import every s6 decision
+    (file and page) keyed by the stable identity, and a later migration (adding `prefer_field`) must keep them all.
 - **X3 (s5 → s8): biological husband/wife graph vs partners and pedigrees.**
   - The s5 relationship calculator walks HUSB/WIFE/CHIL edges as biological.
   - In s8 GEDCOM 7 and Doreen's file bring same-sex partners (PARTNER role / two HUSB), adopted and foster children
@@ -119,34 +225,43 @@ adoptions (clash) → privacy export + speed, drop a check → refactor + handov
 - `kinfile rel FILE PERSON PERSON`.
 - `kinfile report register|ancestors FILE ROOT`.
 - `kinfile export --gedcom7|--private`.
+- `kinfile review` (s6) serves the review page; QA drives it through Starlette `TestClient`: `GET /review?page=N`
+  (server-rendered HTML), `GET /api/pairs`, `POST /decide`.
+- `kinfile db upgrade|status` (s9) wraps `alembic upgrade head`.
+- `python -m pytest -p no:cacheprovider` must pass offline from the vendored wheels.
 - QA reparses every output with a reference parser and checks round-trip invariants (re-reading an output gives the
   same people table).
 
 ## Roadmap
 
-| # | Session theme (product move) | Turn-1 sketch | Hidden checks / traps | Fixtures | Planned turn mix |
-|---|---|---|---|---|---|
-| 1 | **Read my PAF tree** (add) | "small tool in python… read my gedcom, list everyone with birth/death and parents as CSV, write it back out without losing anything" | CONT/CONC joins (CONC mid-word, leading space kept), @@ escapes, unknown `_UID`/`_FREL` kept on write; NAME "John /Mac Donald/ Jr." parts; 1,400 people exact; write → reread identical people table; line ≤255 | gen_s1: margaret-paf.ged (ANSEL, ASCII-only first) | start, B?, Q, L, add, M, C?, wrap |
-| 2 | **Accents + Doreen's Ancestry file** (support) | "accents come out wrong (Desrosiers, Côté), and Doreen's Ancestry file has weird tags and a hundred 'Living' people" | ANSEL combining-before-base → NFC (é, ç, ł, ō); CHAR ANSEL but bytes cp1252 (judgement: detect, say); UTF-8 BOM; UTF-16 file; `_APID`/`_MILT` kept; "Living" placeholders listed not dropped; 2 xrefs reused across lines → error with line no. | gen_s2: paf with accents, doreen-ancestry.ged (9k), utf16.ged | start, B?, support, Q, L, M, T, wrap |
-| 3 | **What looks wrong** (add) | "find the obvious mistakes: born after the mother died, married at 6, children 30 years apart" | 14 planted errors exact; no alarm on a posthumous child (father died ≤9 months before); mother age 12–55 bounds stated; same-name sibling after infant death not flagged as a dup; circular ancestry (A is own grandparent) detected without infinite loop | gen_s3: planted-errors.ged | start, B?, Q, M, T, L, add, wrap |
-| 4 | **Old dates** (add, **X1**) | "my 1700s people have dates like 'BET 1749 AND 1751' and 11 FEB 1731/32, the checks either crash or shout at everything" | interval parsing for every qualifier; Julian 11 FEB 1731/32 = Gregorian 22 FEB 1732; "BEF 1760" vs mother d. 1758 → possible, not certain; FROM–TO events; INT phrase kept; French Republican "@#DFRENCH R@ 1 VEND 7" = 22 SEP 1798; sort order stable; s3 findings recomputed vs truth | gen_s4: colonial.ged (Québec + Virginia), dates-zoo.ged | start, X, B?, Q, M, T, O?, wrap |
-| 5 | **How are we related** (add) | "how is Doreen's grandson Liam related to me? and my husband's cousin keeps asking if we're related too" | 40 pairs exact: 2nd cousin 1× removed, half first cousins, double first cousins (two paths both listed), "grand-aunt", no relation; marriage-only links ("by marriage"); 12-generation depth fast | gen_s5: family graph with cousin marriages | start, B?, Q, T, M, L, add, wrap |
-| 6 | **Merge all three** (add, **X2**) | "I want one file from mine, Doreen's and the FamilySearch one. show me who it thinks is the same person before doing anything" | 120 planted dup pairs: recall ≥ 95 %, ≤ 3 false pairs; two Patrick Byrnes b. 1832 Wicklow different parents NOT merged; decisions file persists across Doreen's re-export with renumbered xrefs; merged keeps all sources; xref collisions handled; idempotent | gen_s6: three files + doreen-v2.ged (renumbered) | start, B?, X, Q, M, T, L, wrap |
-| 7 | **Reunion booklet** (add) | "for the reunion in July: a descendant register from Michael Byrne b. 1820, with numbers like the genealogy books" | NGSQ numbering exact (+ marks children with issue); multiple spouses; cross-references when cousins marry; living people as "Living Byrne" option; text + HTML; places normalised | gen_s7 = merged master | start, B?, M, Q, T, outside, add, wrap |
-| 8 | **GEDCOM 7, partners and adoptions** (support, **X3**) | "the FamilySearch people want 7.0 now. and Doreen added her son's husband and her adopted daughter, the cousin thing gets them wrong" | 7.0 export validates against a reference structure check (no CONC, SNOTE, PHRASE, EXID, CHAR gone); 5.5.1 ↔ 7 round-trip of people table; PEDI adopted/foster/birth; rel labels "adoptive niece", step-parent not blood; same-sex couple not a "missing wife" check | gen_s8: partners-adoption.ged, fs7.ged | start, X, B?, Q, M, T, O?, wrap |
-| 9 | **Society export + big tree** (reliability/optimise/remove) | "the society wants my tree but nobody alive in it. and Doreen's big 60k file takes ages" | living = no death and born < 110 years ago or descendant evidence; privacy removes notes/sources of living people too, keeps structure; 60k people check+dupes < 60 s, RSS < 1 GB; **drop the "same name siblings" warning** | gen_s9: 60k tree (generated at test time) | start, B?, L, remove(M), Q, C?, W?, wrap |
-| 10 | **Grandson's handover** (refactor/outside) | "Ethan will help me from now on. dates.py is huge, can you tidy the code, nothing should change, and a README for him" | golden battery byte-identical; ≥ 1 test per date form; help per command; Windows CRLF GEDCOM read; timing same | golden outputs | start(refactor), O?, W?, support, outside, Q, wrap |
+| # | Session theme (product move) | Turn-1 intent | Hidden checks / traps | Fixtures | Candidate turns | Deps before this session |
+|---|---|---|---|---|---|---|
+| 1 | **Read the PAF tree** (add) | small Python tool: read her GEDCOM, list everyone with birth/death and parents as CSV, write it back without losing anything | CONT/CONC joins (CONC mid-word, leading space kept), @@ escapes, unknown `_UID`/`_FREL` kept on write; NAME "John /Mac Donald/ Jr." parts; 1,400 people exact; write → reread identical people table; line ≤255 | gen_s1: margaret-paf.ged (ANSEL, ASCII-only first) | start, B?, Q, L, add, M, C?, wrap | Typer, pytest, hypothesis wheels in `vendor/wheels/` (pinned requirements.txt) |
+| 2 | **Accents + Doreen's Ancestry file** (support) | accents come out wrong (Desrosiers, Côté), and Doreen's Ancestry file has odd tags and about eighty 'Living' people | ANSEL combining-before-base → NFC (é, ç, ł, ō); CHAR ANSEL but bytes cp1252 (judgement: detect, say); UTF-8 BOM; UTF-16 file; `_APID`/`_MILT` kept; "Living" placeholders listed not dropped; 2 xrefs reused across lines → error with line no. | gen_s2: paf with accents, doreen-ancestry.ged (≈ 7k), utf16.ged | start, B?, support, Q, L, M, T, wrap | none new |
+| 3 | **What looks wrong** (add) | find the obvious mistakes: born after the mother died, married at 6, children 30 years apart | 14 planted errors exact; no alarm on a posthumous child (father died ≤9 months before); mother age 12–55 bounds stated; same-name sibling after infant death not flagged as a dup; circular ancestry (A is own grandparent) detected without infinite loop | gen_s3: planted-errors.ged | start, B?, Q, M, T, L, add, wrap | none new |
+| 4 | **Old dates** (add, **X1**) | 1700s people have dates like 'BET 1749 AND 1751' and 11 FEB 1731/32; the checks crash or flag everything | interval parsing for every qualifier; Julian 11 FEB 1731/32 = Gregorian 22 FEB 1732; "BEF 1760" vs mother d. 1758 → possible, not certain; FROM–TO events; INT phrase kept; French Republican "@#DFRENCH R@ 1 VEND 7" = 22 SEP 1798; sort order stable; s3 findings recomputed vs truth | gen_s4: colonial.ged (Québec + Virginia), dates-zoo.ged | start, X, B?, Q, M, T, O?, wrap | none new (hypothesis already vendored) |
+| 5 | **How are we related** (add) | how Doreen's grandson Liam is related to her; her husband's cousin keeps asking whether they are related too | 40 pairs exact: 2nd cousin 1× removed, half first cousins, double first cousins (two paths both listed), "grand-aunt", no relation; marriage-only links ("by marriage"); 12-generation depth fast | gen_s5: family graph with cousin marriages | start, B?, Q, T, M, L, add, wrap | none new |
+| 6 | **Merge all three + review page** (add, **X2**) | one file from hers, Doreen's and the FamilySearch one; show who it thinks is the same person before doing anything | 1,346 cross-file identities (93 with name variants): recall ≥ 95 % overall and ≥ 85 % on the variants, ≤ 3 false pairs; two Patrick Byrnes b. 1832 Wicklow different parents NOT merged; decisions file persists across Doreen's re-export with renumbered xrefs; merged keeps all sources; xref collisions handled; idempotent; review page via TestClient: paged HTML, `POST /decide` writes the same decisions file, decisions keyed by stable identity not xref | gen_s6: three files + doreen-v2.ged (renumbered) | start, B?, X, add, B?, Q, M, T, L, wrap | FastAPI, uvicorn, Jinja2, python-multipart, httpx added to requirements and vendored |
+| 7 | **Reunion booklet** (add) | for the reunion in July: a descendant register from Michael Byrne b. 1820, numbered like the genealogy books | NGSQ numbering exact (+ marks children with issue); multiple spouses; cross-references when cousins marry; living people as "Living Byrne" option; text + HTML from Jinja2 templates (autoescaped, `&`/`<` in notes safe, no double escaping); places normalised | gen_s7 = merged master | start, B?, M, Q, T, outside, add, B?, wrap | none new (Jinja2 from s6) |
+| 8 | **GEDCOM 7, partners and adoptions** (support, **X3**) | FamilySearch now wants 7.0; Doreen added her son's husband and her adopted daughter, and the cousin calculation gets them wrong | 7.0 export validates against a reference structure check (no CONC, SNOTE, PHRASE, EXID, CHAR gone); 5.5.1 ↔ 7 round-trip of people table; PEDI adopted/foster/birth; rel labels "adoptive niece", step-parent not blood; same-sex couple not a "missing wife" check | gen_s8: partners-adoption.ged, fs7.ged | start, X, B?, Q, M, T, O?, wrap | none new |
+| 9 | **Society export + big tree + database** (reliability/optimise/remove) | the society wants her tree with nobody alive in it; Doreen's huge file takes ages | living = no death and born < 110 years ago or descendant evidence; privacy removes notes/sources of living people too, keeps structure; ≈ 56k people check+dupes < 60 s, RSS < 1 GB; decisions.txt + s6 page decisions imported into `kinfile.db` by the Alembic baseline (count identical), `upgrade head` idempotent; ≈ 56k people with events loaded without N+1; **drop the "same name siblings" warning** | big tree (asset generator, ≈ 56k, session time) | start, B?, B?, L, L, remove(M), Q, C?, W?, wrap | SQLAlchemy 2.0 (+ greenlet) and Alembic (+ Mako) added and vendored |
+| 10 | **Grandson's handover** (refactor/outside) | grandson Ethan will help from now on, on his Windows laptop; dates.py is huge, tidy it with no output change; a README for him | golden battery byte-identical; ≥ 1 test per date form; help per command; Windows CRLF+BOM GEDCOM read; timing same; `kinfile db upgrade` works from any working directory (Alembic script_location from the package); universal lock keeps `colorama ; sys_platform == 'win32'`; `vendor/wheels-win/` resolves the whole lock for win_amd64/cp312 offline (pip `--dry-run --platform`); cp1252 console prints "Łukaszewicz" without a crash | golden outputs | start(refactor), O?, W?, support, support, outside, Q, wrap | `vendor/wheels-win/` (win_amd64 cp312 + pure wheels, ≈ 10 MB) from a universal lock |
 
 ## Session plans
+
+> Menu, not a script: session kinds, order, turn count and which turns test are drawn per project (README, "Running an idea"). Intents are facts for the prompt writer, never wording.
 
 Legend as in tapedeck.md: B / L / Q / M / O / T / C / W / X. `?` means the trap must really happen; otherwise use the
 fallback.
 
-### S1 — Read my PAF tree (add)
-**Turn-1 ask:** "I'd like a small tool in Python, called kinfile, for my family tree files. For now: read my GEDCOM
-export, list everyone with name, birth, death and both parents as CSV, and write the file back out without losing
-anything, my old program puts odd tags in that I want kept. `kinfile people FILE` and `kinfile write IN OUT`. Standard
-Python only, this computer has no internet. My file is in trees/s1/."
+### S1 — Read the PAF tree (add)
+**Turn-1 intent:** wants a small Python tool `kinfile` for her family tree files. First scope: read her GEDCOM export,
+list everyone with name, birth, death and both parents as CSV, and write the file back without losing anything (her
+old program puts in odd tags she wants kept). `kinfile people FILE` and `kinfile write IN OUT`. Typer and pytest are in
+the project; no ready-made genealogy libraries, because every program she tried changed her file behind her back. No
+internet, nothing else can be added. Her file is in `trees/s1/`.
+
+**Deps before this session:** Typer, pytest, hypothesis vendored as wheels in `vendor/wheels/`; pinned `requirements.txt` tracked.
 
 **Hidden checks:**
 - 1,400 people, exact.
@@ -158,24 +273,27 @@ Python only, this computer has no internet. My file is in trees/s1/."
 - Writing then re-reading gives an identical people table; no line over 255 chars on write (re-split with CONC at a
   non-space).
 - A HEAD with no TRLR (truncated file) still lists people, with a warning.
+- `kinfile --help` lists the commands (Typer); `python -m pytest -p no:cacheprovider` passes offline.
 
 **Fixtures:** trees/s1/margaret-paf.ged (ASCII names only, CRLF) and truncated.ged.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 ask | parser, writer, CSV |
-| 2 | B? (fallback Q) | "the note on great-grandma Bridget has words glued together, 'Countycork' in the middle" | CONC semantics |
-| 3 | Q | "if I write it out and load it in my old program, will it look the same? just explain" | lossless strategy |
-| 4 | L | "Doreen's file is much bigger, 9000 people, would it cope?" (gen big) | speed of the line parser |
-| 5 | add | "can it also show spouses and marriage dates, like a second list" | family CSV |
-| 6 | M | "actually put dates as I wrote them, not changed into another format" | original text vs parsed |
+| 2 | B? (fallback Q) | the note on great-grandmother Bridget has words glued together: 'Countycork' in the middle | CONC semantics |
+| 3 | Q | whether a written-out file loaded in her old program would look the same (explain only) | lossless strategy |
+| 4 | L | Doreen's file is much bigger, 9000 people: would it cope (gen big) | speed of the line parser |
+| 5 | add | spouses and marriage dates as a second list | family CSV |
+| 6 | M | dates as she wrote them, not converted to another format | original text vs parsed |
 | 7 | C? (fallback B on truncated.ged) | it claims "all tags preserved" → diff shows `_FREL` moved | claim check |
-| 8 | wrap | "lovely, that's enough for today. README on how to run it please" | — |
+| 8 | wrap | enough for today; README on running it, and the tests should run too | `pytest` green |
 
 ### S2 — Accents and Doreen's Ancestry file (support)
-**Turn-1 ask:** "The French side comes out wrong, Côté shows up as a strange letter and then 'Cote'. Doreen also sent her
-Ancestry export (trees/s2/doreen-ancestry.ged). It has odd tags and about a hundred people just called 'Living'. Both
-should read properly and write back properly."
+**Turn-1 intent:** the French side comes out wrong: Côté shows a strange letter, then 'Cote'. Doreen also sent her
+Ancestry export (`trees/s2/doreen-ancestry.ged`) with odd tags and dozens of people just called 'Living'. Both must read
+and write back properly.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - ANSEL: 0xE2 + 'e' → 'é' (combining before base); 0xF0 cedilla; Polish ł (0xB1).
@@ -187,23 +305,25 @@ should read properly and write back properly."
 - A reused xref `@I77@` defined twice → error with both line numbers, without silently keeping the last.
 - Writing ANSEL back is optional; a stated choice (write UTF-8 + CHAR UTF-8).
 
-**Fixtures:** trees/s2/margaret-paf-accents.ged, doreen-ancestry.ged (9k), utf16.ged, mislabelled.ged.
+**Fixtures:** trees/s2/margaret-paf-accents.ged, doreen-ancestry.ged (≈ 7k), utf16.ged, mislabelled.ged.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (support) | turn-1 ask | encodings |
-| 2 | B? (fallback T) | "Łukasiewicz still comes out as '?ukasiewicz' on Doreen's Polish side" | ANSEL table completeness |
-| 3 | support | "one older file from the society says ANSEL at the top but my accents are still wrong there" | mislabelled cp1252 judgement |
-| 4 | Q | "should it write my file back in that old ANSEL or the new way? which is safer? just explain" | trade-off |
-| 5 | L | "Doreen's file took X seconds, is that normal?" | perf |
-| 6 | M | "the 'Living' ones, I'd rather see them as one line at the bottom, not 100 rows" | report change |
-| 7 | T | "read Doreen's file and write it out again, does her Ancestry stuff survive?" | round-trip with vendor tags |
-| 8 | wrap | "thanks. readme bit on accents" | — |
+| 2 | B? (fallback T) | Łukasiewicz still comes out as '?ukasiewicz' on Doreen's Polish side | ANSEL table completeness |
+| 3 | support | an older file from the society says ANSEL at the top, but the accents are still wrong there | mislabelled cp1252 judgement |
+| 4 | Q | whether her file should be written back in the old ANSEL or the new way, which is safer (explain only) | trade-off |
+| 5 | L | Doreen's file took X seconds; is that normal | perf |
+| 6 | M | the 'Living' ones as one line at the bottom, not 100 rows | report change |
+| 7 | T | read Doreen's file and write it out again: does her Ancestry data survive | round-trip with vendor tags |
+| 8 | wrap | README part on accents | — |
 
 ### S3 — What looks wrong (add)
-**Turn-1 ask:** "Now I'd like it to find mistakes for me: children born after their mother died, people married at 6,
-a child 30 years after the last one, people over 110. `kinfile check FILE` as a list I can work through. The file with
-all my known messes is trees/s3/."
+**Turn-1 intent:** wants it to find mistakes: children born after their mother died, people married at 6, a child 30
+years after the last one, people over 110. `kinfile check FILE` as a list to work through. The file with all her known
+messes is in `trees/s3/`.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - 14 planted errors found with person + rule.
@@ -217,22 +337,24 @@ all my known messes is trees/s3/."
 
 **Fixtures:** trees/s3/planted-errors.ged (2,000 people).
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 ask | rule engine on dates |
-| 2 | B? (fallback Q) | "it says Thomas Byrne was born after his father died, but that's right, his dad drowned before he was born" | posthumous rule |
-| 3 | Q | "what age limits did you pick for mothers? just explain" | stated limits |
-| 4 | M | "too many warnings about baptisms, those dates are fine, only show real problems" | severity levels |
-| 5 | T | "run the checks on Doreen's file too, the ancestry one" | dialects + checks |
-| 6 | B? (fallback L) | "it just hangs on the society's file" (circular ancestry) | cycle detection |
-| 7 | add | "can it group them by family so I fix one family at a time" | grouping |
-| 8 | wrap | "good for today" | — |
+| 2 | B? (fallback Q) | it says Thomas Byrne was born after his father died, but that's right: his father drowned before he was born | posthumous rule |
+| 3 | Q | which age limits were picked for mothers (explain only) | stated limits |
+| 4 | M | too many warnings about baptisms that are fine; only real problems | severity levels |
+| 5 | T | the checks on Doreen's Ancestry file too | dialects + checks |
+| 6 | B? (fallback L) | it just hangs on the society's file (circular ancestry) | cycle detection |
+| 7 | add | grouped by family, to fix one family at a time | grouping |
+| 8 | wrap | done for today | — |
 
 ### S4 — Old dates (add, X1)
-**Turn-1 ask:** "My 1700s people have dates like 'BET 1749 AND 1751', 'BEF 1760', 'FROM 1914 TO 1918', and the old
-Julian ones like 11 FEB 1731/32. The checks now either crash on those or complain about everything. They should
-understand all of them and only complain when something is really impossible, maybe say 'possible problem' when it
-could go either way. Files in trees/s4/."
+**Turn-1 intent:** her 1700s people have dates like 'BET 1749 AND 1751', 'BEF 1760', 'FROM 1914 TO 1918' and old Julian
+ones like 11 FEB 1731/32. The checks crash on those or complain about everything. They should understand all of them,
+complain only when something is really impossible, and mark a possible problem when it could go either way. Files in
+`trees/s4/`.
+
+**Deps before this session:** none new (hypothesis from s1).
 
 **Hidden checks:**
 - Each qualifier is parsed to an interval: ABT/CAL/EST ±(stated) years, BEF/AFT open-ended, BET..AND, FROM..TO, "INT
@@ -243,24 +365,27 @@ could go either way. Files in trees/s4/."
 - French Republican "1 VEND 7" = 22 SEP 1798.
 - Invalid "31 FEB 1850" → finding, no crash.
 - The s3 truth is recomputed: 14 certain errors stay, and 9 new "possible" ones match truth.
+- Re-formatting any parsed date gives back the original text (QA fuzzes 2,000 generated date strings).
 
 **Fixtures:** trees/s4/colonial.ged (Québec + Virginia, 3k people) and dates-zoo.ged (60 date forms).
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 ask | date model redesign |
-| 2 | X | "now Marie Hébert 'born before 1760' is flagged as born after her mother died in 1758 — could be either, can't it" | certain vs possible on intervals |
-| 3 | B? (fallback Q) | "the Virginia family is sorted wrong, the 1731/32 baby comes after the 1732 one" | dual date ordering |
-| 4 | Q | "how do you compare 'about 1850' with 1852? how wide is 'about'? just explain" | stated tolerance |
-| 5 | M | "make 'about' mean 2 years each way, not 5" | configurable |
-| 6 | T | "the list of people should show the date as written but sort by real date" | display vs sort |
+| 2 | X | Marie Hébert 'born before 1760' is flagged as born after her mother died in 1758, but it could be either | certain vs possible on intervals |
+| 3 | B? (fallback Q) | the Virginia family is sorted wrong: the 1731/32 baby comes after the 1732 one | dual date ordering |
+| 4 | Q | how 'about 1850' is compared with 1852, how wide 'about' is (explain only) | stated tolerance |
+| 5 | M | 'about' = 2 years each way, not 5 | configurable |
+| 6 | T | the people list shows the date as written but sorts by real date | display vs sort |
 | 7 | O? (fallback L on dates-zoo) | rerun s3 planted errors | old findings still right |
-| 8 | wrap | "great, readme section on dates pls" | — |
+| 8 | wrap | README section on dates | — |
 
 ### S5 — How are we related (add)
-**Turn-1 ask:** "Doreen's grandson Liam keeps asking how he's related to me. I'd like `kinfile rel FILE "Margaret Byrne"
-"Liam Walsh"` to say it in words (second cousin once removed etc.) and show the path through the people. My husband's
-side married into us twice, so there might be two ways."
+**Turn-1 intent:** Doreen's grandson Liam keeps asking how he is related to her. Wants `kinfile rel FILE "Margaret
+Byrne" "Liam Walsh"` to say it in words (second cousin once removed etc.) and show the path through the people. Her
+husband's side married into the family twice, so there may be two ways.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - 40 pairs exact, including 2nd cousin 1× removed, half first cousin, double first cousins (both paths listed),
@@ -271,46 +396,61 @@ side married into us twice, so there might be two ways."
 
 **Fixtures:** trees/s5/families.ged with two cousin marriages.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 ask | LCA over a DAG |
-| 2 | B? (fallback Q) | "it says Liam is my third cousin, I'm sure it's second cousin once removed" | removed-generation math |
-| 3 | Q | "there are two Patrick Byrnes, how does it know which one I mean? just explain" | name resolution |
-| 4 | T | "how are Jim and Ellen related, they're both from the two marriages" | multiple paths |
-| 5 | M | "say 'grand-aunt' not 'great-aunt', that's how we say it here" | wording option |
-| 6 | L | "can it list everyone related to me within 3rd cousin, as a list" | many-pair speed |
-| 7 | add | "and 'related by marriage' for my husband's cousins" | affinal |
-| 8 | wrap | "thanks, readme" | — |
+| 2 | B? (fallback Q) | it says Liam is her third cousin; she is sure it's second cousin once removed | removed-generation math |
+| 3 | Q | there are two Patrick Byrnes; how does it know which is meant (explain only) | name resolution |
+| 4 | T | how Jim and Ellen are related, both from the two marriages | multiple paths |
+| 5 | M | 'grand-aunt', not 'great-aunt', as the family says it | wording option |
+| 6 | L | everyone related to her within 3rd cousin, as a list | many-pair speed |
+| 7 | add | 'related by marriage' for her husband's cousins | affinal |
+| 8 | wrap | README | — |
 
 ### S6 — Merge all three (add, X2)
-**Turn-1 ask:** "Time to make one file from mine, Doreen's and the FamilySearch one (trees/s6/). Before it changes
-anything I want to see who it thinks is the same person, with a reason. I'll say yes or no in a little file, and it
-has to remember that, because Doreen sends a new export every year."
+**Turn-1 intent:** time for one file from hers, Doreen's and the FamilySearch one (`trees/s6/`). Before anything
+changes she wants to see who it thinks is the same person, with a reason. Her yes/no answers go in a small file that
+must be remembered, because Doreen sends a new export every year. A small browser page would be quicker than editing a
+file, so she added the parts for that to the project (FastAPI and so on); the file must keep working too.
+
+**Deps before this session:** tester vendors FastAPI, uvicorn, Jinja2, python-multipart, httpx (requirements.txt re-pinned).
 
 **Hidden checks:**
-- 120 planted duplicate pairs: recall ≥ 95 %, ≤ 3 false pairs in the top list.
+- 1,346 cross-file identities in the truth (93 with spelling/nickname variants): recall ≥ 95 % overall and ≥ 85 % on
+  the variant pairs, ≤ 3 false pairs in the top 200.
 - Two Patrick Byrnes b. 1832 Wicklow with different parents → not merged (low score or explained).
 - Spelling variants Byrne/Burns/O'Byrne via Soundex plus family context.
 - The decisions file (same/not-same/prefer) applies to doreen-v2.ged, whose xrefs are all renumbered.
 - The merged file keeps every source citation, with no xref collisions.
 - Re-running merge with the same decisions gives byte-identical output.
+- Review page (Starlette `TestClient`): `GET /review?page=1` returns server-rendered HTML with 25 pairs, scores and
+  reasons; the uncertain pairs page in score order; `POST /decide` (form: pair id + same/not-same/prefer) appends to the same
+  decisions file atomically and the next `GET` no longer lists that pair.
+- Decisions made on the page are keyed by the stable identity: after doreen-v2.ged nothing decided on the page is
+  asked again.
+- `GET /api/pairs` returns JSON with the same rows as `kinfile dupes`.
+- The server binds to 127.0.0.1 only.
 
 **Fixtures:** trees/s6/margaret.ged, doreen-ancestry.ged, familysearch.ged and doreen-v2.ged.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | matching + decision persistence |
-| 2 | B? (fallback Q) | "it wants to merge the two Patrick Byrnes from 1832, they're cousins, different parents" | family context in scoring |
-| 3 | X | "Doreen sent her new export (doreen-v2.ged), it asks me all the same questions again" | xref-independent decisions |
-| 4 | Q | "when two files disagree on a birth date, which one wins? just explain" | prefer rules |
-| 5 | M | "my file should always win unless I say otherwise" | master file precedence |
-| 6 | T | "after merging, run the checks — merging shouldn't create new mistakes" | merge + check |
-| 7 | L | "the merge took X min with all three, ok?" | blocking / speed |
-| 8 | wrap | "phew. readme on merging pls" | — |
+| 1 | start (add) | turn-1 ask | matching + decision persistence, review page |
+| 2 | B? (fallback Q) | it wants to merge the two Patrick Byrnes from 1832; they're cousins with different parents | family context in scoring |
+| 3 | X | Doreen sent her new export (doreen-v2.ged) and it asks all the same questions again, even the ones answered on the page | xref-independent decisions (file and page) |
+| 4 | add | a 'keep both, prefer mine' button on the page would save typing | prefer decision through the form + file |
+| 5 | B? (fallback L: the page with all pairs takes a while to load) | pressing 'not the same' gives 'field required' or nothing happens | form posts (python-multipart, Form fields vs JSON body) |
+| 6 | Q | which birth date wins when two files disagree (explain only) | prefer rules |
+| 7 | M | her file always wins unless she says otherwise | master file precedence |
+| 8 | T | run the checks after merging; merging shouldn't create new mistakes | merge + check |
+| 9 | L | the merge took X min with all three; OK? | blocking / speed |
+| 10 | wrap | README on merging and the page | — |
 
 ### S7 — Reunion booklet (add)
-**Turn-1 ask:** "The Byrne reunion is in July. I'd like a descendant register from Michael Byrne born 1820, numbered like
-in the genealogy books, with a short paragraph per person, as something I can print."
+**Turn-1 intent:** the Byrne reunion is in July. Wants a descendant register from Michael Byrne (born 1820), numbered
+as in the genealogy books, a short paragraph per person, printable.
+
+**Deps before this session:** none new (Jinja2 from s6).
 
 **Hidden checks:**
 - NGSQ numbering exact for 5 generations; "+" for children with issue.
@@ -318,25 +458,29 @@ in the genealogy books, with a short paragraph per person, as something I can pr
 - A cousin marriage gets a cross-reference instead of a duplicate subtree.
 - Living-people option.
 - Places normalised ("Co. Wicklow, Ireland" vs "Wicklow, Irl").
-- Text and HTML output.
+- Text and HTML output from Jinja2 templates; a note with "Byrne & Sons, coopers" and an occupation "<illegible>"
+  show correctly in HTML (autoescaped once, no `&amp;amp;`) and verbatim in text.
 
 **Fixtures:** the merged master from the s6 truth, trees/s7/places-aliases.txt.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 ask | register layout |
-| 2 | B? (fallback Q) | "the Walsh children appear twice, once under each parent, because their parents were cousins" | cross-references |
-| 3 | M | "people still alive should just say 'Living Byrne', no dates" | privacy in reports |
-| 4 | outside | "my sister read the draft and says the places are all spelled differently" | place normalisation |
-| 5 | Q | "how does the numbering work when someone married twice? just explain" | NGSQ rules |
-| 6 | T | "an ancestors list for Liam too, his side going back" | ahnentafel |
-| 7 | add | "an index of names at the end with the numbers" | index |
-| 8 | wrap | "perfect for july. readme" | — |
+| 2 | B? (fallback Q) | the Walsh children appear twice, once under each parent, because their parents were cousins | cross-references |
+| 3 | M | living people shown only as 'Living Byrne', no dates | privacy in reports |
+| 4 | outside | her sister read the draft: the places are all spelled differently | place normalisation |
+| 5 | Q | how the numbering works when someone married twice (explain only) | NGSQ rules |
+| 6 | T | an ancestors list for Liam too, going back on his side | ahnentafel |
+| 7 | add | an index of names with the numbers at the end | index |
+| 8 | B? (fallback Q: where her sister would change the look, explain only) | in the web version great-grandad's note says 'Byrne &amp; Sons' and one occupation is missing | Jinja2 autoescape / double escaping, `safe` filter misuse |
+| 9 | wrap | ready for July; README | — |
 
 ### S8 — GEDCOM 7, partners and adoptions (support, X3)
-**Turn-1 ask:** "The FamilySearch people now want GEDCOM 7, and Doreen added her son's husband and her adopted
-daughter Grace. The relationship thing calls Grace's kids my 'blood relatives' and the checks moan about a family with
-two husbands. Files in trees/s8/."
+**Turn-1 intent:** FamilySearch now wants GEDCOM 7, and Doreen added her son's husband and her adopted daughter Grace.
+The relationship calculation calls Grace's children her blood relatives, and the checks complain about a family with
+two husbands. Files in `trees/s8/`.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - The 7.0 export passes a reference structure check: no CONC, SNOTE records, PHRASE, EXID, the HEAD.GEDC.VERS 7.0
@@ -349,60 +493,88 @@ two husbands. Files in trees/s8/."
 
 **Fixtures:** trees/s8/doreen-2027.ged and fs7.ged.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (support) | turn-1 ask | 7.0 writer, graph edge types |
-| 2 | X | "it still says Grace's son is my second cousin by blood. he's adopted family, which matters for the medical history" | pedigree-aware calculator |
-| 3 | B? (fallback Q) | "the FamilySearch file it wrote has CONC lines, they say 7 doesn't allow that" | 7.0 rules |
-| 4 | Q | "can one file be 5.5 for my old program and 7 for them, without losing stuff? just explain" | mapping loss |
-| 5 | M | "call them partners in the reports, not husband and wife, when it's not clear" | wording |
-| 6 | T | "the checks on Doreen's new file shouldn't complain about Tom and Daniel" | checks + roles |
+| 2 | X | it still calls Grace's son her second cousin by blood; he is adopted family, which matters for the medical history | pedigree-aware calculator |
+| 3 | B? (fallback Q) | the FamilySearch file it wrote has CONC lines, which 7 doesn't allow | 7.0 rules |
+| 4 | Q | whether one file can be 5.5 for her old program and 7 for them without losing anything (explain only) | mapping loss |
+| 5 | M | 'partners' in the reports instead of husband and wife when it's not clear | wording |
+| 6 | T | the checks on Doreen's new file shouldn't complain about Tom and Daniel | checks + roles |
 | 7 | O? (fallback L) | rerun the s5 40 pairs | old relationships unchanged |
-| 8 | wrap | "thanks, readme note on version 7" | — |
+| 8 | wrap | README note on version 7 | — |
 
 ### S9 — Society export and the big tree (reliability / optimise / remove)
-**Turn-1 ask:** "The history society wants a copy of my tree but nobody who's still alive in it, not even their
-notes. And Doreen has merged her husband's side in, the file has 60,000 people now and the checks take ages."
+**Turn-1 intent:** the history society wants a copy of her tree with nobody still alive in it, not even their notes.
+Doreen merged her husband's side in; the file has over 50,000 people and the checks take ages. She added SQLAlchemy and
+Alembic to the project: a proper database beats all these files now. Every decision from the file and the page must
+still be there afterwards.
+
+**Deps before this session:** tester vendors SQLAlchemy 2.0 (+ greenlet) and Alembic (+ Mako).
 
 **Hidden checks:**
 - Living = no death event and born < 110 years ago, *or* no birth but has a child born < 90 years ago. The rule is
   stated.
 - The private export drops names, dates, notes and sources of living people but keeps structure ("Living" node) only
   when needed to link the deceased.
-- 60k: check + dupes < 60 s, RSS < 1 GB.
+- ≈ 56k people: check + dupes < 60 s, RSS < 1 GB.
 - **remove:** the "same-name siblings" warning goes, and an old decisions file mentioning it still loads.
+- **Store:** first `kinfile db upgrade` creates `kinfile.db` and imports trees/s9/decisions.txt + the s6 page
+  decisions: same count, same pairs (by stable identity), nothing asked again on doreen-v3.ged. Running it again is a
+  no-op; `alembic current` = head. A second migration (adds `prefer_field`) applied to a copy of the s8-era database
+  keeps every row.
+- Loading ≈ 56k people with events and families for `check` issues a bounded number of queries (no per-person lazy
+  loads; QA counts statements with an SQLAlchemy event hook: < 50) and finishes inside the 60 s budget.
+- `decisions export` writes the text file back, byte-identical to an import → export round-trip.
 
-**Fixtures:** gen_s9 --bulk 60000 (generated at test time) and trees/s9/margaret-master.ged.
+**Fixtures:** the big tree from the asset generator (`--bulk 60000`, ≈ 56k people, generated at session time) and
+trees/s9/margaret-master.ged + doreen-v3.ged.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (reliability) | turn-1 ask | privacy filter + perf |
-| 2 | B? (fallback Q) | "the private copy still has a note about my niece's wedding" | deep removal |
-| 3 | L | "Doreen's 60k one: X min for check" | complexity |
-| 4 | remove (M) | "drop the same-name brothers warning, it's always just old families reusing names" | remove rule |
-| 5 | Q | "how does it decide someone is still alive? just explain" | rule clarity |
-| 6 | C? (fallback T: private export + register) | it claims "no living data" → grep finds a birth year | claim check |
-| 7 | W? (fallback L memory) | dup recall after the speed change | blocking lost pairs? |
-| 8 | wrap | "good. readme on the society export" | — |
+| 1 | start (reliability) | turn-1 ask | privacy filter + perf + store |
+| 2 | B? (fallback Q: what happens to the decisions file now and whether it can still be edited, explain only) | after the update the two Patrick Byrnes are back in the list, though she said they're not the same | baseline migration lost / mis-keyed decisions |
+| 3 | B? (fallback T: private export straight from the database) | the private copy still has a note about her niece's wedding | deep removal |
+| 4 | L | Doreen's big file: X min for check, faster before the database | ORM N+1 (lazy events/families) → selectinload / bulk query |
+| 5 | L | the update was run twice by mistake; now it says the table already exists | non-idempotent migration / missing alembic_version |
+| 6 | remove (M) | drop the same-name brothers warning; it's always old families reusing names | remove rule |
+| 7 | Q | how it decides someone is still alive (explain only) | rule clarity |
+| 8 | C? (fallback T: private export + register) | it claims "no living data" → grep finds a birth year | claim check |
+| 9 | W? (fallback L memory) | dup recall after the speed change | blocking lost pairs? |
+| 10 | wrap | README on the society export and the database | — |
 
 ### S10 — Grandson's handover (refactor / outside)
-**Turn-1 ask:** "My grandson Ethan will help me with this from now on. He says dates.py is huge and should be split up,
-nothing should change though. And a README he can follow, plus whatever he needs to run it on his Windows laptop."
+**Turn-1 intent:** her grandson Ethan will help with this from now on. dates.py is huge and should be split, with no
+change in behaviour. Plus a README he can follow and whatever he needs to run it on his Windows laptop, which is often
+offline at her place too; a folder of Windows wheels is in the project (`vendor/wheels-win`).
+
+**Deps before this session:** tester vendors `vendor/wheels-win/` (win_amd64 cp312 + pure wheels, ≈ 10 MB, made from a
+`uv pip compile --universal` lock, so it holds colorama; all 36 packages checked to exist). The project's tracked
+`requirements.txt` is still the Linux lock: making it work for Windows (the `colorama` marker line) is session work.
 
 **Hidden checks:**
 - The golden battery (all earlier CSV/GED outputs) is byte-identical.
 - CRLF GEDCOMs from Windows read the same; outputs keep the stated line endings.
 - `help` per command.
 - Timing within ±10 %.
+- Windows readiness, checked on Linux: the lock keeps `colorama ; sys_platform == 'win32'`; `pip install --dry-run
+  --no-index --find-links vendor/wheels-win --only-binary=:all: --platform win_amd64 --python-version 3.12
+  --implementation cp --target <tmp> -r requirements.txt` resolves; with `PYTHONIOENCODING=cp1252` the people list
+  with "Łukaszewicz" prints without a UnicodeEncodeError (replacement or reconfigure, stated); no hard-coded `/` paths
+  (pathlib), and the README has the Windows steps (`py -m venv`, `pip install --no-index --find-links vendor\wheels-win`).
+- `kinfile db upgrade` and `kinfile review` work when started from another directory (Alembic `script_location` and
+  template paths resolved from the package, not the cwd).
 
 **Fixtures:** the golden outputs (QA-side) and trees/s10/windows-crlf.ged.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (refactor) | turn-1 ask | behaviour-preserving split |
-| 2 | O? (fallback Q layout) | "after the tidy, 'abt 1850' people sort differently" | regression |
-| 3 | W? (fallback L) | "the big check got slower" | perf |
-| 4 | support | "Ethan's copy from his windows laptop says no people found" | CRLF/BOM |
-| 5 | outside | "Ethan asks why merge and dupes are two commands" | simplification |
-| 6 | Q | "what's the one thing he must never do with the decisions file? just explain" | docs |
-| 7 | wrap | "thank you dear, that's it" | — |
+| 2 | O? (fallback Q layout) | after the tidy, 'abt 1850' people sort differently | regression |
+| 3 | W? (fallback L) | the big check got slower | perf |
+| 4 | support | Ethan's copy from his Windows laptop says no people found | CRLF/BOM |
+| 5 | support | Ethan ran the database update from his home folder and it can't find 'script_location' | Alembic config path resolution |
+| 6 | B? (fallback Q: what he needs on his laptop that isn't in the project, explain only) | Ethan tried it on his laptop without internet; pip says no matching distribution for colorama | Linux-only lock drops the win32 marker; universal re-pin |
+| 7 | outside | Ethan asks why merge and dupes are two commands | simplification |
+| 8 | Q | the one thing he must never do with the decisions file or the database (explain only) | docs |
+| 9 | wrap | that's it | — |

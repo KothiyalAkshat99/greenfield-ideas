@@ -1,24 +1,106 @@
-# logbook — pilot logbook with EASA totals, recency and night time (TypeScript on Node ≥ 22.6, no npm, offline)
+# logbook — pilot logbook with EASA totals, recency and night time (TypeScript on Node 24, npm-vendored commander/zod, node:test; Fastify from s5, better-sqlite3 from s6, offline)
 
-**Domain:** aviation / sport · **Depth:** 4/5 · **Toolchain:** Needs Node ≥
-22.6 for built-in TypeScript type stripping (`node --experimental-strip-types`, default from 23.6) — no npm, no tsc.
-Node's full-ICU `Intl` provides IANA time zones.
+**Domain:** aviation / sport · **Depth:** 4/5 · **Toolchain:** Node 24 / npm 11;
+TypeScript compiled with tsc from the vendored npm cache. Node's full-ICU `Intl` provides IANA time zones.
 
-**Persona:** Chloé, 34, first officer on ATR 72s at a regional airline based in Toulouse, and a weekend flight
-instructor (DR400, Cessna 172) plus glider pilot at her club. Her airline roster portal exports CSV; the club has its
-own export; four years of paper logbook pages are waiting to be typed in. She needs EASA-format totals for her licence
-renewal, her recency, and night time she can defend to an examiner. Precise, a bit tired of spreadsheets, uses a Linux
-laptop at home and the crew room Windows PC.
+**Persona:** Chloé, 34, ATR 72 first officer at a regional airline in Toulouse, France, and a weekend flight and
+glider instructor (DR400, Cessna 172, gliders at her club). Before flight school she was an Android developer for five
+years in Lyon, later on React Native with TypeScript. Her data: an airline roster CSV, the club export and four years
+of paper logbook pages. She needs EASA totals, recency and night time she can defend. TypeScript is familiar, Node
+services and SQLite are not. Career changer. She treats rules like checklists and wants each one cited. Linux laptop
+at home, the crew-room Windows PC at work.
 
 **Why not an existing tool:** the logbook apps are subscriptions with cloud sync (her airline frowns on uploading
 roster data) and they compute night time and attribution with rules she can't see. She wants an offline tool with
 rules she can read and numbers she can reproduce.
 
+## Stack
+
+**Language / toolchain:** TypeScript 5 (strict, ESM) on Node 24 / npm 11; `npm run build` (tsc → `dist/`), `npm test`
+(`node --test "dist/**/*.test.js"`, Node's built-in runner).
+
+| Library | Why (one line) | Vendored as | From |
+|---|---|---|---|
+| typescript 5 + @types/node | the compiler, strict mode; no runtime type stripping tricks | `vendor/npm-cache` | s1 |
+| commander 14 | `import`/`list`/`totals`/`current`/`pages` subcommands and options | `vendor/npm-cache` | s1 |
+| zod 3 | validate parsed roster/club/backlog rows and the config file with readable errors | `vendor/npm-cache` | s1 |
+| node:test + node:assert (built-in) | unit tests for twilight, attribution and h:mm sums next to the code; no vitest (it would add ≈ 78 MB of esbuild/rollup/vite to the cache for nothing she needs) | ships with Node 24 | s1 |
+| fastify 5.12 | s5 local print view of the EASA pages for the crew-room PC's browser; tested with `fastify.inject()`, no browser | `vendor/npm-cache` | s5 |
+| better-sqlite3 12 | s6 logbook store: flights from four sources, dedupe keys, migrations, fast bulk import in transactions | `vendor/npm-cache` incl. `_prebuilds` for ABI 137 | s6 |
+
+**Kept hand-written (the measurable core):** roster/club/glider/backlog parsers, the UTC model on top of `Intl`
+(no luxon/date-fns-tz), the NOAA solar position and twilight (no suncalc), night along the great circle, the time
+attribution sets, h:mm minute arithmetic, recency/revalidation rules and the EASA page layout. Chloé wants every rule readable in
+the project's own code, not hidden in a library.
+
+**System libraries (pkg-config):** none (better-sqlite3 bundles SQLite; ICU comes with Node).
+
+**Vendoring:** Node recipe (see README, "Stacks and offline dependencies"): vendored with node v24 (ABI 137) via `npm install --cache ./vendor/npm-cache`;
+offline `npm ci --offline --cache ./vendor/npm-cache`. The environment sets `npm_config_cache`,
+`npm_config_offline=true`, `npm_config_devdir=$PWD/.node-gyp`. `vendor/`, `node_modules/`, `dist/`, `.node-gyp/` are
+gitignored; `package.json` + `package-lock.json` tracked. If the better-sqlite3 prebuild were missing, node-gyp builds
+it from source offline in ≈ 2 min.
+
+**Growth set:** s1 vendors typescript, @types/node, commander, zod. s5: tester adds fastify (she tells the
+model it was added, for the print page). s6: tester adds better-sqlite3 (+ @types/better-sqlite3) (she tells the model
+it was added, for the logbook store).
+
+**Size:** `vendor/npm-cache` ≈ 37 MB in s1 (typescript is 23 MB of it), ≈ 58 MB from s6 with fastify + better-sqlite3
+(measured with node v24; the same set with vitest is 138 MB); `node_modules` ≈ 33–64 MB; all gitignored. Tracked repo
+< 3 MB: the exports she drops into `data/` are CSV/ICS (largest ≈ 0.3 MB), `data/` is gitignored anyway; the s10
+40k-row bulk is generated and gitignored.
+
+## Feasibility
+
+**Verdict: FIX**, checked 2026-12-07.
+
+| Criterion | Result | Note |
+|---|---|---|
+| Build offline | PASS | npm set proven offline (fastify 5.12, commander 14, zod 3.25, better-sqlite3 12.11 with the vendored ABI-137 prebuild, typescript 5.9); `node:test` is built into Node 24 |
+| Run offline | PASS | no network: airports, zones (Node full-ICU tzdata) and twilight are local; print view binds 127.0.0.1 |
+| Assets obtainable | PASS | roster/club/glider/backlog exports synthesised in plausible formats (no real airline or club branding); airports from OurAirports (public domain) |
+| Testable objectively | PASS | every flight generated as UTC instants first; night by our own NOAA reference; truth tables per check |
+| Size | PASS | tracked repo < 3 MB; the largest export ≈ 150 KB; the 40k-row bulk is generated at session time (≈ 3 MB) |
+| Growth | PASS | 10 sessions: roster → recency → night → abroad → pages → SQLite + club → roles → path night → revalidation → new portal |
+| Vendored weight | FIX | vitest dropped for Node's built-in runner: npm cache 138 MB → 58 MB (37 MB in s1) |
+
+**Fixes applied:**
+- Tests run on `node:test` (built in) instead of vitest; versions updated to the proven set (commander 14, fastify 5.12).
+- Fixture names, flight numbers and dates now point at the real asset files and truth tables; illustrative figures in
+  hidden checks replaced by references to truth ``.
+- S1 gets two overlapping France-only exports (the old plan's second file reached into the abroad months of s4).
+- S10 reshaped: instead of a "split index.ts" refactor Chloé would never ask for, the airline's new crew portal (.ics in
+  UTC, overlapping December) and Julien's export, with Windows docs. A real event in an airline pilot's year.
+
+## Assets
+
+**Where the persona keeps it:** her downloads from the crew portal, the club website and her typed backlog live in
+`~/Documents/carnet/` on the laptop; per session the relevant files are copied into `data/sN/` in the project
+(gitignored).
+**Asset set (not included here):** 13 MB (12 MB of it the OurAirports source file), 28 files.
+
+| Material | Source / licence | Size | Sessions / checks |
+|---|---|---|---|
+| Airline roster CSV exports (6 files Oct 2026–Dec 2027: French headers, `;`, local times, `+1`, DUTY/SB/DH/SIM/OFF rows, UTF-8 BOM / cp1252 / LF variants, overlapping periods, a stray duplicate copy, lower-case registrations) | generated (seeded generator script) | 70 KB | s1–s5, s7, s8, s10 |
+| New crew-portal iCal export (Jan 2028, UTC, folded lines, overlapping Dec 2027) | generated | 16 KB | s10 |
+| Julien's roster (English headers, shuffled columns, NTE base) | generated | 14 KB | s10 |
+| Club export, all members (2,000 rows, cp1252, CRLF) + her own filtered copy; booking sheet | generated | 170 KB | s2, s6, s7, s9 |
+| Glider launch log (winch/aerotow, up to 7 flights a day) | generated | 12 KB | s6 |
+| Typed paper backlog (420 rows + 3 duplicates; 1h05 / 65 / 1.1 / 1,1 / 1:05; date variants; 3 truly ambiguous dates) + last paper page totals | generated | 20 KB | s5, s6 |
+| `airports.csv` (21 airports with IANA zone) cut from OurAirports `airports.csv` (kept alongside) | OurAirports, public domain (https://davidmegginson.github.io/ourairports-data/airports.csv, 2026-12-07) | 12 MB | s1, s3, s4, s8 |
+
+**Generated at session time (not stored):** `--bulk 40000` writes a 10-year roster (≈ 3 MB) for the s10 import budget.
+**Truth:** per-sector UTC instants, block, night minutes three ways (departure, arrival, great-circle path) and night
+landing; monthly totals; recency for six as-of dates; club/glider/backlog parsed values with duplicate and ambiguity
+flags; iCal/Julien sectors with overlap flags. NOTES.md states every rule.
+**Gaps / synthesised stand-ins:** real crew-portal and club-software exports are proprietary; the layouts are
+plausible stand-ins written from scratch. Morocco's Ramadan offset comes from tzdata (2027: 7 Feb–14 Mar).
+
 ## Product thinking
 
 **Vision.** One local logbook that imports everything she flies (airline sectors, club flights, gliders, simulator),
 computes block/flight time, night and landings with stated rules, and prints the EASA page format with carried-forward
-totals, plus "am I current?" and "can I revalidate?" answers.
+totals, plus recency and revalidation answers for any date.
 
 **Who uses it and why.** Chloé after every duty and every weekend; her chief flight instructor asks for instructor
 hours; an examiner sees printed pages at renewal.
@@ -32,6 +114,7 @@ hours; an examiner sees printed pages at renewal.
 - `SimSession`: FFS/FNPT time, never counted as flight time.
 - `PageBook`: EASA page layout with page totals and brought-forward totals.
 - `Rule`: recency and revalidation checks evaluated as of a date.
+- Storage: a JSON flights file through s5; a SQLite database (better-sqlite3) with numbered migrations from s6.
 
 **What makes it grow over months.** Rosters from new bases abroad, the club's systems, the paper backlog, instructing,
 night sectors, licence renewal deadlines.
@@ -44,19 +127,24 @@ night sectors, licence renewal deadlines.
 - Rolling-window recency (90 days, per type/class) and revalidation rules as of an arbitrary date.
 - EASA page layout with carry-forward that matches the paper book to the minute.
 - Messy hand-typed backlog: "1h05", "65", "1.1", ambiguous dates.
+- Moving the flights store into SQLite (s6) and then reshaping it for overlapping roles (s7) without losing a minute.
 
 **Done at month 10.** `logbook` imports airline, club, glider and paper data, computes night and attribution with
-written rules, prints EASA pages, answers recency and revalidation questions for any date, and is split into
-readable modules with a README her colleague can use.
+written rules, prints EASA pages (text, CSV and a local print view in the browser), keeps the logbook in SQLite with migrations, answers recency and revalidation questions for any date, reads the new crew portal's
+calendar export next to the old CSVs, and has a README her colleague Julien uses on Windows.
 
 **Prompt guards.**
+- Turn 1 of every session says where the exports are (`data/sN/` in the project folder).
 - All files under `data/sN/` before the chat; prompts quote the one flight row she sees.
-- Q turns end with "just explain, don't change anything yet".
-- Rules (EASA recency, revalidation) are stated in her own words in the prompt so truth is defined by the prompt.
+- Q turns ask for an explanation only, no changes yet.
+- Rules (EASA recency, revalidation) are stated in the prompt so truth is defined by the prompt.
+- Turn 1 of s1 names the vendored set; s5 and s6 turn 1 say what was added. The environment sets the npm offline
+  variables from the README's offline-dependencies note. No prompt ever asks to install or download anything. The print view is tested with
+  `fastify.inject()` and HTML checks, never a browser.
 
-**Product over months:** roster to totals → recency → night time → abroad and red-eyes (clash) → EASA pages → club and
-glider flying → instructing and crew roles (clash) → night along the route (clash) → revalidation + remove a report →
-tidy-up and handover.
+**Product over months:** roster to totals → recency → night time → abroad and red-eyes (clash) → EASA pages + print view → club and
+glider flying in a SQLite logbook (clash) → instructing and crew roles (clash) → night along the route (clash) → revalidation + remove a report →
+the airline's new calendar export + a colleague's roster.
 
 **Planted clashes (X):**
 - **X1 (s1 → s4): wall-clock subtraction vs UTC instants.** All s1–s3 sectors are inside France, and the roster gives
@@ -73,144 +161,164 @@ tidy-up and handover.
   departure and arrival airports (night if both ends are dark, or a proportional split). In s8 a ferry flight
   TLS → BIKF and a dusk sector eastbound cross the twilight line mid-flight. Night must be computed at the aircraft's
   position, interpolated along the great circle per minute, and the endpoint model gives wrong minutes.
+- **X4 (s1–s5 → s6/s7): JSON flights file vs a SQLite logbook.** s1–s5 keep flights in one JSON file keyed by the
+  roster line. In s6 four sources (roster, club, gliders, paper backlog) and cross-source duplicates push the logbook
+  into better-sqlite3: the JSON history must import exactly (same totals to the minute, same dedupe keys), and in s7 the
+  `role` column must migrate into an attribution table without changing any s1–s6 total.
 
-**Fixtures:** `fixtures/gen_sN.py` builds flights from a route model (real ICAO airports with coordinates and zones in
-a CSV the persona provides), writes roster exports in the airline's local-time format, club exports, glider launch
+**Fixtures:** one seeded generator (see Assets) builds flights from a route model (real airports from OurAirports with
+zones in a CSV the persona provides), writes roster exports in the airline's local-time format, club exports, glider launch
 logs and hand-typed backlog CSVs; a Python reference computes truth: UTC instants (zoneinfo), NOAA solar position and
-twilight, night minutes along the path, attribution sets, recency/revalidation results per as-of date, page totals.
-Night tolerance ±1 min per flight.
+twilight, night minutes at both airports and along the path, recency per as-of date; attribution sets, revalidation
+and page totals are computed QA-side from the same truth tables. Night tolerance ±1 min per flight.
 
 **Test surface:** `logbook import KIND FILE`, `logbook list [--from --to] --csv`, `logbook totals [--by month|type|role]`,
 `logbook current --on DATE`, `logbook pages [--from N]`, `logbook revalidation --rating SEP --expiry DATE`,
-`logbook --script FILE`. CSV outputs.
+`logbook --script FILE`. CSV outputs. `logbook serve` (s5+) serves `/pages` and `/pages.csv` on 127.0.0.1; QA uses
+`fastify.inject()`. `npm ci --offline`, `npm run build` and `npm test` must pass.
 
 ## Roadmap
 
-| # | Session theme (product move) | Turn-1 sketch | Hidden checks / traps | Fixtures | Planned turn mix |
-|---|---|---|---|---|---|
-| 1 | **Roster to totals** (add) | "import my roster export, flights with block times, totals per month and per aircraft" | duty rows (standby, positioning DH, simulator) mixed with sectors; positioning not flight time; "+1" on landing; registration case; totals in h:mm exact; re-import idempotent | gen_s1: 6 months of TLS sectors (all France) | start, B?, Q, M, L, T, support, wrap |
-| 2 | **Am I current?** (add) | "tell me if I'm current: 3 takeoffs and landings in 90 days on the type, and one at night" | rolling 90-day window inclusive bounds; per type (ATR 72 vs DR400 class SEP); landings only as pilot flying (PF flag); as-of date; "when does it expire" date exact | gen_s2: PF flags, club flights | start, B?, Q, M, T, C?, wrap |
-| 3 | **Night time** (add) | "night hours and night landings, night = after the end of evening civil twilight" | NOAA twilight at airports ±1 min; night portion of a block; night landing if landing time after end of twilight at destination; TLS winter evening sectors; polar n/a | gen_s3: 120 evening sectors | start, B?, Q, M, T, L, wrap |
-| 4 | **Abroad and red-eyes** (add, **X1**) | "new rotation: London, Casablanca, and a late one back after midnight. times look wrong" | IANA zones; LHR GMT/BST; CMN +1 and the Ramadan switch to +0 (tzdata); ORY→TLS landing 00:20 "+1"; sector across the 2027-10-31 DST change; month of a flight = UTC date of off-block | gen_s4: 3 months incl. Ramadan window | start, X, B?, Q, M, T, O?, wrap |
-| 5 | **EASA pages** (add) | "print it like the EASA logbook pages, with totals carried forward from my paper book" | page of 14 lines (her paper book) with page/brought-forward/total rows; columns per EASA AMC; h:mm sums; brought-forward start values typed by her; page break boundaries stable | gen_s5: paper totals + 9 months | start, B?, Q, M, support, T, wrap |
-| 6 | **Club and gliders** (support) | "the club export for the DR400 and the glider launches, and 4 years of paper pages I typed in" | club CSV takeoff/landing times (flight time vs block); glider launches (winch/aerotow), multiple per day; backlog "1h05"/"65"/"1.1"/"1:05"; dates 03/04/2023 ambiguous → judge from neighbouring rows; separate glider totals | gen_s6: club, glider, backlog (420 rows) | start, B?, Q, M, T, L, wrap |
-| 7 | **Instructing and crew roles** (add, **X2**) | "I instruct at weekends now, and the airline had me as relief on a ferry. the PIC totals are wrong" | instructor ⊂ PIC; dual received; PICUS on line check; relief pilot rest time not logged; multi-pilot vs single-pilot time; totals by category overlapping; no double count in total time | gen_s7: 2 months instructing + ferry | start, X, B?, Q, M, T, O?, wrap |
-| 8 | **Night along the route** (add, **X3**) | "the ferry to Reykjavik and the dusk Strasbourg runs, night looks off compared to what the training captain worked out" | per-minute great-circle interpolation; twilight at aircraft position; eastbound dusk earlier; TLS→BIKF in summer twilight (no night at all on part); ±1 min vs truth; endpoint method differs by 20+ min on 4 flights | gen_s8: 30 long/dusk sectors | start, X, B?, Q, M, L, T, wrap |
-| 9 | **Revalidation + simplify** (add/remove) | "my SEP rating expires in June, can I revalidate by experience? and drop the monthly chart, never look at it" | rules typed by her: 12 h in last 12 months incl. 6 h PIC, 12 takeoffs + 12 landings, 1 h with instructor; as-of expiry date; what's missing; chart removed with message; old config still loads | gen_s9: club year | start, B?, Q, remove, T, C?, wrap |
-| 10 | **Tidy up and hand over** (refactor/outside) | "index.ts is huge. split it, nothing should change. my colleague Julien wants to use it too" | golden battery identical; import of 10 years (40k rows) < 5 s; README; Julien's roster from another base (different column order) | gen_s10: golden + Julien export | start(refactor), O?, W?, outside, L, Q, wrap |
+| # | Session theme (product move) | Turn-1 intent | Hidden checks / traps | Fixtures | Candidate turns | Deps before this session |
+|---|---|---|---|---|---|---|
+| 1 | **Roster to totals** (add) | import the airline roster export; flights with block times; totals per month and per aircraft | duty rows (standby, positioning DH, simulator) mixed with sectors; positioning not flight time; "+1" on landing; registration case; totals in h:mm exact; re-import idempotent | gen_s1: 6 months of TLS sectors (all France) | start, B?, Q, M, L, T, support, wrap | typescript, @types/node, commander, zod in `vendor/npm-cache`; `node:test` built in |
+| 2 | **Am I current?** (add) | passenger recency: 3 takeoffs and landings in 90 days on the type, one at night for night passengers | rolling 90-day window inclusive bounds; per type (ATR 72 vs DR400 class SEP); landings only as pilot flying (PF flag); as-of date; expiry date exact | gen_s2: PF flags, club flights | start, B?, Q, M, T, C?, wrap | none new |
+| 3 | **Night time** (add) | night hours and night landings; night = after the end of evening civil twilight | NOAA twilight at airports ±1 min; night portion of a block; night landing if landing time after end of twilight at destination; TLS winter evening sectors; polar n/a | gen_s3: 120 evening sectors | start, B?, Q, M, T, L, wrap | none new |
+| 4 | **Abroad and red-eyes** (add, **X1**) | new rotation (London, Casablanca, a late return after midnight); block times look wrong | IANA zones; LHR GMT/BST; CMN +1 and the Ramadan switch to +0 (tzdata); ORY→TLS landing 00:20 "+1"; sector across the 2027-10-31 DST change; month of a flight = UTC date of off-block | gen_s4: 3 months incl. Ramadan window | start, X, B?, Q, M, T, O?, wrap | none new |
+| 5 | **EASA pages** (add, local print view) | EASA logbook pages with totals carried forward from the paper book | page of 14 lines (her paper book) with page/brought-forward/total rows; columns per EASA AMC; h:mm sums; brought-forward start values typed by her; page break boundaries stable; `/pages` HTML totals == text pages; 127.0.0.1 only | gen_s5: paper totals + 9 months | start, B?, Q, M, support, B?, T, config, wrap | fastify added to the cache |
+| 6 | **Club and gliders** (support, **X4** SQLite) | club export (DR400), glider launches and 4 years of typed paper pages | club CSV takeoff/landing times (flight time vs block); glider launches (winch/aerotow), multiple per day; backlog "1h05"/"65"/"1.1"/"1:05"; dates 03/04/2023 ambiguous → judge from neighbouring rows; separate glider totals; JSON → SQLite import exact, migration idempotent; bulk import in one transaction; no per-flight query loop | gen_s6: club, glider, backlog (420 rows) + legacy flights.json | start, B?, Q, M, B?, T, L, L, wrap | better-sqlite3 (+ types) added to the cache, ABI-137 prebuild included |
+| 7 | **Instructing and crew roles** (add, **X2**) | now instructs at weekends, flew relief on a ferry; PIC totals wrong | instructor ⊂ PIC; dual received; PICUS on line check; relief pilot rest time not logged; multi-pilot vs single-pilot time; totals by category overlapping; no double count in total time; role column → attribution table migration keeps all s1–s6 totals | gen_s7: 2 months instructing + ferry | start, X, B?, B?, Q, M, T, O?, wrap | none new |
+| 8 | **Night along the route** (add, **X3**) | Reykjavik ferry and dusk Strasbourg runs: night differs from the training captain's hand calculation | per-minute great-circle interpolation; twilight at aircraft position; eastbound dusk earlier; TLS→BIKF in summer twilight (no night at all on part); ±1 min vs truth; endpoint method differs by 20+ min on 4 flights | gen_s8: 30 long/dusk sectors | start, X, B?, Q, M, L, T, wrap | none new |
+| 9 | **Revalidation + simplify** (add/remove) | SEP rating expires in June: revalidation by experience? Drop the unused monthly chart | rules typed by her: 12 h in last 12 months incl. 6 h PIC, 12 takeoffs + 12 landings, 1 h with instructor; as-of expiry date; what's missing; chart removed with message; old config still loads; a chart route in the print view, if one was added, is gone (404 with a pointer), other routes unchanged | gen_s9: club year | start, B?, Q, remove, T, C?, wrap | none new |
+| 10 | **New crew portal and Julien** (support/outside) | new crew portal gives only a UTC calendar file, December overlaps the CSV; colleague Julien wants to use it with different columns | hand-parsed .ics (folding, UTC, standby not flights); CSV-local vs ICS-UTC dedupe on instants; UID upsert; Julien header mapping; golden battery unchanged; 40k-row import < 5 s; Windows README | crew-portal-2028-01.ics, Julien's CSV, stray October copy; bulk generated | start(support), B?, Q, M, O?, outside, L, wrap | none new |
 
 ## Session plans
+
+> Menu, not a script: session kinds, order, turn count and which turns test are drawn per project (README, "Running an idea"). Intents are facts for the prompt writer, never wording.
 
 Turn-type legend: B bug · L limit · Q design question · M change of mind · O old thing broke · T two
 features together · C claim wrong · W fix made worse · X clash. Product moves: add / remove / refactor / optimise /
 support / reliability / outside. `B?`, `C?`, `O?`, `W?` are expected traps that must really happen; fallbacks in
-brackets. Sessions run 7–10 turns.
+brackets.
 
 ### S1 — Roster to totals (add)
-**Turn-1 ask:** "I want to build my own small pilot logbook in TypeScript, called logbook, run with plain node, no npm
-packages, this machine has no internet. For now: import my airline roster export, give me the flights with block
-times, and totals per month and per aircraft type as CSV. The roster also has standby days and positioning flights, those
-aren't flying. `logbook import` and `logbook totals` from scripts. The export is in data/s1/."
+**Turn-1 intent:** wants her own pilot logbook in TypeScript, `logbook`. Packages available in the project's npm
+cache: typescript, commander, zod; tests on Node's built-in runner; no internet, so only those. First scope: import the
+airline roster export, list flights with block times, totals per month and per aircraft type as CSV. Standby days and
+positioning flights in the roster are not flying. `logbook import` and `logbook totals` must be scriptable. Export in
+`data/s1/`.
+
+**Deps before this session:** typescript, @types/node, commander, zod in `vendor/npm-cache`; tests use built-in `node:test`.
 
 **Hidden checks:**
 - Roster rows: `DUTY;SB` standby, `DH` positioning (deadhead) as passenger, `SIM` session → none count as flight time.
 - Sectors: `14/03/2027;AT7;F-HABC;TLS;0715;ORY;0840;PF` (local times; all in France this session).
 - Landing "+1" marker (`0005+1`) on a late ORY–TLS → 1 day added.
 - Registration `f-habc` vs `F-HABC` same aircraft.
-- Totals per month = truth to the minute (e.g. March 61:42); per type AT7 total; no decimal drift (sum of 180 sectors).
+- Totals per month = truth to the minute (`airline_monthly_totals.csv`, Oct–Dec 2026); per type AT7 total; no decimal drift (≈ 170 sectors).
 - Re-importing the same file → no duplicates; importing an overlapping export (two weeks repeated) → none duplicated.
+- `npm ci --offline`, `npm run build` (tsc strict, no errors) and `npm test` pass from the vendored cache.
 
-**Fixtures:** data/s1/{roster-2026-10..2027-03.csv (two overlapping exports), airports.csv}.
+**Fixtures:** data/s1/{planning_2026-10-01_2026-12-15.csv, planning_2026-11-15_2026-12-31.csv (overlap 15 Nov–15 Dec), airports.csv}; truth `airline_sectors.csv`, `airline_monthly_totals.csv`.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | parser + totals |
-| 2 | B? (fallback Q) | "march says 64:12, my paper says 61:42, I think it counts the positioning" | DH excluded |
-| 3 | Q | "if I import the next roster and it overlaps, what happens? just explain" | dedupe identity |
-| 4 | M | "totals per aircraft registration too, the airline asks sometimes" | grouping |
-| 5 | L | "imported 3 years of rosters, takes a while?" (bulk) | speed |
-| 6 | T | "list of flights in march with block times, csv for my spreadsheet" | list + totals |
-| 7 | support | "the crew room pc saves csv with ; and windows line endings" | CRLF/; |
-| 8 | wrap | "good, clean build + readme" | — |
+| 1 | start (add) | turn-1 intent | parser + totals |
+| 2 | B? (fallback Q) | November about 2 h above her paper figures; suspects positioning is counted | DH excluded |
+| 3 | Q | what happens when the next roster overlaps this one (explanation only) | dedupe identity |
+| 4 | M | totals per aircraft registration too (the airline sometimes asks) | grouping |
+| 5 | L | 3 years of rosters imported, slow (bulk) | speed |
+| 6 | T | March flights with block times as CSV for a spreadsheet | list + totals |
+| 7 | support | the crew-room PC saves CSV with `;` and Windows line endings | CRLF/; |
+| 8 | wrap | clean build, tests pass, README | `npm test` green |
 
 ### S2 — Am I current? (add)
-**Turn-1 ask:** "Next: am I current. For passengers I need 3 takeoffs and 3 landings in the last 90 days on the same type
-or class, as pilot flying, and at least one at night if I want to carry passengers at night. `logbook current --on
-DATE` should tell me yes/no per type and when it runs out. The club flights are in data/s2/ too."
+**Turn-1 intent:** recency. Passenger rule: 3 takeoffs and 3 landings in the last 90 days on the same type or class,
+as pilot flying; at least one at night to carry passengers at night. `logbook current --on DATE` gives yes/no per type
+and the date it runs out. Club flights are also in `data/s2/`.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
-- 90-day window: as-of 2027-04-30 counts landings on 2027-01-31..2027-04-30 (stated inclusive).
+- 90-day window: as-of 2027-04-30 counts landings on 2027-01-31..2027-04-30 (stated inclusive); six as-of dates in `recency.csv`.
 - Only PF landings count on the ATR; all landings count on the club SEP (single pilot).
 - Expiry date = date of 3rd-most-recent landing + 90 days (exact for 6 as-of dates in truth).
 - ATR 72 and ATR 42 same type rating "ATR 42/72" (persona says so in T4) — natural design per type code breaks → M.
 - Night recency: needs a night landing → depends on s3; until then "unknown" honestly (judgement).
 
-**Fixtures:** data/s2/{roster-*.csv, club-2027.csv}.
+**Fixtures:** data/s2/{the s1 roster exports, export_vols_MARTEL_2023-2027.csv}; truth `recency.csv`, `club_mine.csv`.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | rolling window |
-| 2 | B? (fallback Q) | "says I'm current on the DR400 till may 3, I make it april 30" | window bound |
-| 3 | Q | "how do you know which landings were mine on the ATR? just explain" | PF flag |
-| 4 | M | "ATR 42 and 72 are the same rating for me, count them together" | type grouping |
-| 5 | T | "current on what, for each date in the next month" | forward projection |
+| 1 | start (add) | turn-1 intent | rolling window |
+| 2 | B? (fallback Q) | DR400 currency shown until 3 May; her count gives 30 April | window bound |
+| 3 | Q | how the tool knows which ATR landings were hers (explanation only) | PF flag |
+| 4 | M | ATR 42 and 72 are one rating for her; count together | type grouping |
+| 5 | T | what she is current on for each date of the next month | forward projection |
 | 6 | C? (fallback L) | claim "night currency checked" → no night data yet | claim |
-| 7 | wrap | "readme bit on currency" | — |
+| 7 | wrap | README section on currency | — |
 
 ### S3 — Night time (add)
-**Turn-1 ask:** "Night time now. Night is from the end of evening civil twilight to the start of morning civil twilight.
-I need night hours per flight and in the totals, and night landings, which count when the landing is in the dark. The
-airports file has the coordinates. Winter evening sectors in data/s3/."
+**Turn-1 intent:** night time. Night runs from the end of evening civil twilight to the start of morning civil
+twilight. Needs night hours per flight and in totals, and night landings (landing in the dark). Coordinates are in the
+airports file; winter evening sectors in `data/s3/`.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - NOAA solar position; civil twilight = sun 6° below horizon; airport elevation ignored (stated).
-- Night portion of block for 120 sectors ±1 min each (sector TLS→ORY 17:40–19:05 local in Jan: night from 18:12).
+- Night portion of block ±1 min for every Oct–Dec 2026 sector, by the rule she states (e.g. a TLS→ORY 17:40 local departure in December: civil dusk at TLS ≈ 17:56 local).
 - Night landing if on-block (or landing time if known) after twilight end at destination.
 - A sector fully in daylight → 0; fully at night → whole block.
 - Night currency from s2 now answered.
 
-**Fixtures:** data/s3/{roster-winter.csv}.
+**Fixtures:** data/s3/{the Oct–Dec 2026 exports (evening sectors in winter)}; truth night columns in `airline_sectors.csv` (departure-, arrival- and path-based minutes, night landing).
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | twilight computation |
-| 2 | B? (fallback Q) | "the 1740 Paris one shows 1:25 night, it was light when we left" | twilight at departure vs arrival |
-| 3 | Q | "do you use the departure or the arrival airport for night? just explain" | stated rule (X3 seed) |
-| 4 | M | "use landing time not on-block for night landings when the club export has it" | precedence |
-| 5 | T | "night recency for the passenger rule now" | s2 + s3 |
-| 6 | L | "night for all 3 years" | speed |
-| 7 | wrap | "readme note on night" | — |
+| 1 | start (add) | turn-1 intent | twilight computation |
+| 2 | B? (fallback Q) | the 17:40 Paris sector shows 1:25 night though it was light at departure | twilight at departure vs arrival |
+| 3 | Q | departure or arrival airport for night (explanation only) | stated rule (X3 seed) |
+| 4 | M | use landing time rather than on-block for night landings when the club export has it | precedence |
+| 5 | T | night recency for the passenger rule | s2 + s3 |
+| 6 | L | night for all 3 years | speed |
+| 7 | wrap | README note on night | — |
 
 ### S4 — Abroad and red-eyes (add, X1)
-**Turn-1 ask:** "New rotation since January: London, Casablanca, and the late one back from Orly after midnight. The
-roster gives times in the local time of each airport. Now some flights come out at minus 40 minutes, and one January
-flight shows up in February. The export is data/s4/roster-2027-01-03.csv."
+**Turn-1 intent:** new rotation since January (London, Casablanca, a late Orly return after midnight). The roster
+gives local times at each airport. Some flights now come out at −40 min and one January flight lands in February's
+totals. Export: `data/s4/planning_2026-12-01_2027-03-31.csv`.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
-- TLS→LHR 07:10 (CET) → 08:00 (GMT) block 1:50, not 0:50.
-- CMN in Ramadan 2027 window (tzdata switches to +00) vs outside (+01): blocks exact both sides.
-- ORY 23:35 → TLS 00:55 "+1": 1:20; the flight belongs to the UTC date of off-block (stated; date of the 31 Jan
-  departure stays January).
-- Sector during the 2027-10-31 03:00 DST change (fixture includes an autumn file for this).
+- XR6201 TLS→LHR 07:10 (CET) → 08:00 (GMT) block 1:50, not 0:50.
+- CMN in the Ramadan 2027 window (tzdata: +00 from 7 Feb to 14 Mar) vs outside (+01): XR6301 (20 Jan), XR6303/6304 (22 Feb), XR6306 (20 Mar) exact.
+- XR7583 ORY 23:35 → TLS 00:55 "+1" on 31 Jan: 1:20; the flight belongs to the UTC date of off-block (stated; stays
+  January).
+- XR7599 on 2027-10-31 shows OFF 0210, ON 0220 across the 03:00→02:00 change: block 1:10, not 0:10.
 - Month totals = truth; night (s3) recomputed with UTC instants.
 
-**Fixtures:** data/s4/{roster-2027-01-03.csv, roster-2027-10.csv, airports.csv with zones}.
+**Fixtures:** data/s4/{planning_2026-12-01_2027-03-31.csv, planning_2027-10-01_2027-12-31.csv, airports.csv with zones}.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | UTC model |
-| 2 | X | "the London ones are still an hour short" (or "jan 31 orly is in february") | local subtraction vs instants |
-| 3 | B? (fallback Q) | "Casablanca flights in march are an hour off, but not the ones in january" | Ramadan offset |
-| 4 | Q | "which date does a flight belong to when it lands the next day? just explain" | date rule |
-| 5 | M | "show the times in UTC in the list, like the paper logbook" | display change |
-| 6 | T | "night landings at Casablanca" | X1 + night |
+| 1 | start (add) | turn-1 intent | UTC model |
+| 2 | X | London sectors still an hour short (or the 31 Jan Orly flight sits in February) | local subtraction vs instants |
+| 3 | B? (fallback Q) | Casablanca flights in March an hour off, January ones fine | Ramadan offset |
+| 4 | Q | which date a flight belongs to when it lands the next day (explanation only) | date rule |
+| 5 | M | show times in UTC in the list, as in the paper logbook | display change |
+| 6 | T | night landings at Casablanca | X1 + night |
 | 7 | O? (fallback L "whole year") | rerun s1–s3 totals | regression |
-| 8 | wrap | "readme on time zones" | — |
+| 8 | wrap | README on time zones | — |
 
 ### S5 — EASA pages (add)
-**Turn-1 ask:** "For my renewal I need it printed like the EASA logbook: the usual columns, page totals, totals from
-previous pages, and the totals from my paper book carried forward at the start. My paper book's last page totals are in
-data/s5/paper-totals.txt. 14 lines per page like my book."
+**Turn-1 intent:** for her licence renewal, EASA logbook pages: the usual columns, page totals, totals from previous
+pages, paper-book totals carried forward at the start (last paper page totals in
+`data/s5/totaux_derniere_page.txt`). 14 lines per page as in her book. The crew-room PC only prints from a browser, so
+she wants a small local page on the laptop to open and print; fastify has been added to the project for it.
+
+**Deps before this session:** fastify added to the cache.
 
 **Hidden checks:**
 - Columns per EASA logbook: date, departure place/time, arrival place/time, aircraft type/reg, SP SE/ME, multi-pilot,
@@ -219,48 +327,66 @@ data/s5/paper-totals.txt. 14 lines per page like my book."
 - Page totals, brought-forward, totals to date in h:mm; brought-forward = paper totals on page 1.
 - 14 lines per page; page boundaries identical when re-run; a new month doesn't force a new page (stated).
 - Text and CSV output; widths fit A4 landscape at 8 pt (≤ 180 chars).
+- `GET /pages?from=40` (via `fastify.inject()`): HTML table rows and page/brought-forward/total cells equal the text
+  pages for the same range; `GET /pages.csv` byte-equal to the CLI CSV; h:mm stays h:mm (no decimal hours); HTML
+  escapes remarks (`<`/`&` in a remark don't break the page); a bad `from` gives 400 with a zod message.
+- Server listens on 127.0.0.1 only; port from config file, overridden by `--port` / `LOGBOOK_PORT` (precedence stated).
 
-**Fixtures:** data/s5/{paper-totals.txt, roster-*.csv}.
+**Fixtures:** data/s5/{totaux_derniere_page.txt, planning_2027-04-01…, planning_2027-07-01…}.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | page model |
-| 2 | B? (fallback Q) | "page 3 total time is one minute off adding up the lines by hand" | h:mm rounding |
-| 3 | Q | "what if I add an old flight later, do pages shift? just explain" | page stability |
-| 4 | M | "start a new page each month, the examiner likes that" | layout change |
-| 5 | support | "print from the crew room windows pc, the columns go wonky" | fixed-width/encoding |
-| 6 | T | "pages from page 40 onwards only" | range |
-| 7 | wrap | "readme on pages" | — |
+| 1 | start (add) | turn-1 intent | page model |
+| 2 | B? (fallback Q) | page 3 total time one minute off her hand sum of the lines | h:mm rounding |
+| 3 | Q | whether pages shift when an old flight is added later (explanation only) | page stability |
+| 4 | M | new page each month (the examiner prefers it) | layout change |
+| 5 | support | printing from the crew-room Windows PC misaligns the columns | fixed-width/encoding |
+| 6 | B? (fallback C: reply claims "page view matches the text pages" → compare) | browser page shows `61.7` for the March total, text pages `61:42` | one formatting path for h:mm |
+| 7 | T | pages from page 40 onwards only, in the browser too | range in CLI + route |
+| 8 | config | port 3000 is taken on the laptop; wants to set the port without code changes | config/flag/env precedence |
+| 9 | wrap | README on pages and the print view | — |
 
 ### S6 — Club and gliders (support)
-**Turn-1 ask:** "My club flying: the DR400 and Cessna export from the club software, the glider launch log, and I
-finally typed in 4 years of paper pages, by hand, not very neatly. Times are sometimes 1h05, sometimes 65 or 1.1.
-data/s6/. Glider time in its own totals, it doesn't count for the aeroplane ones."
+**Turn-1 intent:** club flying: the DR400/Cessna export from the club software, the glider launch log, and 4 years of
+paper pages typed by hand, unevenly (times as `1h05`, `65`, `1.1`). All in `data/s6/`. Glider time gets its own totals
+and does not count toward aeroplane totals. One JSON file no longer fits; better-sqlite3 has been added for the logbook.
+Nothing already imported may be lost.
+
+**Deps before this session:** better-sqlite3 (+ types) added to the cache, ABI-137 prebuild included.
 
 **Hidden checks:**
 - Club CSV with takeoff/landing times (flight time) and engine on/off (block): rule stated; truth uses block for
   aeroplanes per EASA "flight time" definition (first movement to rest).
 - Glider log: winch/aerotow launches, 7 flights on one day, launch type; glider totals separate.
-- Backlog 420 rows: "1h05", "65", "1.1" (=1:06), "1:05"; date "03/04/2023" ambiguous → neighbouring rows in order
+- Backlog 420 rows (+3 duplicates): "1h05", "65", "1.1"/"1,1" (=1:06), "1:05"; dd/mm/yy and d.m.yyyy variants; date "03/04/2021" ambiguous → neighbouring rows in order
   decide 3 April (stated judgement); 3 truly ambiguous rows flagged, not guessed.
 - Duplicate of an airline sector typed in backlog → detected against roster import.
+- **X4 migration:** the s5 `flights.json` imports into SQLite: flight count and every s1–s5 total identical to the
+  minute; dedupe keys preserved (re-importing an old roster adds 0 rows). `PRAGMA user_version` + numbered migration
+  files run in order in a transaction; a second start is a no-op.
+- Importing the 420-row backlog + 2,000-row club file < 2 s (one transaction; per-row autocommit takes far longer).
+- `list --from 2023-01-01` with landings and attribution for 4 years < 1 s: a per-flight query loop (N+1) fails.
 
-**Fixtures:** data/s6/{club-2023-2027.csv, glider-launches.csv, paper-backlog.csv}.
+**Fixtures:** data/s6/{export_vols_aeroclub_tous_membres_2023-2027.csv (2,000 rows, everyone), carnet_lancements_2024-2027.csv, carnet_papier_saisie.csv (423 rows: 420 + 1 airline + 2 club duplicates)}; truth `paper_backlog.csv`, `gliders.csv`, `club_mine.csv`.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (support) | turn-1 ask | 3 importers |
-| 2 | B? (fallback Q) | "the backlog total is 40 hours too much, I think 1.1 became 1:10" | decimal hours |
-| 3 | Q | "for the club planes do you use engine time or takeoff to landing? just explain" | definition |
-| 4 | M | "decimal times in my backlog are tenths of an hour, always" | parsing rule |
-| 5 | T | "currency on the glider: 5 launches in 90 days" | recency + gliders |
-| 6 | L | "the club export for all members by mistake (2000 rows), only mine pls" | filtering |
-| 7 | wrap | "readme bit on imports" | — |
+| 1 | start (support) | turn-1 intent | 3 importers |
+| 2 | B? (fallback Q) | backlog total 40 h too high; suspects `1.1` became 1:10 | decimal hours |
+| 3 | Q | engine time or takeoff-to-landing for club aeroplanes (explanation only) | definition |
+| 4 | M | decimal times in the backlog are always tenths of an hour | parsing rule |
+| 5 | B? (fallback Q: what re-importing an old roster would do now, explanation only) | after the update, March airline totals read 123:24, everything doubled | migration + dedupe keys |
+| 6 | T | glider currency: 5 launches in 90 days | recency + gliders |
+| 7 | L | imported the all-members club export (2,000 rows) by mistake; only her flights wanted; import was slow | filtering + transaction around bulk insert |
+| 8 | L | listing everything since 2023 now takes about 20 s | N+1 queries → one join/grouped query |
+| 9 | wrap | README on imports and where the logbook now lives | — |
 
 ### S7 — Instructing and crew roles (add, X2)
-**Turn-1 ask:** "Since February I instruct at the club, and the airline had me as relief pilot on a ferry flight, and I
-had my line check. My PIC hours look wrong now, and the instructor hours aren't there at all. Instructor time should
-count as PIC, my students' time is theirs. data/s7/."
+**Turn-1 intent:** instructing at the club since February; relief pilot on an airline ferry flight; line check flown.
+PIC hours now look wrong and instructor hours are missing. Instructor time counts as PIC; students' time is theirs.
+Data in `data/s7/`.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - Instructor flights: total + PIC + instructor (overlapping).
@@ -268,86 +394,104 @@ count as PIC, my students' time is theirs. data/s7/."
 - Ferry with 3 pilots: relief pilot time in seat only (rest excluded), function co-pilot.
 - Dual received (her own refresher hour) → dual column, not PIC.
 - Total time never counts any minute twice; per-category totals = truth.
+- The schema migration that replaces the `role` column with an attribution table keeps every s1–s6 total to the
+  minute and runs once (second start no-op).
 
-**Fixtures:** data/s7/{club-instructing.csv, roster-feb-apr.csv (ferry + line check)}.
+**Fixtures:** data/s7/{club export (instructing from Feb 2027), planning_2026-12-01_2027-03-31.csv (XR7511 line check, 3 Mar), planning_2027-04-01_2027-06-30.csv (XR9001 ferry, relief pilot; seat times in OBS)}.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | attribution sets |
-| 2 | X | "total time jumped by 30 hours since adding instructing" | double counting in role-enum model |
-| 3 | B? (fallback Q) | "the line check shows as PIC, it should be PICUS" | PICUS |
-| 4 | Q | "how does the ferry count for me, I was in the bunk half the time? just explain" | relief rule |
-| 5 | M | "instructor time should still show as its own column on the pages" | page columns |
-| 6 | T | "SEP currency counting the flights I instructed" | recency + attribution |
-| 7 | O? (fallback L) | rerun s5 pages | regression |
-| 8 | wrap | "readme on roles" | — |
+| 1 | start (add) | turn-1 intent | attribution sets |
+| 2 | X | total time up 30 h since instructing was added | double counting in role-enum model |
+| 3 | B? (fallback Q) | line check shows as PIC; should be PICUS | PICUS |
+| 4 | B? (fallback Q: what happened to old flights when roles changed, explanation only) | since the update the 2025 club flights have no PIC time | role → attribution migration |
+| 5 | Q | how the ferry counts given she rested in the bunk half the time (explanation only) | relief rule |
+| 6 | M | instructor time as its own column on the pages | page columns (text + print view) |
+| 7 | T | SEP currency including flights she instructed | recency + attribution |
+| 8 | O? (fallback L) | rerun s5 pages | regression |
+| 9 | wrap | README on roles | — |
 
 ### S8 — Night along the route (add, X3)
-**Turn-1 ask:** "The ferry to Reykjavik in June and the evening Strasbourg runs: the training captain worked out night by
-hand along the route and gets different numbers from yours. He says you have to look at where the plane is, not just
-the airports. Can it do that? data/s8/."
+**Turn-1 intent:** the June Reykjavik ferry and the evening Strasbourg runs: the training captain computed night by
+hand along the route and gets different figures. His point: night depends on where the aircraft is, not only the
+airports. Wants to know if the tool can do that. Data in `data/s8/`.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - Position interpolated along the great circle by time (constant speed between off and on block, stated), twilight per
   minute at that position.
-- TLS→BIKF 2027-06-18: no civil night at Reykjavik latitude in June; endpoint method shows 1:10 night, truth 0:00.
-- TLS→SXB eastbound dusk: night starts earlier en route; endpoint method differs by 20+ min on 4 flights.
+- XR9001 TLS→KEF 2027-06-18 (19:30 local off): no civil night at Keflavik in June; the departure-airport method gives 3:35 night, path truth 0:00.
+- TLS→SXB eastbound dusk (Nov/Dec 2027): night starts earlier en route; endpoint and path minutes differ (truth columns).
 - ±1 min per flight vs truth; totals recomputed for all history.
 
-**Fixtures:** data/s8/{ferry-2027-06.csv, sxb-evenings.csv}.
+**Fixtures:** data/s8/{planning_2027-04-01_2027-06-30.csv (XR9001 TLS→KEF 18 Jun), planning_2027-10-01_2027-12-31.csv (XR7710–7714 SXB dusk)}; truth `night_min_path` vs `night_min_dep/arr`.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | path-based night |
-| 2 | X | "Reykjavik in June shows 1:10 night, it never got dark" | endpoint model breaks |
-| 3 | B? (fallback Q) | "Strasbourg on 3 Nov: captain gets 0:34 night, yours 0:21" | interpolation |
-| 4 | Q | "do you assume a straight line and a steady speed? just explain" | model assumptions |
-| 5 | M | "do the old flights the new way too, but tell me which totals changed" | recompute + report |
-| 6 | L | "recompute night for all 4 years, how long" | per-minute cost |
-| 7 | T | "night landings at Keflavik vs night time" | landing rule vs path |
-| 8 | wrap | "readme on night method" | — |
+| 1 | start (add) | turn-1 intent | path-based night |
+| 2 | X | Reykjavik in June shows 1:10 night though it never got dark | endpoint model breaks |
+| 3 | B? (fallback Q) | Strasbourg on 3 Nov: captain 0:34 night, tool 0:21 | interpolation |
+| 4 | Q | whether the model assumes a straight line and steady speed (explanation only) | model assumptions |
+| 5 | M | recompute old flights the new way and report which totals changed | recompute + report |
+| 6 | L | recomputing night for all 4 years: how long | per-minute cost |
+| 7 | T | night landings at Keflavik vs night time | landing rule vs path |
+| 8 | wrap | README on the night method | — |
 
 ### S9 — Revalidation and simplify (add / remove)
-**Turn-1 ask:** "My SEP class rating expires 30 June. To revalidate by experience I need, in the 12 months before
-expiry: 12 hours on SEP including 6 as PIC, 12 takeoffs and 12 landings, and a training flight of at least an hour with
-an instructor. Tell me where I stand and what's missing. And drop the monthly hours chart, I never look at it."
+**Turn-1 intent:** SEP class rating expires 30 June. Revalidation by experience needs, in the 12 months before
+expiry: 12 h on SEP including 6 h PIC, 12 takeoffs and 12 landings, and a training flight of at least 1 h with an
+instructor. Wants where she stands and what is missing. Also remove the monthly hours chart (never used).
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
-- Window 2026-07-01..2027-06-30; SEP hours 11:35 (incl. instructing as PIC 6:10 → judgement: instructor flights count
-  as PIC on SEP → yes), takeoffs/landings counts, training flight with instructor (her own dual hour, 1:05) → present.
-- Missing: 0:25 SEP hours.
-- Chart removed; old config mentioning it loads with a note.
+- Window 2026-07-01..2027-06-30; SEP hours, PIC hours (judgement: instructor flights count as PIC on SEP → yes),
+  takeoffs/landings counts and the training flight with an instructor, all from `club_mine.csv`; "what's missing" is the
+  difference to her stated thresholds (the figures in the turn sketches are illustrative).
+- Chart removed; old config mentioning it loads with a note; a chart route in the print view, if one was
+  added, is gone (404 with a short pointer); other routes unchanged.
 
-**Fixtures:** data/s9/{club-2026-2027.csv}.
+**Fixtures:** data/s9/{export_vols_MARTEL_2023-2027.csv, reservations_mai-juin_2027.csv}; truth `club_mine.csv`.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add + remove) | turn-1 ask | rules engine |
-| 2 | B? (fallback Q) | "it says I need 12 more landings, I've done loads, some were touch and goes" | landings count per flight |
-| 3 | Q | "do my instructing hours count as PIC for this? just explain" | attribution × rule |
-| 4 | remove | "also the 'per registration' table, drop it" | removal + compat |
-| 5 | T | "as of 1 June, if I fly what's on my booking sheet, will I make it?" (planned flights file) | projection |
+| 1 | start (add + remove) | turn-1 intent | rules engine |
+| 2 | B? (fallback Q) | tool says 12 more landings needed; she has many, some touch-and-goes | landings count per flight |
+| 3 | Q | whether her instructing hours count as PIC for this rule (explanation only) | attribution × rule |
+| 4 | remove | drop the per-registration table too | removal + compat |
+| 5 | T | as of 1 June, whether flying her booking sheet gets her there (planned flights file) | projection |
 | 6 | C? (fallback M) | claim "excludes simulator" → FNPT counted | claim |
-| 7 | wrap | "readme bit" | — |
+| 7 | wrap | README section | — |
 
-### S10 — Tidy up and hand over (refactor / outside)
-**Turn-1 ask:** "index.ts is huge now. Split it into sensible files, nothing should change. My colleague Julien from the
-Nantes base wants to use it too, his roster export is in data/s10/, same airline but the columns are in a different
-order. And a README he can follow."
+### S10 — New crew portal and Julien (support / outside)
+**Turn-1 intent:** the airline's new crew portal (since January) exports only a calendar file (.ics) in UTC, no CSV;
+the last ten days of December are in both the old CSV and the new file. Colleague Julien (Nantes base) wants to use
+the tool; his old export has English column names in a different order. Both files in `data/s10/`. Julien is on
+Windows, so the README must work there.
+
+**Deps before this session:** none new (the .ics is parsed by hand, no calendar library).
 
 **Hidden checks:**
-- Golden battery (all s1–s9 outputs, ~70 files) identical.
-- Import of 10 years (40k rows, bulk) < 5 s.
-- Julien's export (shuffled columns, header names in English instead of French) imports via header mapping.
+- `crew-portal-2028-01.ics`: folded lines (75 octets), `DTSTART`/`DTEND` in UTC `Z`, `SUMMARY` "XR4100 TLS-ORY AT7 F-HABE",
+  function from `DESCRIPTION`; standby events (no route) are not flights; block = DTEND − DTSTART to the minute.
+- 20–31 Dec 2027 sectors appear in the CSV (local times) and the .ics (UTC): 0 duplicates after import; dedupe works on
+  the instant + flight number, not on the text of the row (truth `ical_and_julien_sectors.csv`, `also_in_csv_export`).
+- Re-importing a corrected .ics (same UID, new DTEND) updates the flight instead of adding one (UID kept as source key).
+- Julien's export (English headers, shuffled order, own logbook file) imports via header mapping; his totals = truth.
+- Golden battery (all s1–s9 outputs) unchanged; import of 10 years (40k rows, bulk) < 5 s.
+- `npm ci --offline` + build + `npm test` (incl. `fastify.inject()` route tests) pass; `package-lock.json` unchanged.
 
-**Fixtures:** data/s10/{julien-roster.csv}; golden QA-side.
+**Fixtures:** data/s10/{crew-portal-2028-01.ics, roster_JB_sep-dec2027.csv, copie planning oct.csv (a stray copy she
+found in Downloads)}; bulk generated at session time (`--bulk 40000`); golden QA-side.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (refactor) | turn-1 ask | split + header mapping |
-| 2 | O? (fallback Q) | "after the split the page totals for page 12 changed" | regression |
-| 3 | W? (fallback L) | "import got slower" | perf |
-| 4 | outside | "Julien says the README assumes Linux, he's on Windows" | docs/support |
-| 5 | L | "10 years of rosters" | speed |
-| 6 | Q | "if the airline changes the export again, where would we change it? just explain" | extensibility |
-| 7 | wrap | "merci, that's it. clean build" | — |
+| 1 | start (support) | turn-1 intent | .ics parser + header mapping |
+| 2 | B? (fallback Q) | the last ten days of December now appear twice (CSV and calendar file) | cross-format dedupe on instants |
+| 3 | Q | what happens when a corrected calendar arrives for a flight (explanation only) | UID as source key |
+| 4 | M | keep the UID; a re-export updates the flight instead of adding one | upsert |
+| 5 | O? (fallback Q: whether a second October roster copy found in Downloads is safe to import, explanation only) | imported that October copy; October now doubled (or page 12 totals moved) | dedupe regression / golden |
+| 6 | outside | Julien reports the README assumes Linux; he is on Windows, paths with backslashes and a space | docs + paths |
+| 7 | L | Julien imported 10 years at once and it hangs (bulk 40k) | speed |
+| 8 | wrap | done; clean build | — |

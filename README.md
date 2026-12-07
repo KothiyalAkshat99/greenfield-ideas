@@ -2,25 +2,34 @@
 
 Fifty offline, testable software product ideas. Each one is planned as a product that grows over about ten months,
 one milestone per month, from an empty folder to a maintained tool with a real user. Every idea comes with:
-- a **persona**: a specific (fictional) person with a concrete problem and a reason existing tools don't fit;
+- a **persona**: a specific (fictional) technical person (engineer, analyst, ops, researcher who codes) with a
+  concrete problem and a reason existing tools don't fit;
 - **product thinking**: the data model, the hard technical cores, how the product grows and what "done at month 10"
   looks like;
 - a **roadmap of about ten milestones** (add, support, optimise, reliability, remove, refactor), each with hidden checks and traps;
 - **2–3 planted design clashes** (`X1`–`X3`): a natural early design that a later requirement genuinely breaks;
 - **fixtures and truth**: how test inputs and exact expected outputs are generated offline;
-- **7–10 planned conversational turns per milestone**: what the user says, in their own voice, and what each turn
-  is meant to probe.
+- **a menu of 7–10 candidate turns per milestone**: what the person wants at that point (as plain intent, never as
+  wording) and what each turn is meant to probe.
 
-Everything is designed to run offline with the language's standard library only.
+How often the person tests, when bug-hunts and a port happen, and the kind of each session are not in these files:
+they are drawn per project when it starts (see "Running an idea").
+
+Everything is designed to run offline. Each idea uses a realistic third-party stack (web frameworks, ORMs and
+migrations, CLI and test libraries, system libraries such as SDL2 or SQLite) whose packages are vendored into the
+project before work starts; the measurable core of each product stays hand-written.
 
 ## How an idea file is laid out
 
 Each `<slug>.md` file follows the same order (see [tapedeck.md](tapedeck.md) for a full example):
 1. **Header**: name, language, domain, depth, score and toolchain.
 2. **Persona** and **why not an existing tool**.
-3. **Product thinking**: data model, cores, growth over months, done at month 10, prompt guards.
-4. **Roadmap**: one table row per milestone — theme, turn-1 sketch, hidden checks and traps, fixtures, turn mix.
-5. **Session plans**: per milestone, the turn-1 ask, hidden checks, fixtures and a turn-by-turn plan using the
+3. **Stack**: language and toolchain, libraries with a one-line reason and the milestone that adopts each, the
+   hand-written core that stays, system libraries, vendoring recipe, growth set and size estimate.
+4. **Product thinking**: data model, cores, growth over months, done at month 10, prompt guards.
+5. **Roadmap**: one table row per milestone — theme, turn-1 intent, hidden checks and traps, fixtures, candidate
+   turns and the dependencies added before that milestone.
+6. **Session plans**: per milestone, the turn-1 intent, hidden checks, fixtures and a menu of candidate turns using the
    turn-type legend (B bug · L limit · Q design question · M change of mind · O old thing broke · T two features
    together · C claim wrong · W fix made worse · X clash). Turns marked `B?`/`C?`/`O?`/`W?` are expected traps with a
    fallback, so a bug is never invented.
@@ -39,140 +48,201 @@ around:
   storage model). These are not just "add a column".
 - **Turn plans that mark expected traps** as `B?/C?/O?/W?` with a fallback, so no bug is ever invented.
 
-**Toolchains.** Most ideas use Go, Rust, C# (.NET 8), C/C++ or Python 3, standard library only and offline. A few need:
-- Java 17 (4 ideas): invoicer, redline, gtfskit, timetabler.
-- Kotlin (1 idea): vestlog.
-- TypeScript (3 ideas): logbook, glucoscope, stitchery. These need Node ≥ 22.6, which runs .ts files without npm.
-- Zig (1 idea): fwpack. Pin the version, because the std API drifts between releases.
+## Running an idea
+
+The files are a **menu**, not a script. Three rules keep runs from looking alike across projects:
+
+1. **No templated prompts.** Nothing in an idea file is prompt wording. Turn-1 intents and candidate turns are plain
+   facts: what the person wants, why, and the few details the message cannot do without (where the data is, a
+   hard constraint). Each prompt is written fresh by a writer that gets only a few lines about the person, the intent
+   and what really happened in the chat so far. The writer model, effort, number of drafts and how much history it
+   sees are drawn at random per turn, and drafts are picked in code, not by taste. No example prompts, opener lists
+   or style rules are given to writers: fixed habits repeat in every message and become a pattern.
+2. **A random schedule per project**, drawn once at the start and never re-rolled:
+   - a **tester type**: never tests (about 1 in 10), rarely, sporadically, in streaks, diligently, less over time,
+     or more over time, with jittered parameters;
+   - which turns the person actually tries the build, how late they notice a failure, and whether a minor one is let
+     slide or comes back in a later session;
+   - **0–3 bug-hunts** (a whole session or a burst of turns, from session 2 on) and an optional **port** (from
+     session 3 on);
+   - the **kind of each session** (add, change of mind, remove/simplify, refactor, optimise, support, reliability,
+     outside feedback, messy data) and 7–10 turns each.
+   The driver maps the menu's milestones, checks and clashes onto the drawn kinds and order.
+3. **Hidden checks run after every turn**, whatever the schedule. The person only mentions a failure when the
+   schedule says they would notice it. Builds that fail and crashes on start are always noticed. Bugs are never
+   invented: people who rarely test only learn of other failures through outside-feedback sessions built from real,
+   logged failures.
+
+Personas are short (up to 10 lines: who they are, their situation, technical background, a couple of traits) and
+carry no typing or voice habits; the writer decides the voice each time.
+
+## Stacks and offline dependencies
+
+Toolchains assumed: Python 3.12, Node 24 / npm 11, Go 1.27, Rust (recent stable), .NET 8 with the ASP.NET Core shared
+framework, and g++/CMake/Ninja for C and C++, on a 4-core Linux machine with no internet access. System libraries
+available through pkg-config: SDL2, GLFW, GTK3, zlib, libpng/libjpeg/libwebp, ALSA/PulseAudio, sqlite3, OpenSSL, ICU.
+Not assumed: Java/Kotlin, Zig, clang, Qt, Boost, ffmpeg libraries, libcurl.
+
+- **Vendoring per ecosystem.**
+  - Python: lock with `uv pip compile` to a fully pinned `requirements.txt`, download wheels into `vendor/wheels`,
+    install with `pip install --no-index --find-links vendor/wheels`.
+  - Node/TypeScript: fill `vendor/npm-cache` with `npm install --cache ./vendor/npm-cache` using the same Node major
+    (native addons such as better-sqlite3 are ABI-specific), then `npm ci --offline`.
+  - Go: `go mod vendor`; build with `GOFLAGS=-mod=vendor GOPROXY=off GOTOOLCHAIN=local` and a project-local GOCACHE.
+  - Rust: `cargo vendor vendor > .cargo/config.toml`, build with `--offline` and a project-local CARGO_HOME.
+  - .NET: a flat local feed in `vendor/nuget`, a `nuget.config` that clears other sources, and a project-local
+    `globalPackagesFolder`.
+  - C/C++: release sources or single headers in `third_party/` (plain `add_subdirectory`, no FetchContent), plus
+    system libraries via pkg-config.
+- **Fixed per milestone.** Nothing can be installed mid-session, so each milestone's dependency set is fixed before
+  it starts. A later milestone may add packages; they are vendored first and the user simply says "I added X to the
+  project, use that". Where growth is likely, the first milestone vendors a slightly wider set.
+- **Size.** Keep vendored deps out of git; keep the repo under ~50 MB (and a few thousand files). Every vendored or
+  build folder is gitignored, lockfiles stay tracked, and large test sets are generated rather than committed.
+- **No runtime network.** No cloud SDKs, hosted services or API keys. Local web UIs and APIs bind 127.0.0.1 and are
+  checked with test clients and server-rendered HTML, never a real browser.
+- **Objective checks.** Frameworks add realism and growth (SQLite stores with migrations, review pages, API
+  changes, performance limits, configuration); the hidden checks still measure the hand-written core.
+
+- **Vendored weight.** The lighter stack wins where a heavy one adds little: Go plans use mattn/go-sqlite3 (cgo,
+  ≈ 11 MB), bbolt or a standard-library store instead of a pure-Go SQLite port (≈ 230 MB); .NET plans use
+  Microsoft.Data.Sqlite + Dapper with hand-written `PRAGMA user_version` migrations, keeping EF Core + `dotnet-ef`
+  only where LINQ and EF's own behaviour are part of the product (invoicer); Rust plans set `[profile.dev] debug = 0`;
+  TypeScript plans test with Node's built-in `node:test`; Python plans draw figures as hand-written SVG instead of
+  pulling in matplotlib.
+- **Known to work offline** (checked in a vendoring pilot): fastify 5, commander 14, csv-parse 6, fast-xml-parser 5;
+  mattn/go-sqlite3 bundled and system-linked with FTS5; axum and tiny_http; SDL2 with the dummy video driver and a
+  window-less software surface (deterministic pixels) and the dummy/disk audio drivers (no sound card, so exact audio
+  checks use the program's own render-to-WAV path); PDFsharp-MigraDoc 6.2 with a font shipped in the project and
+  its own font resolver (PDF bytes are not deterministic, so checks compare structure); EF Core 8 with `dotnet-ef` as
+  a local tool; Microsoft.Data.Sqlite + Dapper with WebApplicationFactory tests.
+
+## Feasibility rules
+
+Every idea file has a **Feasibility** section (a verdict plus one row per criterion and the fixes applied) and an
+**Assets** section. An idea passes only if all seven hold; a FIX edits the plan until they do.
+1. **Build offline:** every dependency vendored for the available toolchains (no Java/Kotlin, Zig, clang, Qt, Boost,
+   ffmpeg libraries, libcurl).
+2. **Run offline:** no network, cloud APIs, map tiles, live feeds or logins at runtime.
+3. **Assets obtainable:** realistic material generated for the project or taken from public-domain/CC0 sources
+   (exact URL and licence recorded), in the real file format; proprietary or personal data is synthesised from
+   public layout descriptions.
+4. **Testable objectively:** hidden checks against an oracle, a specification or generator truth, never taste.
+5. **Size:** tracked repo plus in-project samples comfortably under 50 MB and a few thousand files at every
+   milestone; big inputs are generated outside git; no fixture over about 2 GB; scale tests finish in minutes on a
+   4-core machine.
+6. **Growth:** ten milestones of real product life, shaped by who builds what: no stamped-out "refactor and hand
+   over" finale. Bug-hunts and a possible port are drawn per project (see "Running an idea"), not fixed here.
+7. **Vendored weight:** see above.
+
+Each idea has a private asset set (the persona's own material — "my photos", "the music folder", "the supplier
+price lists" — plus generator scripts and known answers). The asset sets themselves are not part of this
+repository; each idea's Assets section describes what they hold. Result of the pass: 7 PASS, 43 FIX, none replaced.
 
 ## All 50
 
 Depth = can it fill 10 meaty sessions (1–5). Score = depth + testability + offline + persona realism + right-sized
 (each 1–5, max 25). Clashes: X = planted early design → later requirement that breaks it (details in each file).
 
-| # | Name | One-line pitch | Lang | Domain | Persona | Depth | Score | Clashes (short) |
-|---|---|---|---|---|---|---|---|---|
-| 1 | [icsdiff](icsdiff.md) | list/diff/clash/free/merge recurring meetings across Google/Outlook/Apple .ics | Go | calendars / productivity | Maren, Berlin team lead with half the team in New York | 4 | 22 | X1 newest-copy-wins-whole merge (s4) vs per-field merge (s7); X2 UID = one meeting vs a Lotus Notes export reusing UIDs (s8); X3 embedded VTIMEZONE always wins vs stale Mexico City DST rules (s9) |
-| 2 | [subshift](subshift.md) | re-time foreign subtitle tracks against a reference track | Go | media / film | film collector with foreign DVD/TV rips | 3→4 | 21 | X1 in-place time patching vs split/merge/renumber (s8); X2 pure time mapping vs cue pairing for dual-language (s9); X3 ms storage vs frame-exact MicroDVD (s5) |
-| 3 | [bibmerge](bibmerge.md) | merge/dedupe BibTeX+RIS libraries with stable keys, fix \cite in .tex | Rust | research docs | ML/stats PhD student with a co-author | 4 | 22 | X1 stable keys vs rename-all-keys request (.tex, Sam's sections, choices must keep working); X2 choices store raw values vs tidy; X3 @string journals vs abbreviation list |
-| 4 | [drillcheck](drillcheck.md) | PCB drill/outline/copper rule checker + panelisation | C++ | hardware / PCB | hardware engineer at a 10-person IoT board company | 4 | 22 | X1 tool size = hole size vs fab list + plating allowance, decided per file (s7); X2 single-board diff vs drillcheck's own transformed panels (s9); X3 hole-point spatial index vs copper areas (s8) |
-| 5 | [recon](recon.md) | reconcile bank/card exports across banks and currencies | C# | personal finance | Berlin freelancer with Sparkasse/Amex/Revolut/Chase | 4 | 23 | X1 removals/hand categories keyed to rows vs Sparkasse format switch with 3 overlapping months (s8); X2 one category per transaction vs 60/40 business split (s10); X3 daily FX vs official monthly rates (s10) |
-| 6 | [shoebox](shoebox.md) | family photo library dedupe + organiser | Go | media / home | parent in Graz merging laptops + phones | 4 | 22 | X1 EXIF time + pixels vs EXIF-stripped WhatsApp copies and zero-time videos (s6); X2 auto mode vs review-only xlsx the wife edits, old undo logs work (s7); X3 Linux-style targets vs shared exFAT drive (s8) |
-| 7 | [batchcost](batchcost.md) | recipe costing + production planning for a bakery | C# | small business / food | co-owner of a two-person bakery in Hamburg | 4 | 23 | X1 mass-only units vs cups/densities (s6); X2 per-batch costing vs mixer-limited batches (s5); X3 today's recipe for every date vs recipe versions (s9) |
-| 8 | [trailstat](trailstat.md) | GPS activity analyser for 8 years of exports | Python | sport / geo | trail runner in Innsbruck | 4 | 22 | X1 machine-zone weeks (TZ hint) vs local race days, checked under two process zones (s8); X2 file-name identity vs cache + renamed/moved archive (s7) |
-| 9 | [pairings](pairings.md) | Swiss-system chess tournament manager | C++ | games / clubs | volunteer tournament director in Bielefeld | 4 | 22 | X1 player model vs team league (s8); X2 forfeit/bye-as-win vs FIDE 2023 unplayed-game rules (s4); X3 silent rating recompute vs correction list after a fixed result (s5) |
-| 10 | [canlog](canlog.md) | CAN bus log decoder with DBC | Rust | hardware / automotive | test engineer at an e-bike startup in Leipzig | 3→4 | 21 | X1 one frame = one message vs ISO-TP multi-frame diagnostic transfers incl. CAN FD >4095 B (s7); X2 sample-and-hold vs only-on-change (s6); X3 windowed index start vs held values (s5) |
-| 11 | [tapedeck](tapedeck.md) | lightweight local music player engine: bit-exact FLAC/MP3, gapless, CUE, ReplayGain, crossfade | C++ | media / audio | Rui, retired radio sound engineer in Lisbon, 40k tracks | 5 | 23 | int16 pipeline vs 24-bit + gain with bit-exact path; one decoder vs crossfade; path identity vs renames |
-| 12 | [pixmill](pixmill.md) | image derivative maker with hand-written PNG/TIFF/JPEG codecs, colour management, zoom tiles | C# | media / archives | Ines, local-history society volunteer in Porto | 5 | 23 | 8-bit RGB vs 16-bit + ICC; whole image in memory vs 600 MP scans; orientation at decode vs tiles |
-| 13 | [edlkit](edlkit.md) | EDL/XML conform: archive pull lists, change lists, cue sheets, write-back | Python | media / post-production | Callum, assistant editor at a Glasgow doc house | 4 | 23 | one frame rate vs mixed-rate sources; event list vs multi-track timeline |
-| 14 | [vestlog](vestlog.md) | RSU/ESPP tax-lot tracker with wash sales and Irish CGT | Kotlin | personal finance | Priya, engineer moved Seattle → Dublin | 4 | 23 | immutable FIFO lots vs wash-sale adjustments; one matching regime vs US + Irish at once; per-broker lots vs transfers |
-| 15 | [invoicer](invoicer.md) | invoices with own PDF writer, progress invoices, XRechnung/ZUGFeRD, dunning | Java | small business | Anja, freelance architect in Cologne | 5 | 24 | per-line VAT rounding vs XRechnung document VAT; editable invoices vs immutable + Storno |
-| 16 | [qpcr](qpcr.md) | qPCR analysis: Cq, efficiencies, ΔΔCq/Pfaffl, melt curves, multi-plate | Python | science / biology | Hana, plant-biology postdoc in Wageningen | 4 | 22 | per-plate threshold vs cross-plate calibration; 100 % efficiency vs Pfaffl + several references |
-| 17 | [treebuild](treebuild.md) | phylogenetics: alignment, distances, NJ/UPGMA, bootstrap, ML, consensus | Rust | science / education | Tomás, biology teacher + master's student in Valdivia | 5 | 23 | ACGT strings vs IUPAC/protein; rooted binary tree vs unrooted multifurcating consensus |
-| 18 | [vinemet](vinemet.md) | vineyard weather station QC, ET0, GDD, disease-risk models | Python | agriculture / science | Giulia, family vineyard in Trentino | 4 | 22 | naive local times vs UTC station + DST; daily summaries vs hourly wet periods |
-| 19 | [spicelet](spicelet.md) | small SPICE: DC/AC/transient, diodes/BJTs, subcircuits | C++ | hardware / electronics | Ravi, makerspace electronics teacher in Pune | 5 | 23 | linear solve vs Newton; fixed step vs adaptive + breakpoints; real vs complex MNA |
-| 20 | [framecalc](framecalc.md) | 2D frame analysis + Eurocode 5 timber checks | C# | structural engineering | Lena, master carpenter in the Allgäu | 5 | 24 | 1-D beam vs 2-D frame with axial; superposition vs tension-only nonlinearity |
-| 21 | [sixtyfive](sixtyfive.md) | 6502 homebrew toolkit: assembler, emulator, devices, debugger | C | retro hardware | Kai, breadboard 6502 builder in Hamburg | 5 | 24 | instruction stepping vs cycle-exact IRQ timing; one-pass fixups vs size-changing forward refs |
-| 22 | [fwpack](fwpack.md) | firmware image tool: HEX/SREC/ELF merge, CRC headers, size reports, delta patches | Zig | embedded | Mira, smart-lock firmware dev in Tallinn | 4 | 23 | flat image from 0 vs sparse address spaces; GNU map attribution vs lld/LTO |
-| 23 | [redline](redline.md) | .docx compare → tracked-changes redline with clause summary | Java | docs / legal | Sofia, paralegal at a Madrid firm | 5 | 23 | flattened-text diff vs run-preserving redline; literal clause numbers vs numbering.xml |
-| 24 | [mboxer](mboxer.md) | mail archive merge, dedupe, threading, search, subject-access export, erasure | Go | docs / ops | Thomas, charity IT volunteer in Utrecht | 5 | 23 | Message-ID identity vs Outlook EMLs; in-memory index vs persistent; append-only vs erasure |
-| 25 | [slugline](slugline.md) | screenplay formatter (Fountain → PDF) with locked pages + production reports | Rust | docs / film | Noor, micro-budget producer in Bristol | 5 | 24 | renumber each render vs locked A-pages; single column vs dual dialogue; Letter vs A4 while locked |
-| 26 | [csvsql](csvsql.md) | SQL engine over messy CSV files (joins, windows, 4 GB) | Rust | data / devtools | Elif, data journalist in Hamburg | 5 | 23 | early type inference vs late-messy columns; in-memory vs spilling; "" = NULL vs real NULLs |
-| 27 | [zonecheck](zonecheck.md) | DNS zone file linter, diff, canonicaliser, reverse-zone generator | Go | ops | Bogdan, sysadmin at a small ISP in Cluj | 4 | 23 | names as strings vs case/escapes/IDN; one file one zone vs includes + views |
-| 28 | [gtfskit](gtfskit.md) | GTFS timetables, validation, printed tables, RAPTOR journeys, feed diff | Java | transport / geo | Gwen, rural bus planner in north Wales | 5 | 23 | clock times vs >24:00 service days; weekly calendars vs exception-only; one stop order vs branches |
-| 29 | [traverse](traverse.md) | land-survey computations: traverses, levelling, least squares, grid, volumes | Python | geo / surveying | Declan, surveyor in County Clare | 4 | 22 | per-traverse Bowditch vs network least squares; ground plane vs national grid |
-| 30 | [logbook](logbook.md) | pilot logbook: roster import, night time, recency, EASA totals | TypeScript | aviation / sport | Chloé, airline FO + weekend instructor in Toulouse | 4 | 23 | local wall-clock vs UTC; one function per flight vs overlapping roles; endpoint night vs along route |
-| 31 | [glucoscope](glucoscope.md) | CGM + pump data reports (TIR, AGP, IOB, patterns), reporting only | TypeScript | health | Daniel, parent of a T1D child in Ghent | 4 | 22 | local wall-clock keys vs DST/travel; one sensor stream vs overlapping sensors |
-| 32 | [chiptime](chiptime.md) | race timing from RFID mat reads: results, splits, teams, relays, series | C# | sport / events | Yusuf, 2-person timing business in Leeds | 4 | 24 | one reader clock vs offset+drift; one person one time vs relays/laps; fixed bib=chip vs reassignment |
-| 33 | [timetabler](timetabler.md) | school timetable generator with local search, cover, option blocks | Java | education | Mr. de Vries, timetabler at a Utrecht secondary | 5 | 21 | class-as-unit vs cross-class electives; from-scratch vs minimal change; one week vs A/B |
-| 34 | [markscan](markscan.md) | OMR exam marking from scans: registration, bubbles, versions, item analysis | Python | education | Ana, statistics lecturer in Valencia | 5 | 23 | fixed coordinates vs registration; one key vs versions; binary items vs partial credit |
-| 35 | [labelforge](labelforge.md) | barcode + label generator: EAN, GS1-128, QR, DataMatrix, ZPL/PDF sheets | Go | small manufacturing | Marta, cheese dairy production lead, Basque Country | 4 | 23 | 1-D bars vs 2-D matrix; set-B Code 128 vs optimal C + FNC1 in fixed width; mm vector vs printer dots |
-| 36 | [nebenkosten](nebenkosten.md) | landlord utility-cost statements (BetrKV, HeizkostenV) | C# | property / small business | Herr Becker, two buildings in Leipzig | 4 | 24 | annual keys vs time-weighted tenancies; one building vs shared plant; calendar year vs Jun–May |
-| 37 | [shelfmark](shelfmark.md) | village-library catalogue (MARC/UNIMARC) + circulation | Go | libraries / community | Brigitte, volunteer librarian in Alsace | 4 | 22 | flat MARC21 map vs canonical UNIMARC/MARC-8; one item per record vs copies; calendar days vs open days |
-| 38 | [glyphpack](glyphpack.md) | font atlas generator: TTF/OTF parse, rasteriser, packing, BMFont, SDF | C++ | games / fonts | Lucía, indie dev in Montevideo | 5 | 22 | quadratic glyf vs cubic CFF; one page vs CJK multi-page; AA coverage vs pixel fonts |
-| 39 | [stitchery](stitchery.md) | cross-stitch pattern maker: DMC matching, CIEDE2000, charts, PDF | TypeScript | crafts | Maureen, pattern seller in Dundee | 4 | 22 | one colour per cell vs fractional + backstitch; single threads vs blends |
-| 40 | [kinfile](kinfile.md) | GEDCOM merge/check/report with date grammar + relationship calculator | Python | genealogy | Margaret, retired history teacher in Ontario | 5 | 23 | single date vs ranges/calendars; per-file xrefs vs cross-file merge; husband/wife vs partners/adoption |
-| 41 | [sunsim](sunsim.md) | home PV + battery + dynamic tariff simulator | Go | energy | Kasper, homeowner near Aarhus | 4 | 23 | hourly vs 15-min; greedy vs look-ahead dispatch; naive days vs DST days |
-| 42 | [fatrescue](fatrescue.md) | FAT/exFAT image reader + deleted-file recovery + carving | C | storage / repair | Oskar, repair shop in Gdańsk | 5 | 24 | FAT chains vs exFAT NoFatChain; contiguous recovery vs fragmented carving; ASCII names vs code pages |
-| 43 | [abcbook](abcbook.md) | ABC tunebook: parse, MIDI, transpose, engrave SVG, find duplicate tunes | Go | music | Siobhán, trad session host in Galway | 5 | 23 | single voice vs multi-voice; written order vs unrolled performance |
-| 44 | [pdfdesk](pdfdesk.md) | PDF toolkit: merge/split/Bates stamp/forms/extract, own inflate | C | docs / office | Ilse, notary office manager in Antwerp | 5 | 22 | classic xref vs object streams; unrotated stamping vs /Rotate+CropBox; naive copy vs form-field clashes |
-| 45 | [routercam](routercam.md) | 2.5D CAM: DXF → profiles/pockets/tabs/nesting → G-code | C++ | maker / CNC | Ben, sign + cabinet shop in Vermont | 5 | 22 | flattened arcs vs true arcs; one part vs nesting; one tool vs rest machining |
-| 46 | [kwic](kwic.md) | corpus concordancer: KWIC, collocations, keyness, indexed 200M words | Rust | linguistics | Amara, PhD student in Leeds | 4 | 22 | token string vs multi-attribute; scan vs index; case-fold vs variant tables |
-| 47 | [decoplan](decoplan.md) | Bühlmann ZHL-16C deco planner + dive-log analysis (training tool) | Rust | sport / diving | Kemal, tech-diving instructor in Kaş | 4 | 22 | fixed gas fractions vs CCR setpoint; square segments vs sampled profiles |
-| 48 | [sitecpm](sitecpm.md) | CPM scheduler with calendars, progress, levelling, MSPDI | C# | construction | Dragan, renovation site manager in Zagreb | 4 | 24 | one calendar vs per-activity + calendar-day lags; planned recompute vs out-of-sequence progress; unlimited vs levelled resources |
-| 49 | [stackr](stackr.md) | deep-sky stacker: calibration, star registration, κσ stacking, Bayer | Rust | science / astro | Jonas, amateur astrophotographer in Brandenburg | 5 | 23 | translation vs similarity transforms; all-in-memory vs tiles; mono vs CFA-aware |
-| 50 | [parlour](parlour.md) | interactive-fiction engine + story language for a school class | Python | games / education | Rosa, English teacher in Bologna | 5 | 23 | English-only parser vs Italian; mutable state vs snapshots across edits; verb handlers vs rule precedence |
+| # | Name | One-line pitch | Lang | Stack (adopting milestone) | Domain | Persona | Depth | Score | Clashes (short) | Feasibility | Assets (size; sources) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | [icsdiff](icsdiff.md) | list/diff/clash/free/merge recurring meetings across Google/Outlook/Apple .ics | Go | gob parse cache (s8, std), cobra + chi free/busy page (s10); s1–s7 std | calendars / productivity | Maren, engineering manager (ex-Java), Germany | 4 | 22 | X1 newest-copy-wins-whole merge (s4) vs per-field merge (s7); X2 UID = one meeting vs a Lotus Notes export reusing UIDs (s8); X3 embedded VTIMEZONE always wins vs stale Mexico City DST rules (s9) | FIX | 2.8 MB; generated .ics (Google/Outlook/Apple/Notes) |
+| 2 | [subshift](subshift.md) | re-time foreign subtitle tracks against a reference track | Go | x/text (s5), uniseg (s8), cobra + chi drop page (s10); s1–s4 std | media / film | Diego Ramírez, PostgreSQL DBA, Mexico | 3→4 | 21 | X1 in-place time patching vs split/merge/renumber (s8); X2 pure time mapping vs cue pairing for dual-language (s9); X3 ms storage vs frame-exact MicroDVD (s5) | PASS | 10 MB; generated SRT/ASS/MicroDVD, mixed encodings |
+| 3 | [bibmerge](bibmerge.md) | merge/dedupe BibTeX+RIS libraries with stable keys, fix \cite in .tex | Rust | encoding_rs (s6), serde + toml_edit (s7), unicode-normalization (s9), clap + insta (s10); s1–s5 std | research docs | Tunde Adeyemi, ML PhD student, Switzerland | 4 | 22 | X1 stable keys vs rename-all-keys request (.tex, Sam's sections, choices must keep working); X2 choices store raw values vs tidy; X3 @string journals vs abbreviation list | PASS | 0.6 MB; generated .bib/.ris |
+| 4 | [drillcheck](drillcheck.md) | PCB drill/outline/copper rule checker + panelisation | C++ | doctest (s7), libpng (s9), zlib test oracle (s10), toml++ (s11); s1–s6 std | hardware / PCB | Chen Yi-ting, hardware engineer (C/Python), Taiwan | 4 | 22 | X1 tool size = hole size vs fab list + plating allowance, decided per file (s7); X2 single-board diff vs drillcheck's own transformed panels (s9); X3 hole-point spatial index vs copper areas (s8) | PASS | 0.4 MB; generated Excellon/Gerber, fictional fabs |
+| 5 | [recon](recon.md) | reconcile bank/card exports across banks and currencies | C# | Microsoft.Data.Sqlite + Dapper + xunit (s9), ClosedXML (s10); s1–s8 BCL | personal finance | Sana Qureshi, freelance backend developer, Germany (Pakistani) | 4 | 23 | X1 removals/hand categories keyed to rows vs Sparkasse format switch with 3 overlapping months (s8); X2 one category per transaction vs 60/40 business split (s10); X3 daily FX vs official monthly rates (s10) | FIX | 3.9 MB; synthetic bank exports in real layouts (CSV-CAMT, camt.053), documented example IBAN |
+| 6 | [shoebox](shoebox.md) | family photo library dedupe + organiser | Go | bbolt catalogue (s5), excelize (s7), x/text (s8), chi + x/image review page (s10); s1–s4 std | media / home | Sabine, SRE, Austria | 4 | 22 | X1 EXIF time + pixels vs EXIF-stripped WhatsApp copies and zero-time videos (s6); X2 auto mode vs review-only xlsx the wife edits, old undo logs work (s7); X3 Linux-style targets vs shared exFAT drive (s8) | FIX | 223 MB; 24 Wikimedia Commons CC0 photos + derived copies, generated clips |
+| 7 | [batchcost](batchcost.md) | recipe costing + production planning for a bakery | C# | xunit (s9), ASP.NET Core order page + Mvc.Testing + ClosedXML (s10); s1–s8 BCL | small business / food | Katrin Vogt, ex-SAP/SQL developer, baker, Germany | 4 | 23 | X1 mass-only units vs cups/densities (s6); X2 per-batch costing vs mixer-limited batches (s5); X3 today's recipe for every date vs recipe versions (s9) | FIX | 0.7 MB; generated supplier lists + recipes |
+| 8 | [trailstat](trailstat.md) | GPS activity analyser for 8 years of exports | Python | numpy + pytest (s5), FastAPI/Jinja2 dashboard (s6), SQLAlchemy + Alembic (s7); s1–s4 std | sport / geo | Miriam Gruber, data scientist, Austria | 4 | 22 | X1 machine-zone weeks (TZ hint) vs local race days, checked under two process zones (s8); X2 file-name identity vs cache + renamed/moved archive (s7) | PASS | 56 MB; own FIT/TCX/GPX writers; 1 GB archive at session time |
+| 9 | [pairings](pairings.md) | Swiss-system chess tournament manager | C++ | doctest (s3), SQLite amalgamation (s5), cpp-httplib + json results page (s7); s1–s2 std | games / clubs | Arjun Mehta, junior C++ developer, Germany (Indian) | 4 | 22 | X1 player model vs team league (s8); X2 forfeit/bye-as-win vs FIDE 2023 unplayed-game rules (s4); X3 silent rating recompute vs correction list after a fixed result (s5) | PASS | 0.4 MB; generated club lists, TRF-16 truth |
+| 10 | [canlog](canlog.md) | CAN bus log decoder with DBC | Rust | rusqlite + rayon (s5), clap + serde/toml (s6), axum + minijinja viewer (s8); s1–s4 std | hardware / automotive | Paulina Wójcik, embedded test engineer, Germany (Polish) | 3→4 | 21 | X1 one frame = one message vs ISO-TP multi-frame diagnostic transfers incl. CAN FD >4095 B (s7); X2 sample-and-hold vs only-on-change (s6); X3 windowed index start vs held values (s5) | FIX | 44 MB; generated logs + DBC; 1.3 GB week at session time |
+| 11 | [tapedeck](tapedeck.md) | lightweight local music player engine: bit-exact FLAC/MP3, gapless, CUE, ReplayGain, crossfade | C++ | fmt, CLI11, doctest, json; SDL2 audio; SQLite (s7) | media / audio | Rui, retired broadcast systems engineer, Portugal | 5 | 23 | int16 pipeline vs 24-bit + gain with bit-exact path; one decoder vs crossfade; path identity vs renames | FIX | 216 MB samples (+149 MB sources); Internet Archive PD-mark/CC0 recordings re-encoded + generated tones |
+| 12 | [pixmill](pixmill.md) | image derivative maker with hand-written PNG/TIFF/JPEG codecs, colour management, zoom tiles | C# | Spectre.Console, xunit, Microsoft.Data.Sqlite (s7), ASP.NET Core tile server (s8), YamlDotNet (s10) | media / archives | Ines, instrument-software C# engineer, Portugal | 5 | 23 | 8-bit RGB vs 16-bit + ICC; whole image in memory vs 600 MP scans; orientation at decode vs tiles | FIX | 178 MB; Wikimedia Commons PD scans, Kodak set, generated 16-bit/ICC files |
+| 13 | [edlkit](edlkit.md) | EDL/XML conform: archive pull lists, change lists, cue sheets, write-back | Python | click, pytest, openpyxl, lxml (s4), SQLAlchemy + Alembic (s8), FastAPI + Jinja2 (s9) | media / post-production | Callum, assistant editor / pipeline scripter, UK | 4 | 23 | one frame rate vs mixed-rate sources; event list vs multi-track timeline | FIX | 2.2 MB; generated EDL/FCP7 XML |
+| 14 | [vestlog](vestlog.md) | RSU/ESPP tax-lot tracker with wash sales and Irish CGT | C# | Spectre.Console, CsvHelper, xunit, Microsoft.Data.Sqlite (s7), ASP.NET Core (s8) | personal finance | Priya, backend engineer (Java/Kotlin), Ireland | 4 | 23 | immutable FIFO lots vs wash-sale adjustments; one matching regime vs US + Irish at once; per-broker lots vs transfers | FIX | 0.4 MB; synthetic broker exports + FX tables |
+| 15 | [invoicer](invoicer.md) | invoices with own PDF writer, progress invoices, XRechnung/ZUGFeRD, dunning | C# | Spectre.Console, CsvHelper, xunit, ASP.NET Core (s7), EF Core Sqlite + dotnet-ef local tool (s9) | small business | Anja, architect, ex-Revit C# developer, Germany | 5 | 24 | per-line VAT rounding vs XRechnung document VAT; editable invoices vs immutable + Storno | FIX | 1.8 MB; generated + DejaVu font |
+| 16 | [qpcr](qpcr.md) | qPCR analysis: Cq, efficiencies, ΔΔCq/Pfaffl, melt curves, multi-plate | Python | numpy, click, pytest, openpyxl (s8), hand-written SVG figures (s9), Jinja2 (s10) | science / biology | Dr. Hana Kowalski, postdoc who codes Python, Netherlands | 4 | 22 | per-plate threshold vs cross-plate calibration; 100 % efficiency vs Pfaffl + several references | FIX | 2.6 MB; synthetic CFX/QuantStudio/LC480 exports |
+| 17 | [treebuild](treebuild.md) | phylogenetics: alignment, distances, NJ/UPGMA, bootstrap, ML, consensus | Rust | clap, serde, csv, rand_chacha, rayon, indicatif (s9), axum + minijinja (s10) | science / education | Tomás, bioinformatics student / teacher, Chile | 5 | 23 | ACGT strings vs IUPAC/protein; rooted binary tree vs unrooted multifurcating consensus | FIX | 0.9 MB; GenBank records + simulated sets |
+| 18 | [vinemet](vinemet.md) | vineyard weather station QC, ET0, GDD, disease-risk models | Python | numpy, click, pytest, pydantic, tzdata, SQLAlchemy + Alembic (s6), FastAPI (s9) | agriculture / science | Marco, IoT developer (for his sister), Italy | 4 | 22 | naive local times vs UTC station + DST; daily summaries vs hourly wet periods | FIX | 18 MB; generated station exports |
+| 19 | [spicelet](spicelet.md) | small SPICE: DC/AC/transient, diodes/BJTs, subcircuits | C++ | fmt, CLI11, doctest, Eigen (test oracle), json; SDL2 viewer (s4) | hardware / electronics | Ravi, embedded DSP engineer, India | 5 | 23 | linear solve vs Newton; fixed step vs adaptive + breakpoints; real vs complex MNA | FIX | 0.6 MB; original netlists, own-solver truth |
+| 20 | [framecalc](framecalc.md) | 2D frame analysis + Eurocode 5 timber checks | C# | Spectre.Console, xunit, ASP.NET Core Razor Pages (s7), Markdig (s9) | structural engineering | Lena, timber structural engineer (MATLAB/VBA), Germany | 5 | 24 | 1-D beam vs 2-D frame with axial; superposition vs tension-only nonlinearity | FIX | 1.9 MB; generated jobs, reference-solver truth |
+| 21 | [sixtyfive](sixtyfive.md) | 6502 homebrew toolkit: assembler, emulator, devices, debugger | C | greatest, linenoise, SDL2 front panel (s4), inih (s9) | retro hardware | Kai, embedded developer, Sweden | 5 | 24 | instruction stepping vs cycle-exact IRQ timing; one-pass fixups vs size-changing forward refs | FIX | 17 MB; own programs, ROMs, test vectors |
+| 22 | [fwpack](fwpack.md) | firmware image tool: HEX/SREC/ELF merge, CRC headers, size reports, delta patches | Rust | clap, thiserror/anyhow, serde/csv, object (s3), rusqlite + quick-xml (s5), toml (s9) | embedded | Mira, firmware developer, Estonia | 4 | 23 | flat image from 0 vs sparse address spaces; GNU map attribution vs lld/LTO | FIX | 26 MB; generated HEX/SREC/ELF/map files |
+| 23 | [redline](redline.md) | .docx compare → tracked-changes redline with clause summary | Python | lxml, Typer, pytest, hypothesis; win_amd64 wheel set (s10) | docs / legal | Sofia, legal-tech developer (ex-paralegal), Spain | 5 | 23 | flattened-text diff vs run-preserving redline; literal clause numbers vs numbering.xml | FIX | 0.9 MB; generated .docx with tracked changes |
+| 24 | [mboxer](mboxer.md) | mail archive merge, dedupe, threading, search, subject-access export, erasure | Go | cobra, x/text, mattn/go-sqlite3 bundled + `sqlite_fts5` tag (s2/s8), net/http page (s10) | docs / ops | Thomas, Unix sysadmin / postmaster, Netherlands | 5 | 23 | Message-ID identity vs Outlook EMLs; in-memory index vs persistent; append-only vs erasure | FIX | 20 MB; generated mbox/EML archives (example.org) |
+| 25 | [slugline](slugline.md) | screenplay formatter (Fountain → PDF) with locked pages + production reports | Rust | clap, serde, csv, similar, insta, quick-xml (s7), minijinja (s8) | docs / film | Noor, ex-Rust backend dev, writer-producer, UK | 5 | 24 | renumber each render vs locked A-pages; single column vs dual dialogue; Letter vs A4 while locked | FIX | 1.3 MB; original screenplay + FDX |
+| 26 | [csvsql](csvsql.md) | SQL engine over messy CSV files (joins, windows, 4 GB) | Rust | clap, encoding_rs (CSV reader, decimal, dates hand-written), tempfile + rayon (s7), axum (s9) | data / devtools | Elif, data journalist (R/SQL), Germany | 5 | 23 | early type inference vs late-messy columns; in-memory vs spilling; "" = NULL vs real NULLs | FIX | 45 MB; generated CSVs; 1.5 GB extract at session time |
+| 27 | [zonecheck](zonecheck.md) | DNS zone file linter, diff, canonicaliser, reverse-zone generator | Go | cobra, BurntSushi/toml, x/net/idna (s5), errgroup (s9) | ops | Bogdan, sysadmin, Romania | 4 | 23 | names as strings vs case/escapes/IDN; one file one zone vs includes + views | FIX | 4.4 MB; generated zones (.test, RFC 5737/3849) |
+| 28 | [gtfskit](gtfskit.md) | GTFS timetables, validation, printed tables, RAPTOR journeys, feed diff | Go | cobra, x/text, chi (s5), hash-named zip archive + manifest.json (s9, std) | transport / geo | Gwen, GIS / data analyst, UK (Wales) | 5 | 23 | clock times vs >24:00 service days; weekly calendars vs exception-only; one stop order vs branches | FIX | 0.9 MB; generated GTFS feeds |
+| 29 | [traverse](traverse.md) | land-survey computations: traverses, levelling, least squares, grid, volumes | Python | click, pytest, SQLAlchemy + Alembic (s5), numpy (s6), reportlab (s9) | geo / surveying | Declan, surveyor who codes Python, Ireland | 4 | 22 | per-traverse Bowditch vs network least squares; ground plane vs national grid | FIX | 0.3 MB; generated field books + instrument files |
+| 30 | [logbook](logbook.md) | pilot logbook: roster import, night time, recency, EASA totals | TypeScript | typescript, commander, zod, node:test, fastify (s5), better-sqlite3 (s6) | aviation / sport | Chloé, pilot, ex-Android/TS developer, France | 4 | 23 | local wall-clock vs UTC; one function per flight vs overlapping roles; endpoint night vs along route | FIX | 13 MB; generated rosters + OurAirports (PD) |
+| 31 | [glucoscope](glucoscope.md) | CGM + pump data reports (TIR, AGP, IOB, patterns), reporting only | TypeScript | typescript, commander, zod, csv-parse, node:test, better-sqlite3 (s4), fastify (s9) | health | Daniel, frontend developer, Belgium | 4 | 22 | local wall-clock keys vs DST/travel; one sensor stream vs overlapping sensors | FIX | 6.5 MB; synthetic CGM/pump exports |
+| 32 | [chiptime](chiptime.md) | race timing from RFID mat reads: results, splits, teams, relays, series | C# | Spectre.Console, CsvHelper, xunit, Microsoft.Data.Sqlite + Dapper (s6), ASP.NET Core + BackgroundService (s9) | sport / events | Yusuf, .NET developer / contractor, UK | 4 | 24 | one reader clock vs offset+drift; one person one time vs relays/laps; fixed bib=chip vs reassignment | FIX | 12 MB; simulated reader logs; city half at session time |
+| 33 | [timetabler](timetabler.md) | school timetable generator with local search, cover, option blocks | Rust | clap, serde/csv, encoding_rs, rand_chacha, rayon, rusqlite (s4), axum + minijinja (s9) | education | Pieter de Vries, deputy head, ex-OR analyst, Netherlands | 5 | 21 | class-as-unit vs cross-class electives; from-scratch vs minimal change; one week vs A/B | PASS | 0.4 MB; generated school export |
+| 34 | [markscan](markscan.md) | OMR exam marking from scans: registration, bubbles, versions, item analysis | Python | Pillow (sheet drawing only; own PNG/TIFF G4 reader), numpy, click, pytest, SQLAlchemy + Alembic + FastAPI review page (s7) | education | Dr. Ana Ruiz, statistics lecturer (R), Spain | 5 | 23 | fixed coordinates vs registration; one key vs versions; binary items vs partial credit | FIX | 65 MB; generated scans; 1,200-sheet batch at session time |
+| 35 | [labelforge](labelforge.md) | barcode + label generator: EAN, GS1-128, QR, DataMatrix, ZPL/PDF sheets | Go | cobra, x/text, yaml.v3, bbolt counters (s7), chi (s10) | small manufacturing | Marta Etxeberria, automation / PLC engineer, Spain | 4 | 23 | 1-D bars vs 2-D matrix; set-B Code 128 vs optimal C + FNC1 in fixed width; mm vector vs printer dots | FIX | 0.5 MB; generated (GS1 example prefix 952) |
+| 36 | [nebenkosten](nebenkosten.md) | landlord utility-cost statements (BetrKV, HeizkostenV) | C# | Spectre.Console, CsvHelper, xunit, PDFsharp 6.2 + own font resolver, Microsoft.Data.Sqlite + Dapper (s7) | property / small business | Wolfgang Becker, retired EE, Delphi/C# test software, Germany | 4 | 24 | annual keys vs time-weighted tenancies; one building vs shared plant; calendar year vs Jun–May | FIX | 1.8 MB; generated bills/readings + DejaVu font |
+| 37 | [shelfmark](shelfmark.md) | village-library catalogue (MARC/UNIMARC) + circulation | Go | cobra, x/text, net/http desk page (s4), fpdf (s6), mattn/go-sqlite3 on the system sqlite3 (s7) | libraries / community | Brigitte Muller, retired systems librarian, France | 4 | 22 | flat MARC21 map vs canonical UNIMARC/MARC-8; one item per record vs copies; calendar days vs open days | FIX | 2.0 MB; generated MARC21/UNIMARC |
+| 38 | [glyphpack](glyphpack.md) | font atlas generator: TTF/OTF parse, rasteriser, packing, BMFont, SDF | C++ | fmt, CLI11, doctest, stb_image_write, SDL2 preview (s8), toml++ (s9) | games / fonts | Lucía Ferreira, indie game developer, Uruguay | 5 | 22 | quadratic glyf vs cubic CFF; one page vs CJK multi-page; AA coverage vs pixel fonts | FIX | 6.7 MB; DejaVu, Noto Sans JP (OFL) + own fontTools test fonts |
+| 39 | [stitchery](stitchery.md) | cross-stitch pattern maker: DMC matching, CIEDE2000, charts, PDF | TypeScript | typescript, commander, zod, node:test, fastify (s4), fast-xml-parser + better-sqlite3 (s8) | crafts | Ewan Gallacher, UI developer (for his gran), UK | 4 | 22 | one colour per cell vs fractional + backstitch; single threads vs blends | FIX | 14 MB; Wikimedia Commons PD/CC0 images + generated |
+| 40 | [kinfile](kinfile.md) | GEDCOM merge/check/report with date grammar + relationship calculator | Python | Typer, pytest, hypothesis, FastAPI + Jinja2 (s6), SQLAlchemy + Alembic (s9), win_amd64 wheel set (s10) | genealogy | Margaret, retired Oracle DBA, Canada | 5 | 23 | single date vs ranges/calendars; per-file xrefs vs cross-file merge; husband/wife vs partners/adoption | FIX | 11 MB; generated GEDCOM from 5 programs |
+| 41 | [sunsim](sunsim.md) | home PV + battery + dynamic tariff simulator | Go | cobra, time/tzdata, shopspring/decimal, chi + /api/v1 (s9) | energy | Kasper, BI analyst, Denmark | 4 | 23 | hourly vs 15-min; greedy vs look-ahead dispatch; naive days vs DST days | FIX | 15 MB; generated meter + price data |
+| 42 | [fatrescue](fatrescue.md) | FAT/exFAT image reader + deleted-file recovery + carving | C | greatest, iconv, sqlite3 (s6), libjpeg + libpng (s9) | storage / repair | Oskar, ex-POS firmware C dev, repair shop, Poland | 5 | 24 | FAT chains vs exFAT NoFatChain; contiguous recovery vs fragmented carving; ASCII names vs code pages | FIX | 146 MB on disk (sparse, ≈ 12 GB apparent); own FAT/exFAT writer |
+| 43 | [abcbook](abcbook.md) | ABC tunebook: parse, MIDI, transpose, engrave SVG, find duplicate tunes | Go | cobra, x/text, versioned JSON library file (s7, std), chi (s8) | music | Siobhán, QA automation engineer, Ireland | 5 | 23 | single voice vs multi-voice; written order vs unrolled performance | FIX | 14 MB; generated CC0 tunes |
+| 44 | [pdfdesk](pdfdesk.md) | PDF toolkit: merge/split/Bates stamp/forms/extract, own inflate | C | greatest, zlib (test oracle only), SQLite amalgamation + FTS5 (s6), utf8proc | docs / office | Ilse, IT manager, ex-imaging C dev, Belgium | 5 | 22 | classic xref vs object streams; unrotated stamping vs /Rotate+CropBox; naive copy vs form-field clashes | FIX | 3.3 MB; own PDF writer + IRS W-9/W-4 (US PD) |
+| 45 | [routercam](routercam.md) | 2.5D CAM: DXF → profiles/pockets/tabs/nesting → G-code | C++ | fmt, CLI11, doctest, Clipper2, sqlite3 (s6), SDL2 viewer (s8) | maker / CNC | Ben, ex-CAM/controls engineer, shop owner, USA | 5 | 22 | flattened arcs vs true arcs; one part vs nesting; one tool vs rest machining | FIX | 0.2 MB; generated DXF + G-code |
+| 46 | [kwic](kwic.md) | corpus concordancer: KWIC, collocations, keyness, indexed 200M words | Rust | clap, csv, serde, unicode-normalization, encoding_rs, regex, memmap2 + rayon (s6), axum (s9) | linguistics | Amara, computational linguistics PhD, Nigeria | 4 | 22 | token string vs multi-attribute; scan vs index; case-fold vs variant tables | FIX | 33 MB; 23 Gutenberg PD novels + generated corpus |
+| 47 | [decoplan](decoplan.md) | Bühlmann ZHL-16C deco planner + dive-log analysis (training tool) | Rust | clap, serde, csv, comfy-table, quick-xml (s5), rusqlite + axum (s8), toml (s9) | sport / diving | Kemal, ex-Java backend, dive instructor, Turkey | 4 | 22 | fixed gas fractions vs CCR setpoint; square segments vs sampled profiles | FIX | 1.7 MB; generated UDDF/Subsurface, own ZHL-16C truth |
+| 48 | [sitecpm](sitecpm.md) | CPM scheduler with calendars, progress, levelling, MSPDI | C# | Spectre.Console, xunit, Microsoft.Data.Sqlite + Dapper + Razor Pages (s6) | construction | Ivana, in-house .NET developer (for site manager), Croatia | 4 | 24 | one calendar vs per-activity + calendar-day lags; planned recompute vs out-of-sequence progress; unlimited vs levelled resources | FIX | 1.3 MB; generated jobs + MSPDI |
+| 49 | [stackr](stackr.md) | deep-sky stacker: calibration, star registration, κσ stacking, Bayer | Rust | clap, rayon, csv/serde, image (png), rusqlite (s4), memmap2 + indicatif (s6), minijinja (s9) | science / astro | Jonas, backend Python developer, Germany | 5 | 23 | translation vs similarity transforms; all-in-memory vs tiles; mono vs CFA-aware | FIX | 182 MB; synthetic FITS nights |
+| 50 | [parlour](parlour.md) | interactive-fiction engine + story language for a school class | Python | pytest, pydantic (s5), FastAPI + Jinja2 grading page (s9) | games / education | Rosa, CS teacher (Python), Italy | 5 | 23 | English-only parser vs Italian; mutable state vs snapshots across edits; verb handlers vs rule precedence | FIX | 0.9 MB; original stories + walkthroughs |
 
 **Language spread (ideas 11–50):**
-- Python 7, Go 6, Rust 6, C# 5, C++ 4, Java 4, C 3, TypeScript 3, Kotlin 1, Zig 1.
-- All 50: Go 9, Rust 8, Python 8, C# 7, C++ 6, Java 4, C 3, TypeScript 3, Kotlin 1, Zig 1.
+- Python 8, Rust 8, Go 7, C# 7, C++ 4, C 3, TypeScript 3.
+- All 50: Go 10, Rust 10, Python 9, C# 9, C++ 6, C 3, TypeScript 3.
 
 **Domain spread:** media 4, finance/business 6, science 6, engineering 4, hardware/embedded 5, docs/text 6, games/sims
 3, ops/devtools 3, geo/transport 3, health/sport 5, education 3, crafts/community 3. Several ideas sit in two domains.
 
 ## Ranked shortlist — top 15 of ideas 11–50
 
-All use common toolchains. The ranking weighs: (a) truth that can be computed exactly or with a stated tolerance
-offline; (b) judgement traps, since that is where builds actually go wrong; (c) clashes that really break the natural
-design; (d) a persona whose follow-ups write themselves.
+The ranking weighs: (a) truth that can be computed exactly or with a stated tolerance offline; (b) judgement traps,
+since that is where builds actually go wrong; (c) clashes that really break the natural design; (d) a persona whose
+follow-ups write themselves; (e) how naturally the stack grows (a store with migrations, a local page, an API); and
+(f) asset realism and the weight of the vendored dependencies and fixtures.
 
-1. **tapedeck** (C++). The reference example of the format.
-   - Bit-exact truth for free: FLAC's STREAMINFO MD5 checks every decode.
-   - Three strong clashes: int16 → 24-bit, one decoder → crossfade, path → stable identity.
-   - Every session has an audible symptom a person would report.
-2. **csvsql** (Rust). Python's `sqlite3` is a ready oracle for every query.
-   - Unlimited depth: joins, NULL logic, windows, spilling.
-   - Messy government CSVs give real judgement (types, locales).
-3. **sixtyfive** (C). Exact truth from a Python reference CPU.
-   - The assembler's phase errors and cycle-exact IRQs are classic designs that break.
-   - A hobbyist persona with concrete symptoms ("LCD shows garbage after the timer fires").
-4. **nebenkosten** (C#). Every figure is an exact Decimal.
-   - Legal rules with real judgement: vacancy, estimates, meter exchange.
-   - Three clashes on time and allocation structure.
-   - A persona who argues with tenants generates natural why-questions.
-5. **slugline** (Rust). Pagination rules are a judgement-heavy layout engine.
-   - Locked pages and A4-while-locked are excellent clashes.
-   - Checks are exact: page breaks, scene numbers, eighths.
-6. **fatrescue** (C). Truth comes from our own image writer.
-   - Carving fragmented MP4s is real judgement.
-   - exFAT's NoFatChain breaks the FAT-chain design.
-   - The repair-shop persona brings a new "customer card" every session.
-7. **sitecpm** (C#). CPM dates are exact.
-   - Calendar-day lags, out-of-sequence progress and levelling are the classic places where scheduling software
-     disagrees, which makes them good why-turns.
-8. **spicelet** (C++). Analytic truth plus a Python reference.
-   - Convergence is a real judgement core (gmin/source stepping, the "1m vs 1meg" trap).
-   - Clean clashes: linear → Newton, fixed → adaptive step.
-9. **pdfdesk** (C). Real-world PDFs are messy: xref streams, incremental updates, broken offsets.
-   - Rotation-aware stamping clash.
-   - The persona needs it to be correct because these are legal bundles.
-10. **labelforge** (Go). Exact standards (GS1 AIs, QR masks and penalties, Code 128 optimisation).
-    - The printer-dot clash is physical and checkable.
-    - Strong small-business persona.
-11. **mboxer** (Go). 15 years of real mail are the messiest input in the catalogue: charsets, missing IDs, duplicate
-    copies.
-    - Erasure versus an append-only archive is a strong late clash.
-12. **stackr** (Rust). Synthetic star fields give exact transforms.
-    - Memory/tiles and CFA-before-debayer are strong design breaks.
-    - Measurable quality: registration error and SNR gain.
-13. **framecalc** (C#). Analytic beam formulas plus a reference stiffness solver.
-    - Tension-only bracing breaks superposition. That is a true nonlinear clash, rare elsewhere.
-14. **markscan** (Python). Image judgement (light marks, erasures) with a review queue.
-    - Psychometrics are exact.
-    - The versioned-exam clash hits item analysis.
-15. **qpcr** (Python). Science persona with real judgement (baselines, outliers, NTCs).
-    - Cross-plate calibration and Pfaffl clashes.
-    - Formulas are exact.
+1. **tapedeck** (C++; fmt/CLI11/doctest/json, SDL2, SQLite from milestone 7). Public-domain and CC0 recordings
+   (Internet Archive) as Rui's music folder; FLAC's STREAMINFO MD5 checks every decode; ≈ 4 MB of dependencies.
+2. **csvsql** (Rust; clap/encoding_rs, axum later). The CSV reader, decimals and dates stay hand-written; Python's
+   `sqlite3` is a ready oracle; the large extract is 1.5 GB.
+3. **nebenkosten** (C#; PDFsharp with its own font resolver, SQLite + Dapper). Every figure is an exact decimal.
+4. **invoicer** (C#; ASP.NET Core, EF Core Sqlite). Exact money, own PDF/XRechnung writer; the last milestone reads
+   incoming e-invoices from subcontractors.
+5. **sixtyfive** (C; greatest, linenoise, SDL2 front panel). Exact truth from a reference CPU; under 1 MB of
+   dependencies.
+6. **slugline** (Rust). An original screenplay as material; locked pages and A4-while-locked clashes; shooting sides.
+7. **fatrescue** (C; system libraries only). Truth from our own FAT/exFAT/GPT image writer, cross-read independently.
+8. **sitecpm** (C#; SQLite + Dapper, Razor Pages). Reference CPM truth; the office page adds API and conflict turns.
+9. **spicelet** (C++; SDL2 viewer). Analytic truth plus a reference solver.
+10. **labelforge** (Go; bbolt counters, ≈ 9 MB of dependencies). Exact standards; the retailer-spec clash uses
+    numbers that genuinely fit only with the optimal encoding.
+11. **pdfdesk** (C; SQLite amalgamation + FTS5). Messy PDFs incl. public-domain US government forms; own inflate.
+12. **mboxer** (Go; mattn/go-sqlite3 + FTS5). The messiest input in the catalogue; erasure must also clear SQLite
+    free pages, WAL and FTS shadow tables.
+13. **framecalc** (C#; Razor Pages). Tension-only bracing breaks superposition; snow-load duration by site altitude.
+14. **gtfskit** (Go; chi, standard-library archive). RAPTOR truth is exact; the journey API gives a contract-change
+    turn.
+15. **stackr** (Rust). Synthetic FITS nights; the largest stacking set is now 1.55 GB.
 
-**Next in line:** kinfile, sunsim, zonecheck, edlkit, decoplan, pixmill, glyphpack, chiptime, kwic. Then the ideas
-on less common toolchains: invoicer, redline, gtfskit, logbook.
+**Next in line:** qpcr, markscan, kinfile, sunsim, zonecheck, logbook, edlkit, decoplan, pixmill, glyphpack,
+chiptime, kwic, redline, timetabler.
 
 ## Candidate pool and scoring (ideation pass)
 
 160 candidates in total: the first 10 projects, 40 kept and 110 rejected. Scores are 1–5:
 - D = depth over 10 meaty sessions
 - T = testability by a hidden checker
-- O = offline and std-only feasibility
+- O = offline feasibility
 - P = persona realism
 - S = sizing, where 5 means neither too narrow nor too broad
 

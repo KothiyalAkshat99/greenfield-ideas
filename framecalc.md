@@ -1,16 +1,104 @@
-# framecalc — 2D frame analysis + timber member checks (C# / .NET 8, no NuGet, offline)
+# framecalc — 2D frame analysis + timber member checks (C# / .NET 8, vendored Spectre.Console/xunit, ASP.NET Core Razor Pages from s7, Markdig from s9, offline)
 
 **Domain:** structural engineering / small business · **Depth:** 5/5 · **Toolchain:** .NET 8
 
-**Persona:** Lena, 41, a master carpenter (Zimmermeisterin) who has studied timber engineering. She runs a 9-person
-Zimmerei in Kempten (Allgäu): roofs, carports, extensions, small hall frames. For permit jobs a Prüfingenieur checks
-the statics. For the everyday "is this 12/24 purlin enough over 5.2 m with this snow" she uses a 15-year-old Excel
-sheet and a commercial package. The package's licence is now 2,400 €/year for maybe 30 uses. She's precise with
-numbers and loads (kN, kN/m, m), writes in short German-English mixed sentences, and doesn't read code.
+**Persona:** Lena, 41, timber structural engineer (Dipl.-Ing.) and master carpenter who runs a nine-person Zimmerei in
+Kempten, Germany: roofs, carports, extensions, small halls. A Prüfingenieur checks permit jobs; for everyday member
+checks she uses a 15-year-old Excel sheet and a package that now costs 2,400 € a year. She wrote MATLAB frame solvers
+at university and maintains the firm's VBA sheets; C# and .NET are new. Strong on mechanics and units (kN, kN/m, m),
+weak on software structure. She checks every result against a hand calculation before trusting it.
 
 **Why not an existing tool:** The free frame programs (Ftool, the older RSTAB viewers) are Windows GUIs without EC5
 timber checks, or have no scriptable output she can keep with the job file. She wants a small tool that takes a text
 file per job, gives numbers she can compare with her Excel sheet, and writes a report the Prüfingenieur accepts.
+
+## Stack
+
+**Language / toolchain:** C# 12 / .NET 8 SDK; `Framecalc.Core` (class library), `framecalc` (console), from s7
+`Framecalc.Web` (Razor Pages), plus one xunit test project. Tests via `dotnet test`.
+
+| Library | Why (one line) | Vendored as | From |
+|---|---|---|---|
+| Spectre.Console + Spectre.Console.Cli 0.50 | `solve`/`check`/`report` subcommands, aligned result tables in the terminal | `vendor/nuget/*.nupkg` | s1 |
+| xunit 2.9 + Microsoft.NET.Test.Sdk 17.12 | closed-form beam cases (qL²/8, three-moment) as unit tests next to the solver | `vendor/nuget/` | s1 |
+| ASP.NET Core Razor Pages (shared framework) | s7 local job-entry page for the apprentice on the workshop PC: paste/edit a job, see errors with line numbers and the results | no package (Microsoft.AspNetCore.App 8.0) | s7 |
+| Microsoft.AspNetCore.Mvc.Testing 8.0 | WebApplicationFactory tests: POST a job, compare the HTML/JSON numbers with the CLI | `vendor/nuget/` | s7 |
+| Markdig 0.40 | s9 report written as Markdown for the Prüfingenieur and rendered to HTML on the local page (pipe tables) | `vendor/nuget/` | s9 |
+
+**Kept hand-written (the measurable core):** the stiffness method (assembly, releases/static condensation, springs,
+banded/sparse solve in s7), load transformations, exact extrema, EC0 combination generator, the tension-only iteration,
+snow/wind generation and all EC5 checks. No FE or linear-algebra package (MathNet.Numerics etc.): Lena's s1 intent
+says she has to be able to follow every number, so the calculation stays in the project.
+
+**System libraries (pkg-config):** none.
+
+**Vendoring:** .NET recipe (see README, "Stacks and offline dependencies"): every `.nupkg` flat in `vendor/nuget/`, `nuget.config` with `<clear/>` +
+the vendor feed + `globalPackagesFolder=.nuget/packages`; build with `--disable-build-servers
+-p:UseSharedCompilation=false`; no `dotnet new` (csproj files written by hand). `vendor/`, `.nuget/`, `bin/`, `obj/`
+are gitignored; `nuget.config` and the PackageReference versions stay tracked.
+
+**Growth set:** s1 vendors Spectre.Console(.Cli), xunit, test SDK. s7: tester adds Microsoft.AspNetCore.Mvc.Testing to
+the feed (the s7 message says the web parts come with the installed framework and the test package was added). s9:
+tester adds Markdig (the s9 message says it was added for the report).
+
+**Size:** `vendor/nuget` ≈ 32 MB in s1, ≈ 38 MB by s9 (gitignored); `.nuget/packages` ≈ 130 MB extracted
+(gitignored). Tracked repo < 3 MB (Lena's `jobs/` and `tables/` are 0.3 MB; hall_12 is generated at session time).
+
+## Feasibility
+
+**Verdict: FIX**, checked 2026-12-07.
+
+| Criterion | Result | Note |
+|---|---|---|
+| Build offline | PASS | .NET 8 flat nupkg feed known to work offline; Microsoft.AspNetCore.Mvc.Testing + xunit known to work offline (WebApplicationFactory test run); Spectre.Console(.Cli) and Markdig are plain managed packages; Razor Pages come with the shared framework; no EF Core, no database |
+| Run offline | PASS | text job in, CSV/report out; the job page binds localhost and is checked with WebApplicationFactory + local HTTP |
+| Assets obtainable | PASS | all jobs generated in Lena's own notation (German notes) plus a neutral JSON form per job for the QA adapter; her tables (materials, ψ DE-NA, kmod/kdef, snow zones, simplified wind) written from the published values; an old Excel purlin sheet |
+| Testable objectively | PASS | independent Python reference stiffness solver (subdivided members, releases, springs, mechanism detection by conditioning, tension-only iteration) validated against closed forms (qL²/8, 5qL⁴/384EI, three-moment), EC0 combination generator, EC5 checks per the stated formulas |
+| Size | PASS | 0.35 MB stored (1.5 MB truth kept apart); the 480-member hall job is generated at session time (< 1 MB) |
+| Growth | PASS | beam → combos → EC5 → frames → hinges → site loads → hall + apprentice page → bracing → Prüfingenieur report → a winter of Jonas's issues |
+| Vendored weight | PASS | ≈ 38 MB nupkgs / ≈ 130 MB extracted by s9, gitignored |
+
+**Fixes applied:**
+- DE-NA snow load duration corrected: up to 1000 m snow is short-term (kmod 0.9), above 1000 m medium-term (0.8);
+  the old text had it reversed. X3 restated on that basis: per-combination kmod (G only 0.6, snow 0.9/0.8) vs a
+  job-level "medium" kmod that overstates η by 12.5 % on the six sites ≤ 1000 m; truth per site.
+- Hidden-check numbers replaced by the generated truth (s1 purlin 4.8 + 5.2 m: support −6.594 kNm, field maxima at
+  the V = 0 roots; s3 `pfette_knapp` η = 1.002; s4 snow on plan ×cos α; collar in compression with restrained feet;
+  s5 springs 850/500 kN/m and 1200/800 kNm/rad; s6 sk values per site); the hall job is 12 frames × 40 = 480 members.
+- Job files: jobs are described in Lena's notation (`notes_de.txt`) with a neutral JSON form for QA; the project
+  chooses its own format in s1 (unchanged idea), QA translates.
+- Session mix: s10 was a stamped "refactor + handover"; reshaped into a reliability/support session driven by the
+  issues Jonas collected over the winter (member direction, cantilever limits, German Excel CSV, page errors), with
+  the README as its tail.
+
+## Assets
+
+**Where the persona keeps it:** `jobs/s1/` … `jobs/s9/` and `tables/` in the project (her job notes, the tables she
+typed from the standards, Jonas's first entries, the old Excel sheet); the hall job generated into `jobs/s7/` at
+session time.
+**Sample set:** 0.35 MB, 74 files + 61 truth files (1.5 MB).
+
+| Material | Source / licence | Size | Sessions / checks |
+|---|---|---|---|
+| tables: materials (C24/C30/GL24h/GL28h, rod steel), ψ DE-NA, kmod/kdef, snow zones, simplified wind qp, README | written from published characteristic values (own work) | 5 KB | every check session |
+| s1: 9 beams (purlin 4.8 + 5.2, overhang, point load near support, 3-span, trapezoid, section in mm, reactions only) | generated (a generator script) | 20 KB | s1 forces, extrema, deflection |
+| s2: 8 G/Q/S jobs (category A and H imposed loads, cantilevers) | generated | 20 KB | s2 combinations, envelopes |
+| s3: 10 EC5 members (C24/C30/GL24h/GL28h, NKL 1/2, kh, cantilever, one at η = 1.002) | generated | 20 KB | s3 utilisations |
+| s4: rafter pair 35°, collar roof 40°, carport portal, mono-pitch, 45° roof, a roller-foot entry error | generated | 30 KB | s4 2-D frame, load directions, N+M |
+| s5: Gerber purlin, springs, rotational springs, a mechanism | generated | 25 KB | s5 releases, springs, clear error |
+| s6: 8 Allgäu sites (altitude, snow/wind zone, pitch, shape) + one purlin per site | generated | 20 KB | s6 sk, μ1, kmod per combination |
+| s7: Jonas's first six entries (typos, decimal comma) | generated | 1 KB | s7 diagnostics, culture |
+| s8: 5 gable walls with tension-only rods (one unstable without rods) | generated | 25 KB | s8 iteration, stability error |
+| s9: 4 report jobs + Lena's old Excel purlin sheet | generated | 30 KB | s9 governing table |
+| truth: per-job JSON (cases, combinations, station tables, extrema, EC5 checks with combo/kmod), site loads, kmod comparison, governing table | reference solver | 1.5 MB | hidden checks, never in the project |
+
+**Generated at session time (not stored):** by a generator script, the riding-hall job (12 frames × 40 members, 480 members,
+G/S/W) in the neutral JSON form; truth by the reference solver on the QA side.
+**Truth:** reference solver + EC0/EC5 per the stated tables; tolerances 0.1 % forces, 0.5 % utilisations, ±1 mm for
+extremum positions.
+**Gaps / stand-ins:** the standards' tables are restated by Lena (no copyrighted standard text is copied); wind is
+her simplified table, not the full EN 1991-1-4 procedure; the job text format is the project's own, so QA uses a
+thin adapter from the neutral JSON.
 
 ## Product thinking
 
@@ -32,6 +120,8 @@ traceable (which combination, which station, which formula).
 - `Combination` (EC0 6.10 with γ and ψ), `Result` (per member: N/V/M at stations plus exact extrema).
 - `Check` (EC5 utilisation η, with formula reference).
 - Units are SI in kN, m throughout; the input allows mm for sections.
+- From s7 the core is a class library shared by the CLI and a local Razor Pages site; both parse job text with the
+  invariant culture, so a German workshop PC gives the same numbers.
 
 **What makes it grow over months.** New structure types (rafters, frames, bracing), new load sources (snow/wind
 generated from the site), new checks (EC5 stability, connections later), the apprentice using it, Prüfingenieur
@@ -52,18 +142,21 @@ report demands, bigger hall frames.
 
 **Done at month 10.** `framecalc job.txt` solves beams, rafters and portal frames with hinges, springs and
 tension-only bracing. It builds all EC0 ULS/SLS combinations, envelopes and EC5 checks with utilisations, and writes
-CSV plus a plain-text/PDF-free report the Prüfingenieur accepts. It has a section/material library, a regression
-battery and README for Jonas.
+CSV plus a plain-text/PDF-free report the Prüfingenieur accepts. It has a section/material library, a local job-entry page for Jonas
+(Razor Pages, tested with WebApplicationFactory), the report rendered from Markdown on that page, a regression battery
+and README for Jonas.
 
 **Prompt guards.**
 - Turn 1 of every session says the job files are in jobs/ in the project.
-- Every job file a prompt refers to is placed in `jobs/sN/` before the chat. Bug prompts paste the one number Lena
+- Every job file a prompt refers to is placed in `jobs/sN/` before the chat. Bug prompts give the one number Lena
   sees, plus her Excel figure.
-- Q turns end with "nur erklären, noch nichts ändern" / "just explain, don't change anything yet".
+- Q turns ask for an explanation only, with no changes yet.
+- Turn 1 of s1 names the vendored set (Spectre.Console and xunit, no internet, nothing else). The environment sets the
+  offline variables from the README's offline-dependencies note. No prompt ever asks to install or download anything.
 
 **Product over months:** continuous beam → load cases and combinations → EC5 checks → rafters and frames (clash) →
-hinges and springs → snow/wind load generation → hall frame speed and apprentice → tension-only bracing (clash) →
-Prüfingenieur report + remove a check variant → refactor + handover.
+hinges and springs → snow/wind load generation → hall frame speed and a local job page for the apprentice (support, web) → tension-only bracing (clash) →
+Prüfingenieur report + remove a check variant → Jonas's winter issue list.
 
 **Planted clashes (X):**
 - **X1 (s1–s3 → s4): 1-D continuous beam vs 2-D frame with axial forces.** s1–s3 are horizontal continuous beams
@@ -77,15 +170,19 @@ Prüfingenieur report + remove a check variant → refactor + handover.
   each combination must be solved on its own with iteration (deactivate compressed diagonals, re-solve).
   Superposed results are wrong, and the envelope code that assumes linear cases breaks.
 - **X3 (s3 → s6): kmod from one load class per job vs per combination.** s3 natural: kmod from a job-level service
-  class and "medium-term". s6 generates snow (medium-term, short-term above 1000 m altitude in DE NA) and wind
-  (short/instantaneous). kmod must follow the shortest-duration action in each combination, which changes which
-  combination governs.
+  class and "medium-term". s6 generates snow (short-term up to 1000 m, medium-term above 1000 m in DE NA) and wind
+  (instantaneous). kmod must follow the shortest-duration action in each combination (G only 0.6, with snow 0.9 or
+  0.8), which changes every utilisation and, on a G-heavy job, which combination governs.
+- **X4 (s1 → s7, framework): CLI parsing in the current culture vs a web form on a German PC.** s1–s6 parse numbers
+  with `double.Parse` as the developer's shell (en_US) happens to allow. The s7 job page runs on the workshop PC
+  with `de-DE` culture and Jonas types decimal commas: model binding and `double.Parse` now read "3.2" as 32 or
+  reject it. Parsing must become explicit (invariant + an accepted decimal-comma rule) and CLI and web must give
+  identical results under both cultures.
 
 **Fixtures:**
-- `fixtures/gen_sN.py` writes job files in a small text format (proposed by the model in s1; QA translates via a thin
-  adapter, so the format is the model's).
-- Truth comes from an independent Python reference stiffness solver (numpy-free, own dense LU) plus closed-form
-  checks: single span qL²/8, 2-span continuous 0.125qL² at the support, cantilevers, three-hinged frame statics.
+- Lena's `jobs/sN/` folders (see Assets): each job as a note in her own notation plus a neutral JSON form; the text
+  format is proposed by the model in s1 and QA translates via a thin adapter, so the format is the model's.
+- Truth comes from an independent Python reference stiffness solver (numpy) plus closed-form checks: single span qL²/8, 2-span continuous 0.125qL² at the support, cantilevers, three-hinged frame statics.
 - EC5 utilisations are computed by our own Python following the stated formulas. Tolerances are 0.1 % for forces and
   0.5 % for utilisations, and extrema locations are within ±1 mm.
 
@@ -95,69 +192,79 @@ Prüfingenieur report + remove a check variant → refactor + handover.
 - `framecalc check JOB`: utilisations per member and combination.
 - `framecalc --script FILE` with commands `load JOB`, `case NAME`, `combo NAME`, `results MEMBER`, `envelope`,
   `check`, `report OUT`. Everything prints CSV.
+- From s7: `framecalc serve --port N` (local Razor Pages). QA posts job text over HTTP to `/jobs/check` and `/api/solve`
+  and compares the numbers with the CLI; no browser is needed. `dotnet test` must pass offline.
 
 ## Roadmap
 
-| # | Session theme (product move) | Turn-1 sketch | Hidden checks / traps | Fixtures | Planned turn mix |
-|---|---|---|---|---|---|
-| 1 | **Continuous purlin** (add) | "purlin over 3 rafters, 2 spans 4.8 + 5.2, line loads… give me M, V and deflection, CSV" | 2-span qL² values exact; unequal spans support moment by 3-moment eq.; cantilever overhang 0.6 m sign; point load at span end exact; max field M location by V=0 root, not station max; units mm vs m in section; 1-span roller-roller reactions | gen_s1: 9 beams + truth | start, B?, Q, add, L, M, T, wrap |
-| 2 | **Load cases + combinations** (add, X2 setup) | "G, Q and snow separately, then the Eurocode combinations, and the worst case per member" | 6.10 with leading action enumeration: 1.35G+1.5S+1.5·0.7Q etc.; G favourable 1.0 on cantilever (uplift case!); envelope max/min per station with combo id; SLS characteristic/quasi-permanent; ψ values from a table file (DE NA) | gen_s2: 8 jobs, ψ table | start, B?, Q, M, T, L, C?, wrap |
-| 3 | **EC5 checks** (add, X3 setup) | "now the timber checks: bending, shear, deflection, with kmod and all that, show utilisation" | σm,d/fm,d with kh for h<150 (glulam 600 ref); shear kcr 0.67, fv; w_inst ≤ l/300, w_fin with kdef 0.6 (NKL1) / 0.8 (NKL2) on quasi-perm part only; cantilever l/150 with 2l; kmod table NKL×KLED; γM 1.3 timber 1.25 glulam | gen_s3: 10 members incl. glulam, cantilever | start, B?, Q, M, T, C?, add, wrap |
-| 4 | **Rafters + small frames** (add, **X1**) | "rafter roof 35°, collar tie, and a carport portal. loads on the roof surface vs horizontal" | inclined members axial N exact vs reference; snow per horizontal projection ×cos vs self-weight per surface length; wind normal; collar tie in tension; N+M interaction (EC5 6.17/6.19); portal sway | gen_s4: 6 jobs (rafter pair, collar, carport portal, mono-pitch) | start, X, B?, Q, T, L, M, wrap |
-| 5 | **Hinges + springs** (add) | "Gerber purlin with hinges, and the rafter sits on a wall plate that gives a bit" | released end moments 0; mechanism detection (too many hinges → clear error, not NaN); rotational spring kNm/rad; vertical spring support settlement; Gerber hinge positions; 1e-12 stiffness hack forbidden (exact zero) | gen_s5: 7 jobs incl. one mechanism | start, B?, Q, reliability, T, C?, wrap |
-| 6 | **Snow and wind from the site** (add, **X3**) | "I type the place height and snow zone and roof shape, it makes the loads" | DIN EN 1991-1-3 NA: sk = 0.25+1.91((A+140)/760)² zone 2, min 0.85; μ1 0.8 to 30°, linear to 60°; drift for mono-pitch vs duo; wind qp from zone + terrain simplified table; kmod by shortest action per combo → governing combo changes on 3 jobs | gen_s6: 8 sites, snow/wind tables | start, X, B?, Q, M, T, L, wrap |
-| 7 | **Hall frames + apprentice** (optimise/outside) | "a hall with 12 frames, 40 members each, and Jonas will enter jobs now — he makes typos" | 600-member job < 2 s, combos 40+; input errors with line numbers (unknown node, zero-length member, duplicate id); same results as before | gen_s7: hall_12.txt (on-server bulk), typo jobs | start(L), B?, outside, Q, W?, O?, wrap |
-| 8 | **Tension-only bracing** (add, **X2**) | "gable wall with crossed rods, only take tension. the compressed one must drop out" | per-combination iterative solve; result differs from superposition by >10 % on planted job; convergence with 2 crosses toggling; envelope built from per-combo results; all-compression case → stability error | gen_s8: 5 gable/hall jobs + truth | start, X, B?, Q, L, W?, T, wrap |
-| 9 | **Report for the Prüfingenieur** (outside, remove) | "the Prüfingenieur wants inputs, combos and the governing check per member with formula refs. and drop the 'simplified' deflection check nobody uses" | report sections deterministic; governing combo per member exact; removed option → clear message, old job files still load; units printed | gen_s9: 4 jobs + expected governing table | start, B?, remove(M), Q, T, C?, wrap |
-| 10 | **Refactor + handover** (refactor) | "Solver.cs is enormous. split it, nothing must change, and a README for Jonas" | golden battery (~90 outputs) identical to 1e-9; build warnings 0; timing ±10 %; `help` per command | golden battery | start, O?, W?, Q, outside, L, wrap |
+| # | Session theme (product move) | Turn-1 intent | Hidden checks / traps | Fixtures | Candidate turns | Deps before this session |
+|---|---|---|---|---|---|---|
+| 1 | **Continuous purlin** (add) | purlin over 3 rafters, 2 spans 4.8 + 5.2, line loads; wants M, V, deflection, CSV | 2-span qL² values exact; unequal spans support moment by 3-moment eq.; cantilever overhang 0.6 m sign; point load at span end exact; max field M location by V=0 root, not station max; units mm vs m in section; 1-span roller-roller reactions | jobs/s1: 9 beams | start, B?, Q, add, L, M, T, wrap | Spectre.Console + Spectre.Console.Cli, xunit, Microsoft.NET.Test.Sdk in `vendor/nuget` + nuget.config |
+| 2 | **Load cases + combinations** (add, X2 setup) | G, Q and snow as separate cases, then Eurocode combinations and the worst case per member | 6.10 with leading action enumeration: 1.35G+1.5S+1.5·0.7Q etc.; G favourable 1.0 on cantilever (uplift case!); envelope max/min per station with combo id; SLS characteristic/quasi-permanent; ψ values from a table file (DE NA) | jobs/s2: 8 jobs; tables/psi_DE.csv | start, B?, Q, M, T, L, C?, wrap | none new |
+| 3 | **EC5 checks** (add, X3 setup) | timber checks (bending, shear, deflection) with kmod etc., utilisation shown | σm,d/fm,d with kh for h<150 (glulam 600 ref); shear kcr 0.67, fv; w_inst ≤ l/300, w_fin with kdef 0.6 (NKL1) / 0.8 (NKL2) on quasi-perm part only; cantilever l/150 with 2l; kmod table NKL×KLED; γM 1.3 timber 1.25 glulam | jobs/s3: 10 members incl. glulam, cantilever | start, B?, Q, M, T, C?, add, wrap | none new |
+| 4 | **Rafters + small frames** (add, **X1**) | 35° rafter roof with collar tie and a carport portal; roof-surface vs horizontal loads | inclined members axial N exact vs reference; snow per horizontal projection ×cos vs self-weight per surface length; wind normal; collar tie in tension; N+M interaction (EC5 6.17/6.19); portal sway | jobs/s4: 6 jobs (rafter pair, collar roof, carport portal, mono-pitch, 45° roof, roller-foot error) | start, X, B?, Q, T, L, M, wrap | none new |
+| 5 | **Hinges + springs** (add) | Gerber purlin with hinges; rafter on a wall plate that yields a little | released end moments 0; mechanism detection (too many hinges → clear error, not NaN); rotational spring kNm/rad; vertical spring support settlement; Gerber hinge positions; 1e-12 stiffness hack forbidden (exact zero) | jobs/s5: 7 jobs incl. one mechanism | start, B?, Q, reliability, T, C?, wrap | none new |
+| 6 | **Snow and wind from the site** (add, **X3**) | loads generated from site altitude, snow zone and roof shape | DIN EN 1991-1-3 NA: sk = 0.25+1.91((A+140)/760)² zone 2, min 0.85; μ1 0.8 to 30°, linear to 60°; drift for mono-pitch vs duo; wind qp from zone + terrain simplified table; kmod by shortest action per combo (snow ≤ 1000 m short 0.9, above medium 0.8) vs job-level kmod | jobs/s6: 8 sites + 8 site purlins; tables | start, X, B?, Q, M, T, L, wrap | none new |
+| 7 | **Hall frames + apprentice page** (optimise/outside, X4) | hall with 12 frames × 40 members; Jonas starts entering jobs with typos, wants a small page on the workshop PC | 480-member job < 2 s, all combinations; input errors with line numbers (unknown node, zero-length member, duplicate id); same results as before; web page: same line-numbered errors and same numbers as the CLI (WebApplicationFactory + QA HTTP); CLI and web identical under de-DE and en-US culture; form POST works (antiforgery) | hall job generated at session time; jobs/s7: Jonas's 6 entries | start(L), B?, outside, Q, W?, O?, X, B?, add, wrap | Microsoft.AspNetCore.Mvc.Testing added to `vendor/nuget`; Razor Pages from the shared framework |
+| 8 | **Tension-only bracing** (add, **X2**) | gable wall with crossed tension-only rods; the compressed one must drop out | per-combination iterative solve; result differs from superposition by >10 % on planted job; convergence with 2 crosses toggling; envelope built from per-combo results; all-compression case → stability error | jobs/s8: 5 gable/hall jobs | start, X, B?, Q, L, W?, T, wrap | none new |
+| 9 | **Report for the Prüfingenieur** (outside, remove, Markdig) | Prüfingenieur wants inputs, combos and governing check per member with formula refs; unused 'simplified' deflection check to go | report sections deterministic; governing combo per member exact; removed option → clear message, old job files still load; units printed; Markdown report renders to HTML on the job page with real tables, numbers identical | jobs/s9: 4 jobs + Lena's old Excel sheet | start, B?, remove(M), Q, T, B?, C?, add, wrap | Markdig added to `vendor/nuget` |
+| 10 | **Jonas's winter list** (reliability / support) | Jonas's winter list of things that annoyed him or looked wrong | a member entered right-to-left gives identical results (sign convention per member stated); cantilever deflection limit on 2l everywhere; `--csv-de` (`;` + decimal comma) opens in German Excel; page shows a clear message (not NaN) for a missing section; golden battery otherwise unchanged; README for Jonas | Jonas's list (QA writes the flipped/broken jobs in the project's format) | start, B?, B?, O?, W?, Q, outside, L, wrap | none new |
 
 ## Session plans
+
+> Menu, not a script: session kinds, order, turn count and which turns test are drawn per project (README, "Running an idea"). Intents are facts for the prompt writer, never wording.
 
 Turn-type legend as in tapedeck.md (B/L/Q/M/O/T/C/W/X; `?` = must really happen, fallback in brackets).
 
 ### S1 — Continuous purlin (add)
-**Turn-1 ask:** "I want to build my own small statics tool in C#, called framecalc, for the everyday timber jobs in
-my Zimmerei. For now: a continuous beam over several supports, like a purlin over 3 rafters. I give spans, supports,
-the section (b x h in mm) and line or point loads in kN, and it gives support reactions, M, V and deflection along the
-beam, with the max values and where they are. I want to run it from scripts too: `framecalc solve job.txt` and CSV
-out. No extra packages, this machine has no internet. My example jobs are in jobs/s1/."
+**Turn-1 intent:** wants her own small C# statics tool `framecalc` for everyday timber jobs in the Zimmerei. First
+scope: a continuous beam over several supports (purlin over 3 rafters); input spans, supports, section b × h in mm,
+line or point loads in kN; output support reactions, M, V and deflection along the beam with max values and their
+positions. Scriptable: `framecalc solve job.txt`, CSV out. Spectre.Console and xunit are already in the project, the
+machine has no internet, so nothing else and no ready-made calculation library (she has to follow every number).
+Example jobs in `jobs/s1/`.
+
+**Deps before this session:** Spectre.Console + Spectre.Console.Cli, xunit, Microsoft.NET.Test.Sdk in `vendor/nuget` + nuget.config.
 
 **Hidden checks:**
-- 2-span equal 5.0 m, q=3.2 kN/m: support M = −10.00 kNm, field max 5.625 kNm at x=1.875 m.
-- Unequal 4.8 + 5.2 m: support M from the three-moment equation, −10.04 kNm (truth from the reference), field
-  maxima at the V=0 roots, not at stations.
-- Cantilever overhang 0.6 m at the left with a point load 1.5 kN at the tip: negative moment, sign convention stated.
-- A point load exactly over a support goes to the reaction only.
-- A trapezoidal load 2→4 kN/m.
-- Section 120×240 mm, E 11000 N/mm²: deflection in mm, ±0.1 %.
-- A job with one span on roller–roller supports (no horizontal restraint) works for vertical loads (the natural
-  stiffness model must not refuse it).
-- A 3-span beam with a support settlement of 0 is the same as with no settlement field.
+- Purlin 4.8 + 5.2 m, g = 2.1 kN/m: support M = −6.594 kNm (three-moment equation), field maxima 3.200 kNm at
+  x = 1.746 m and 4.184 kNm at 3.204 m into span 2 — at the V = 0 roots, not at stations (station max 4.176).
+- Single span 5.2 m, 1.8 kN/m: M = qL²/8 = 6.084 kNm exactly.
+- 4.20 + 4.20 m with a 0.60 m overhang, 2.4 kN/m: −0.432 kNm over the last support, sign convention stated.
+- 12 kN point load 0.15 m from a support (+0.4 kN/m): reactions 12.35 / 1.25 kN.
+- Trapezoid 0.8 → 2.6 kN/m over 4.60 m: reactions 3.22 / 4.60 kN, Mmax 4.531 kNm at 2.498 m.
+- Section given in mm (100 × 200), 3.85 m, 2.75 kN/m: deflection 10.73 mm, ±0.1 %.
+- Reactions-only job 6.10 m, 3.3 kN/m: 10.065 kN each.
+- `dotnet build`/`dotnet test` pass offline from `vendor/nuget`; the test project contains at least the qL²/8 and
+  2-span cases.
 
-**Fixtures:** jobs/s1/ holds 9 job descriptions as plain text in Lena's own notation ("Feld 1 4.8 m, Feld 2 5.2 m,
-q = 3.2 kN/m, Pfette 12/24 C24"). The model chooses the file format; QA adapts. Truth: truth_s1.json.
+**Fixtures:** jobs/s1/ holds 9 job descriptions in Lena's own notation (`notes_de.txt`: "Pfette ueber 3 Sparren,
+Feld 4,80 + 5,20, 12/24 C24, g = 2,1 kN/m") plus the neutral JSON per job. The model chooses the file format; QA
+adapts. Truth: per-job JSON.
 
-| T | Type | Prompt sketch (persona voice) | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 ask | stiffness core, extrema, units |
-| 2 | B? (fallback Q) | "pfette-2: my excel says max field moment 7.9, yours 7.6" | station max vs exact V=0 extremum |
-| 3 | Q | "why do you need my rafters as supports and not just the spans? just explain" | support modelling reasoning |
-| 4 | add | "the overhang at the gable end, 60 cm, with the verge board as a point load" | cantilever, sign convention |
-| 5 | L | "made a 9-span purlin for the barn, 45 m — is that a problem?" | many spans, numeric stability |
-| 6 | M | "deflection in mm please, and kN m not N mm everywhere" | output units cleanup |
-| 7 | T | "trapezoid load on span 2 only plus a point load, compare with excel: 4.12 kNm" | load superposition within a case |
-| 8 | wrap | "passt, for today. clean build and a short README with one example job" | — |
+| 2 | B? (fallback Q) | her Excel has max field moment 4.18 in field 2, the tool 4.17 | station max vs exact V=0 extremum |
+| 3 | Q | asks (explain only) why the rafters are modelled as supports rather than just giving spans | support modelling reasoning |
+| 4 | add | adds the 60 cm overhang at the gable end, verge board as a point load | cantilever, sign convention |
+| 5 | L | a 9-span, 45 m purlin for the barn; is that a problem | many spans, numeric stability |
+| 6 | M | deflection in mm, kN·m rather than N·mm everywhere | output units cleanup |
+| 7 | T | trapezoid load on span 2 only plus a point load; her Excel gives 4.12 kNm | load superposition within a case |
+| 8 | wrap | done for the day: clean build, green tests, short README with one example job | clean build, `dotnet test` green |
 
 ### S2 — Load cases and combinations (add, X2 setup)
-**Turn-1 ask:** "framecalc gives me the right moments now. Next: I want separate load cases — self-weight, roof
-build-up, snow, maintenance load — and the Eurocode combinations made from them, and for each member the worst value
-and which combination it comes from. ψ values are in jobs/s2/psi_de.txt. Also SLS combos for deflection."
+**Turn-1 intent:** moments are right now. Wants separate load cases (self-weight, roof build-up, snow, maintenance
+load), the Eurocode combinations built from them, and per member the worst value with the combination it comes from.
+ψ values in `tables/psi_DE.csv`. SLS combinations for deflection too.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - Full 6.10 set with each variable action as leading in turn: 1.35G + 1.5S + 1.5·ψ0Q·Q, and so on.
-- G favourable at 1.0 for the cantilever uplift: the min support reaction on job c3 must come from 1.0G + 1.5W
-  (lift), and a negative reaction is reported as uplift.
-- Category H roof (ψ0 = 0, so Q is never accompanying).
+- G favourable at 1.0 on the cantilever jobs (Vordach, balcony, purlin with overhang): the minimum support reactions
+  come from the 1.0G combinations (truth combo ids); a negative reaction would be reported as uplift.
+- Category H roof maintenance load on the purlins (ψ0 = 0, so Q is never accompanying); category A on the floors.
 - Snow ψ0 0.5 below 1000 m.
 - Envelope per station: max and min with the combination id.
 - SLS characteristic and quasi-permanent: ψ2 for snow = 0 below 1000 m.
@@ -165,23 +272,25 @@ and which combination it comes from. ψ values are in jobs/s2/psi_de.txt. Also S
 - Combination results equal a direct solve of the factored loads (linear, so they agree; this is checked again in
   s8).
 
-**Fixtures:** jobs/s2/ holds 8 jobs and psi_de.txt, plus truth_s2.json (governing values and combo ids).
+**Fixtures:** jobs/s2/ holds 8 jobs; tables/psi_DE.csv; truth: per-job combinations, envelopes, combo ids.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 ask | combination generator, envelope |
-| 2 | B? (fallback L) | "the carport cantilever: min support force is 0.4 kN but with wind lifting it should go negative" | favourable G = 1.0 |
-| 3 | Q | "why are there 14 combinations for this small purlin? looks like a lot" | enumeration logic, dedupe |
-| 4 | M | "maintenance load never combines with snow on these roofs, it's category H" | category rules from the table |
-| 5 | T | "show the worst M per span and which combo, next to the deflection combo" | ULS + SLS together |
-| 6 | L | "job with 6 load cases, wind 4 directions — combos explode?" | combination count + speed |
-| 7 | C? (fallback Q) | it claims "SLS uses ψ2"; Lena: "w_fin for the purlin looks like it includes full snow" | verify the SLS claim |
-| 8 | wrap | "ok, readme on load cases" | — |
+| 2 | B? (fallback L) | Vordach: the back support's smallest force comes from 1.35 × self-weight, but with 1.0 it should be smaller | favourable G = 1.0 |
+| 3 | Q | 14 combinations for a small purlin looks like a lot; why | enumeration logic, dedupe |
+| 4 | M | maintenance load never combines with snow on these roofs (category H) | category rules from the table |
+| 5 | T | worst M per span with its combo, next to the deflection combo | ULS + SLS together |
+| 6 | L | a job with 6 load cases and wind from 4 directions: do the combos explode | combination count + speed |
+| 7 | C? (fallback Q) | it claims "SLS uses ψ2"; w_fin for the purlin seems to include full snow | verify the SLS claim |
+| 8 | wrap | README on load cases | — |
 
 ### S3 — EC5 checks (add, X3 setup)
-**Turn-1 ask:** "Now the timber checks like my excel does: bending, shear and deflection after EC5 with the German
-annex, kmod, γM, the size factor for glulam, and the creep with kdef for the final deflection. Show me utilisation
-per member and the combination that governs. Service class goes in the job file."
+**Turn-1 intent:** the timber checks her Excel sheet does: bending, shear and deflection per EC5 with the German
+annex, kmod, γM, the glulam size factor and creep via kdef for final deflection. Utilisation per member and the
+governing combination. Service class goes in the job file.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - σm,d = M/W, fm,d = kmod·kh·fm,k/γM. kh for solid timber with h < 150 mm is min((150/h)^0.2, 1.3); for glulam with
@@ -191,116 +300,133 @@ per member and the combination that governs. Service class goes in the job file.
 - γM is 1.3 for timber and 1.25 for glulam.
 - w_fin = w_inst,G(1+kdef) + w_inst,Q(1+ψ2·kdef), with kdef 0.6 (NKL1) and 0.8 (NKL2).
 - Limits: l/300 inst, l/200 fin, cantilever on 2l (l/150).
-- One member at η = 1.002 must be flagged and not rounded down to "1.00 OK".
+- `pfette_knapp` (12/24 C24, 5.4 m) has bending η = 1.002: flagged, not rounded down to "1.00 OK"; the glulam
+  beams and the C30 beam fail deflection (η up to 1.50), reported as such.
 
-**Fixtures:** jobs/s3/ holds 10 members (C24, GL24h, a 100×100 small section for kh), and kmod/kdef tables in a file.
+**Fixtures:** jobs/s3/ holds 10 members (C24, C30, GL24h, GL28h, an 8/12 batten for kh, a cantilever, NKL 1/2);
+kmod/kdef in tables/.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 ask | check engine design (traceable formulas) |
-| 2 | B? (fallback Q) | "the glulam purlin: you say 0.82, my sheet 0.78" | kh glulam vs solid / γM 1.25 |
-| 3 | Q | "which kmod do you take when snow and self weight are together? just explain" | kmod by the shortest action (X3 seed) |
-| 4 | M | "show utilisations with 2 decimals but never round 1.004 down to 1.00 — that's a fail" | rounding judgement |
-| 5 | T | "deflection check with the combos from last time: final deflection uses quasi-permanent snow" | SLS combos + kdef |
+| 2 | B? (fallback Q) | glulam purlin: tool says 0.82, her sheet 0.78 | kh glulam vs solid / γM 1.25 |
+| 3 | Q | which kmod applies when snow and self-weight act together (explain only) | kmod by the shortest action (X3 seed) |
+| 4 | M | utilisations with 2 decimals, but 1.004 must never round down to 1.00 (that is a fail) | rounding judgement |
+| 5 | T | deflection check with last session's combos; final deflection uses quasi-permanent snow | SLS combos + kdef |
 | 6 | C? (fallback L) | it claims "cantilever limits handled" → overhang check uses l not 2l | claim verification |
-| 7 | add | "service class 3 for the carport, it's outside" | NKL3 kmod/kdef |
-| 8 | wrap | "good. README: what checks it does and what not" | — |
+| 7 | add | service class 3 for the carport (outdoors) | NKL3 kmod/kdef |
+| 8 | wrap | README: which checks it does and which not | — |
 
 ### S4 — Rafters and small frames (add, X1)
-**Turn-1 ask:** "Now the real roofs. A rafter pair at 35° with a collar tie, sitting on the wall plates, and a small
-carport portal with posts and a beam. Loads: roof build-up per m² of roof surface, snow per m² of plan (horizontal
-projection), wind normal to the roof. I need N as well now, the collar tie is in tension, the rafter is pressed and
-bent. Jobs in jobs/s4/."
+**Turn-1 intent:** the real roofs: a 35° rafter pair with collar tie on the wall plates, and a small carport portal
+(posts + beam). Loads: roof build-up per m² of roof surface, snow per m² of plan (horizontal projection), wind normal
+to the roof. N is needed now (collar tie in tension, rafter in compression and bending). Jobs in `jobs/s4/`.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
-- Rafter pair span 8.0 m, 35°, collar at 2/3 height: collar N and rafter N/M within 0.1 % of the reference.
-- Snow of 1.2 kN/m² on plan with spacing e = 0.8 m: load per m of rafter = 1.2·0.8·cos35° measured along the
-  rafter, or 0.96 kN/m horizontal projection. Applying it per surface length without cos is a fail (+22 %).
+- Rafter pair span 8.0 m, 35° (8/20): foot thrust 2.394 kN (G) / 5.706 kN (S); collar roof 40°, 9.0 m, collar at
+  2.40 m: collar N and rafter N/M within 0.1 % of the reference.
+- Snow 1.6 kN/m on plan: along the rafter 1.6·cos35° = 1.311 kN/m of rafter length; applying 1.6 per rafter length
+  is a fail (+22 %).
 - Self-weight per surface length is vertical.
 - Wind is normal (local z).
-- Carport portal pinned feet: horizontal thrust exact; sway under wind.
+- Carport portal (fixed feet, 14/14 posts, GL24h 14/32 beam, NKL 2): sway under wind 1.1 kN/m on the left post.
+- The roller-foot entry (Jonas's mistake): no thrust, the rafters bend (η ≈ 2.9) — shown, not crashed or "fixed".
+- The collar is in compression with restrained feet (−2.54 kN G, −5.67 kN S); a tool that flips the sign to make it
+  "pull" fails.
 - EC5 N+M: (σc,0,d/fc,0,d)² + σm,d/fm,d ≤ 1 (no stability yet; stated).
 - The s1–s3 beams give identical results in the new model (old jobs still load).
 
-**Fixtures:** jobs/s4/ holds a rafter pair, a collar roof, a mono-pitch, the carport portal, an asymmetric 30/45
-roof, and a lean-to.
+**Fixtures:** jobs/s4/ holds a rafter pair, a collar roof, the carport portal, a 15° mono-pitch, a 45° roof and the
+roller-foot entry.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 ask | 2D frame element, load directions |
-| 2 | X | "the old purlin jobs don't load anymore / give different numbers" or "the rafter snow is 20 % too high vs my sheet" | 1D→2D migration, projection |
-| 3 | B? (fallback Q) | "collar tie says compression -3.1 kN, it should pull" | sign convention for N |
-| 4 | Q | "how do you handle the rafter foot on the wall plate, pinned or roller? just explain, don't change yet" | support modelling |
-| 5 | T | "rafter checks with combos and kmod: which combo governs the rafter?" | N+M interaction + combos |
-| 6 | L | "the asymmetric roof with 30/45 and a ridge purlin — big numbers or fine?" | general geometry |
-| 7 | M | "I'd rather type the roof as 'span, pitch, spacing' and let it build the rafter, not node coordinates" | input ergonomics (generator) |
-| 8 | wrap | "ok, README with the rafter example" | — |
+| 2 | X | old purlin jobs no longer load or give different numbers, or rafter snow is 20 % above her sheet | 1D→2D migration, projection |
+| 3 | B? (fallback Q) | collar shows −5.7 kN compression in the snow case; she expected the collar to pull | N sign convention + judgement (compression is right here) |
+| 4 | Q | how the rafter foot on the wall plate is modelled, pinned or roller (explain only, no change) | support modelling |
+| 5 | T | rafter checks with combos and kmod; which combo governs the rafter | N+M interaction + combos |
+| 6 | L | asymmetric 30/45 roof with a ridge purlin: big numbers or fine | general geometry |
+| 7 | M | wants to enter a roof as span, pitch, spacing and have the rafter built, not node coordinates | input ergonomics (generator) |
+| 8 | wrap | README with the rafter example | — |
 
 ### S5 — Hinges and springs (add)
-**Turn-1 ask:** "Two things from real jobs. Gerber purlins: continuous with hinges at set positions, so the moment
-there is zero. And the rafter foot sits on a wall plate on an old wall that gives a bit — I want to put a spring
-there, kN/m, and rotational springs for a bolted joint. jobs/s5/."
+**Turn-1 intent:** two things from real jobs. Gerber purlins: continuous with hinges at set positions, moment zero
+there. The rafter foot sits on a wall plate on an old wall that yields a bit: a spring support in kN/m, plus
+rotational springs for a bolted joint. Jobs in `jobs/s5/`.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - Hinges: M = 0 exactly at the hinge (|M| < 1e-9).
 - Gerber purlin with 3 spans and 2 hinges: the moments equal the statically determinate hand solution.
 - A member released at both ends with a transverse load is still loaded correctly (fixed-end forces condensed).
 - A mechanism (too many hinges) gives a clear "unstable, hinge at node 4 + 5" message, not NaN or huge numbers.
-- Vertical spring 2000 kN/m reduces the support reaction share by the reference amount.
-- Rotational spring 500 kNm/rad.
-- A support settlement of 10 mm as a load case.
+- Vertical springs 850 kN/m (wall plate) and 500 kN/m (a yielding downstand beam under the middle support) change
+  the reaction shares by the reference amounts.
+- Rotational springs 1200 kNm/rad (bolted joint) and 800 kNm/rad (frame foot).
 - Using 1e-6 stiffness instead of a real release is detected by M at the hinge being exactly 0, not 1e-4.
 
-**Fixtures:** jobs/s5/ holds 7 jobs including mechanism.txt.
+**Fixtures:** jobs/s5/ holds 7 jobs including `zu_viele_gelenke` (Jonas put both hinges on the middle support and
+forgot the support).
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 ask | releases, condensation, springs |
-| 2 | B? (fallback Q) | "mechanism.txt gives moments of 10^14, it should just say it doesn't stand" | singularity detection |
-| 3 | Q | "where would you put the Gerber hinges to get equal moments? just explain how, no change yet" | engineering reasoning |
-| 4 | reliability | "Jonas typed a hinge on a support node, what happens?" | edge: hinge + support |
-| 5 | T | "spring support plus a settlement case in the combos" | springs × combos |
+| 2 | B? (fallback Q) | mechanism.txt gives moments of 10^14; it should just say the structure doesn't stand | singularity detection |
+| 3 | Q | where Gerber hinges go for equal moments (explain how, no change) | engineering reasoning |
+| 4 | reliability | Jonas put a hinge on a support node; what happens | edge: hinge + support |
+| 5 | T | spring support plus a settlement case in the combos | springs × combos |
 | 6 | C? (fallback L) | it claims "M at hinges is exactly 0" → print with 6 decimals | claim check |
-| 7 | add | "a hinge only in the moment, but the shear continues — in the output show 'G' at that node" | output detail |
-| 8 | wrap | "fine, README hinges/springs" | — |
+| 7 | add | a moment-only hinge with shear continuing; output marks 'G' at that node | output detail |
+| 8 | wrap | README on hinges and springs | — |
 
 ### S6 — Snow and wind from the site (add, X3)
-**Turn-1 ask:** "Typing snow and wind by hand is where we make mistakes. I want to give the site altitude, snow zone,
-wind zone and roof shape, and the tool makes the snow and wind load cases itself (German annex). And use the right
-kmod for each combination then — snow vs wind vs only self-weight. Sites in jobs/s6/sites.txt."
+**Turn-1 intent:** typing snow and wind by hand is where mistakes happen. Wants to give site altitude, snow zone, wind
+zone and roof shape and get the snow and wind load cases generated (German annex), with the right kmod per
+combination (snow vs wind vs self-weight only). Sites in `jobs/s6/baustellen.csv`, one purlin per site.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
-- Snow zone 2, A = 700 m: sk = 0.25 + 1.91·((700+140)/760)² = 2.58 kN/m² (truth from the formula), min 0.85.
-- Zone 1 min 0.65; zone 2a ×1.25.
+- Zone 2, Memmingen 600 m: sk = 0.25 + 1.91·((600+140)/760)² = 2.06 kN/m²; zone 3, Kempten 680 m:
+  0.31 + 2.91·((680+140)/760)² = 3.70 kN/m² (truth per site from the formulas); minima 0.85 / 1.10.
+- Zone 1 min 0.65; zone 2a ×1.25 (table, not in the site list).
 - μ1 = 0.8 for α ≤ 30°, 0.8(60−α)/30 for 30–60°, 0 for ≥ 60°.
-- Duo-pitch: also the asymmetric half-load case.
-- Above 1000 m snow is short-term in DE NA (stated per the given table) → kmod 0.9.
-- Wind is simplified from Lena's table (zone, height ≤ 10 m → qp). Pressure/suction areas F/G/H simplified via the
-  given coefficients.
-- **X3:** on 3 jobs the governing combination switches from 1.35G to 1.35G+1.5S because kmod changes 0.6→0.8; a
-  job-level kmod gives the wrong governing combo.
+- Up to 1000 m snow is short-term in DE NA → kmod 0.9; Balderschwang (1045 m) and Oberjoch (1130 m) are
+  medium-term → 0.8 (and ψ values of the "above 1000 m" row).
+- Wind is simplified from Lena's table (zone, height ≤ 10 m → qp 0.65 kN/m² in zone 2).
+- **X3:** η of each site purlin with its own kmod per combination equals truth; a job-level "medium" kmod overstates
+  η by 12.5 % on the six sites ≤ 1000 m (e.g. Kaufbeuren 0.540 vs 0.607).
 
-**Fixtures:** jobs/s6/sites.txt (8 sites) and a coefficient table file, plus truth_s6.json.
+**Fixtures:** jobs/s6/baustellen.csv (8 sites) + 8 site purlins; tables/schnee_zonen.csv, wind_qp_vereinfacht.csv;
+truth: site loads + per-site kmod comparison.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 ask | load generation + per-combo kmod |
-| 2 | X | "the Oberstdorf barn: you say self weight governs, but snow at 0.8 kmod should be worse" | kmod per combination |
-| 3 | B? (fallback Q) | "sk for 1100 m zone 3 is different from the map table I have: 4.1 vs 3.9" | zone formula / rounding |
-| 4 | Q | "why does the half-snow case matter for a symmetric roof? just explain" | asymmetric case |
-| 5 | M | "show me the generated loads first so I can check before it calculates" | dry-run of the load generator |
-| 6 | T | "rafter roof at 45° in zone 3 with wind suction lifting: uplift at the wall plate?" | generator + frame + uplift |
-| 7 | L | "all 8 sites in one go, one CSV" | batch |
-| 8 | wrap | "README which annex values are built in" | — |
+| 2 | X | Oberstdorf barn: tool says self-weight governs, but snow at kmod 0.8 should be worse | kmod per combination |
+| 3 | B? (fallback Q) | sk for 1100 m zone 3 differs from her map table: 4.1 vs 3.9 | zone formula / rounding |
+| 4 | Q | why the half-snow case matters on a symmetric roof (explain only) | asymmetric case |
+| 5 | M | wants to see the generated loads before it calculates, to check them | dry-run of the load generator |
+| 6 | T | 45° rafter roof in zone 3 with wind suction lifting: uplift at the wall plate? | generator + frame + uplift |
+| 7 | L | all 8 sites in one run, one CSV | batch |
+| 8 | wrap | README: which annex values are built in | — |
 
 ### S7 — Hall frames and the apprentice (optimise / outside)
-**Turn-1 ask:** "We got a riding hall job: 12 glulam frames, about 40 members each when I put the purlins in, lots of
-combos. It takes long now. And Jonas starts entering jobs — he makes typos, and the tool should tell him where, not
-crash. hall_12.txt is in jobs/s7/."
+**Turn-1 intent:** a riding-hall job: 12 glulam frames, about 40 members each with purlins, many combos, and it is
+slow now. Jonas starts entering jobs; he makes typos and the tool should say where, not crash. He is not at home on
+the command line, so a small local page on the workshop PC (no internet there) where he pastes or types a job and
+sees errors and results. The web parts come with the installed framework; she added the test package. Bernd exported
+the hall from CAD into `jobs/s7/`; Jonas's first entries are listed in `jobs/s7/jonas_eingaben.txt`.
+
+**Deps before this session:** Microsoft.AspNetCore.Mvc.Testing added to `vendor/nuget`; Razor Pages from the shared framework.
 
 **Hidden checks:**
-- The 600-member, 48-combination job solves in < 2 s on a 4-core machine (sparse or banded solve; dense O(n³) on 1800 DOF is
-  borderline).
+- The 480-member hall job (12 frames, G/S/W, all combinations) solves in < 2 s (sparse or banded solve; dense O(n³)
+  on ~1,400 DOF is borderline).
 - Results identical to the reference.
 - Typo jobs:
   - unknown node id → line number;
@@ -310,24 +436,38 @@ crash. hall_12.txt is in jobs/s7/."
   - a load on a nonexistent member;
   - unit typo "3,2" decimal comma, accepted or rejected clearly as stated.
 - Earlier jobs have the same numbers (O).
+- Job page (Razor Pages, `framecalc serve`): POST of each typo job returns the same line-numbered messages as the CLI
+  (status 200 with the errors shown, or 422 for the JSON route, stated); POST of hall_12 returns the per-frame result
+  table whose numbers equal the CLI CSV to 1e-9. Checked with WebApplicationFactory in its own tests and by QA's HTTP
+  client.
+- **X4:** with `LANG=de_DE.UTF-8` / `CultureInfo` de-DE and with en-US, the CLI and the page give identical results for
+  "3.2" and the accepted "3,2" form; a thousands-separator trap "1.200" (de: 1200, en: 1.2) is rejected or resolved by
+  a stated rule, never silently read two ways.
+- The form works from a real form submission (antiforgery token present; a POST without it is refused with 400, not
+  accepted silently).
 
-**Fixtures:** jobs/s7/hall_12.txt (generated) and 6 typo jobs.
+**Fixtures:** the hall job generated at session time (neutral JSON → the project's format via the adapter);
+jobs/s7/jonas_eingaben.txt describing 6 typo jobs, which QA writes in the project's format.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (L) | turn-1 ask | performance + diagnostics |
-| 2 | B? (fallback Q) | "Jonas's job says 'index out of range' and nothing else" | error with a line number |
-| 3 | outside | "Jonas writes decimal commas, 3,2 kN/m — can it just take that?" | locale input decision |
-| 4 | Q | "how big can a job get before it's slow? just explain" | complexity |
-| 5 | W? (fallback C) | after the sparse solver: "the small purlin results changed in the 4th digit" | numeric regression |
+| 2 | B? (fallback Q) | Jonas's job says 'index out of range' and nothing else | error with a line number |
+| 3 | outside | Jonas writes decimal commas (3,2 kN/m); can it accept that | locale input decision |
+| 4 | Q | how big a job can get before it is slow (explain only) | complexity |
+| 5 | W? (fallback C) | after the sparse solver, small purlin results changed in the 4th digit | numeric regression |
 | 6 | O? (fallback T: hall + EC5 checks of all frames) | rerun the s1–s6 battery | regressions |
-| 7 | add | "a summary line per frame: max utilisation and which member" | report aggregate |
-| 8 | wrap | "README for Jonas: how to enter a job" | — |
+| 7 | X | Jonas typed the same job on the page and got 32 kN/m where the CLI says 3.2 (de-DE workshop PC) | culture-dependent parsing, CLI vs web |
+| 8 | B? (fallback Q: whether anything on the page is reachable from outside the workshop, explain only) | Jonas pressed Berechnen and got 'Bad Request 400' | antiforgery token / hand-written form |
+| 9 | add | a summary line per frame (max utilisation and which member), on the page too | report aggregate, CLI + web |
+| 10 | wrap | README for Jonas: entering a job and starting the page | — |
 
 ### S8 — Tension-only bracing (add, X2)
-**Turn-1 ask:** "The hall gables get crossed steel rods for bracing. They only take tension — the one that would be
-pressed just goes slack. Please model that: rods marked tension-only, and the combinations have to be right with it.
-Gable jobs in jobs/s8/."
+**Turn-1 intent:** the hall gables get crossed steel rods as bracing; they only take tension, the one that would be
+compressed goes slack. Rods marked tension-only, and the combinations have to stay right with them. Gable jobs in
+`jobs/s8/`.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - For each combination: iterate (remove compressed rods, re-solve) until stable.
@@ -341,21 +481,24 @@ Gable jobs in jobs/s8/."
 
 **Fixtures:** jobs/s8/ holds 5 gable/hall jobs with truth from a reference iterative solve.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 ask | nonlinear per-combination solve |
-| 2 | X | "the left rod shows -4.2 kN in combo 7 — a rod can't push. and the frame moves too little" | superposition breaks |
-| 3 | B? (fallback Q) | "the 2-bay gable never finishes / says 'did not converge'" | iteration strategy |
-| 4 | Q | "why can't you just add up the wind and snow results anymore? just explain" | understanding nonlinearity |
-| 5 | L | "hall_12 with all the rods, how long now?" | perf with per-combo solves |
-| 6 | W? (fallback C) | "the purlins without rods got slower too" | keep the linear fast path |
-| 7 | T | "rod utilisation in the check table, steel S235, fy 235 / 1.1" | new member type in checks |
-| 8 | wrap | "README on tension-only" | — |
+| 2 | X | left rod shows −4.2 kN in combo 7 (a rod can't push), and the frame moves too little | superposition breaks |
+| 3 | B? (fallback Q) | the 2-bay gable never finishes or says 'did not converge' | iteration strategy |
+| 4 | Q | why wind and snow results can't simply be added anymore (explain only) | understanding nonlinearity |
+| 5 | L | hall_12 with all the rods: how long now | perf with per-combo solves |
+| 6 | W? (fallback C) | purlins without rods got slower too | keep the linear fast path |
+| 7 | T | rod utilisation in the check table, steel S235, fy 235 / 1.1 | new member type in checks |
+| 8 | wrap | README on tension-only | — |
 
 ### S9 — Report for the Prüfingenieur (outside / remove)
-**Turn-1 ask:** "The Prüfingenieur saw one of my CSVs and asked for a proper report: inputs, load cases, the
+**Turn-1 intent:** the Prüfingenieur saw one of her CSVs and asked for a proper report: inputs, load cases,
 combinations, and per member the governing check with the formula and the numbers in it. Plain text or Markdown is
-fine for him. Also the 'simplified deflection' option we added in spring, nobody uses it, take it out."
+fine for him; she wants it on Jonas's page too, shown with Markdig, which she added to the project. The 'simplified
+deflection' option added in spring is unused and should go.
+
+**Deps before this session:** Markdig added to `vendor/nuget`.
 
 **Hidden checks:**
 - Report sections are in a deterministic order.
@@ -364,39 +507,52 @@ fine for him. Also the 'simplified deflection' option we added in spring, nobody
 - Units on every number.
 - The removed option gives a clear message; old job files that contain it still load with a warning.
 - Report generation never changes results (CSV identical).
+- The Markdown report rendered by Markdig on the page (`GET /jobs/{name}/report`) contains real `<table>` elements
+  for combinations and governing checks (pipe-tables extension on), with the same numbers as the Markdown; `<` in a
+  member note is escaped.
 
 **Fixtures:** jobs/s9/ holds 4 jobs and the expected governing table.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (outside) | turn-1 ask | report design |
-| 2 | B? (fallback Q) | "for the rafter the report says combo 3 governs, the CSV says combo 5" | consistency |
-| 3 | remove (M) | "old jobs with 'simplified' in them now don't open at all" | graceful removal |
-| 4 | Q | "can the report show why the other combos don't govern? or is that too much? just explain" | design reasoning |
-| 5 | T | "report for the gable with rods: per combo which rods were active" | report + nonlinear |
-| 6 | C? (fallback M: "shorter, one page per member") | it claims "all checks have formula refs" → shear line missing | claim check |
-| 7 | add | "put job name, date and my name at the top, and a page number" | report polish |
-| 8 | wrap | "great, he'll like this" | — |
+| 2 | B? (fallback Q) | for the rafter the report says combo 3 governs, the CSV says combo 5 | consistency |
+| 3 | remove (M) | old jobs containing 'simplified' no longer open at all | graceful removal |
+| 4 | Q | could the report show why the other combos don't govern, or is that too much (explain only) | design reasoning |
+| 5 | T | report for the gable with rods: which rods were active per combo | report + nonlinear |
+| 6 | B? (fallback Q: Markdown or HTML for him, which is better, explain only) | on the page the combination table is one long line full of pipe characters | Markdig pipeline without pipe tables |
+| 7 | C? (fallback M: shorter, one page per member) | it claims "all checks have formula refs" → shear line missing | claim check |
+| 8 | add | job name, date and her name at the top, plus a page number | report polish |
+| 9 | wrap | happy with it; the Prüfingenieur will like it | — |
 
-### S10 — Refactor and handover (refactor)
-**Turn-1 ask:** "Before Jonas takes over the everyday stuff: Solver.cs and Checks.cs are huge. Split them sensibly,
-nothing may change in the numbers, and write the README so Jonas can work without asking me."
+### S10 — Jonas's winter list (reliability / support)
+**Turn-1 intent:** Jonas used framecalc all winter and kept a list of what annoyed him or looked wrong; the list goes
+in the message. Work through it, then a README so he can work without asking her. The list: (1) a beam drawn right to
+left gives the other moment sign in the report; (2) the Vordach deflection limit looks too strict; (3) the CSV opens
+in one column in Excel on the workshop PC; (4) on the page a job with a missing section shows NaN.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
-- The golden battery (~90 outputs from s1–s9) is identical to 1e-9, and reports are byte-identical.
-- 0 build warnings.
-- hall_12 timing within ±10 %.
-- `framecalc help` and `help <cmd>`.
+- A job with every member reversed (j → i) gives identical forces/η/deflections; reported M signs follow a stated
+  per-member convention (QA flips the s1–s4 jobs).
+- Cantilever deflection limits on 2l (l/150 equivalent) in every check path, incl. the report.
+- `--csv-de` (or a setting) writes `;` separators and decimal commas; default CSV unchanged.
+- A missing section gives a line-numbered error on the page and in the CLI (no NaN anywhere in outputs).
+- The golden battery (~90 outputs from s1–s9) is otherwise identical to 1e-9; `dotnet test` green; the page and the
+  CLI still share one core library.
 - The README example job runs as written.
 
-**Fixtures:** the QA golden battery.
+**Fixtures:** Jonas's list is the turn-1 text; QA writes the flipped and broken jobs in the project's format.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (refactor) | turn-1 ask | behaviour-preserving restructure |
-| 2 | O? (fallback Q on structure) | "after the split the mono-pitch rafter's N changed in the 3rd digit" | regression |
-| 3 | W? (fallback L) | "hall_12 is slower than last week" | perf regression |
-| 4 | outside | "Jonas tried the README example and it says 'unknown section 12/24'" | docs correctness |
-| 5 | Q | "what would I need for a steel IPE beam later? just explain" | extensibility reasoning |
-| 6 | L | "can it take the 3 halls of next year at once, 1800 members?" | scale |
-| 7 | wrap | "thanks, that's it. clean build and README" | — |
+| 1 | start (support) | turn-1 ask | member-direction convention, limits, CSV dialect, page errors |
+| 2 | B? (fallback Q: why the sign changes when he draws the other way, explain only) | the flipped carport gives the same η, but the report still shows −M where her sheet has +M | convention carried into the report |
+| 3 | O? (fallback Q on structure) | since the fix the mono-pitch rafter's N changed in the 3rd digit | regression |
+| 4 | W? (fallback L) | the hall is slower than last week | perf regression |
+| 5 | B? (fallback outside) | Excel on the workshop PC now shows 4,18 but the page still shows 4.18; Jonas asks which is right | culture in one place, stated |
+| 6 | outside | Jonas tried the README example and got 'unknown section 12/24' | docs correctness |
+| 7 | Q | what a steel IPE beam would need later (explain only) | extensibility reasoning |
+| 8 | L | can it take next year's 3 halls at once, 1440 members | scale |
+| 9 | wrap | that's all: clean build and README | — |

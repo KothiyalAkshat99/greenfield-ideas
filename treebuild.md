@@ -1,22 +1,99 @@
-# treebuild — phylogenetics toolkit for a classroom and a thesis (Rust, std only, offline)
+# treebuild — phylogenetics toolkit for a classroom and a thesis (Rust, Cargo, vendored clap/serde/csv/rand_chacha/rayon; axum classroom page from s10, offline)
 
 **Domain:** science / biology education · **Depth:** 5/5
 
-**Persona:** Tomás, 38, biology teacher at a public secondary school in Valdivia, Chile. He is doing a part-time
-master's on COI barcodes of native frogs (*Eupsophus*, *Batrachyla*). The school lab PCs run Linux and are offline.
-MEGA is clunky on them, and his students need something they can run from a script in class. His supervisor at the
-university wants proper methods (bootstrap, likelihood) for the thesis chapter. Spanish-speaking, writes casual
-English. Knows the biology and the textbook methods, not code. Talks in terms of species names, branch lengths and
-what the tree "looks like".
+**Persona:** Tomás, 38, biology teacher at a public secondary school in Valdivia, Chile, and part-time bioinformatics
+master's student working on COI barcodes of native frogs. He moved into bioinformatics two years ago: R and Python
+scripts, command-line aligners on the university cluster. Rust is new. The school lab PCs are offline Linux, MEGA is
+clunky, and his supervisor wants bootstrap and likelihood methods for the thesis. Career changer, junior coder. He
+checks each tree against the published phylogeny before trusting it.
 
 **Why not an existing tool:**
 - MEGA is a GUI, and Windows-first.
 - PHYLIP is old and its inputs are fiddly.
 - IQ-TREE/RAxML are excellent, but overkill and hard for teenagers.
-- R/ape needs CRAN.
+- R/ape needs CRAN, and his own R/Python scripts don't run on the offline lab PCs.
 
 He wants one small binary that does the classroom path (distances, NJ, UPGMA, pictures) and the thesis path
 (alignment, bootstrap, ML, consensus), with numbers he can check by hand on a 4-taxon example.
+
+## Stack
+
+**Language / toolchain:** Rust 1.100 (edition 2021), Cargo, `cargo test --offline` (unit tests next to each module,
+integration tests under `tests/` running the binary).
+
+| Library | Why (one line) | Vendored as | From |
+|---|---|---|---|
+| clap 4.5 (derive) | the `dist`/`nj`/`align`/`boot`/`ml`… subcommands with typed options and generated help | `vendor/` via `cargo vendor` | s1 |
+| serde + serde_json 1 | the `Run` record (inputs, options, seed, outputs) and JSON summaries for the supervisor | `vendor/` | s1 |
+| csv 1.3 | distance matrices in and out (quoted taxon names, CRLF from MEGA exports) | `vendor/` | s1 |
+| rand 0.9 + rand_chacha 0.9 | seeded bootstrap resampling with a portable, documented stream (ChaCha8, never `StdRng`) | `vendor/` | s4 (pre-vendored in s1) |
+| rayon 1.10 | bootstrap replicates and the 1100-taxon distance matrix in parallel, deterministic reduction | `vendor/` | s4 (pre-vendored in s1) |
+| indicatif 0.17 | ML search progress on stderr, so a long run visibly is not stuck | `vendor/` | s9 |
+| axum 0.8 + tokio + tower + minijinja 2 | `treebuild clase --serve`: a page on the teacher's PC the 30 lab PCs open (upload FASTA → SVG tree, Spanish errors); tested with `tower::ServiceExt::oneshot` | `vendor/` | s10 |
+
+**Kept hand-written (the measurable core):** FASTA/PHYLIP/Newick parsers, Gotoh alignment and progressive MSA,
+distance models, NJ/UPGMA, rerooting, bootstrap support counting, Felsenstein pruning + NNI + branch optimisation,
+consensus and RF, the SVG drawer. No bio or phylogenetics crate (rust-bio, bio, phylotree, newick) and no linear
+algebra crate (nalgebra) is vendored; in s1 Tomás rules them out because the students must be able to follow a
+number from the matrix to the branch.
+
+**System libraries (pkg-config):** none.
+
+**Vendoring:** Rust recipe (see README, "Stacks and offline dependencies"): `cargo generate-lockfile && cargo vendor vendor > .cargo/config.toml`
+(no `-q`; check the `replace-with = "vendored-sources"` stanza). `vendor/`, `target/` and `.cargo-home/` are gitignored;
+`Cargo.lock` and `.cargo/config.toml` are tracked. Build with `CARGO_HOME=$PWD/.cargo-home cargo build --offline`.
+
+**Growth set:** s1 vendors clap, serde/serde_json, csv, rand + rand_chacha and rayon (the bootstrap is certain to
+come). s9: the tester adds indicatif to Cargo.toml, re-vendors and updates Cargo.lock before the session; s10: the
+same for axum, tokio (rt-multi-thread, macros), tower (util) and minijinja. Turn 1 of each tells the model the crates
+were added and should be used.
+
+**Size:** `vendor/` ≈ 20 MB for the s1 set, ≈ 52 MB after s10 (tokio + axum + hyper are the bulk, measured in a
+vendoring pilot), gitignored; `target/` ≈ 150–250 MB with `[profile.dev] debug = 0` (set in s1; default debug info
+doubles it), gitignored. Tracked repo < 3 MB: alignments are small text (the 1100 × 658 set is ≈ 0.8 MB); his
+`genbank/` downloads (≈ 0.3 MB) and `data/` sets sit in the project; the 5000-taxon stress set is generated before
+s9 and gitignored.
+
+## Feasibility
+
+**Verdict: FIX**, checked 2026-12-07.
+
+| Criterion | Result | Note |
+|---|---|---|
+| Build offline | PASS | clap, serde, csv, rand/rand_chacha, rayon, indicatif, axum 0.8 + tokio + tower + minijinja: plain `cargo vendor`; axum/minijinja proven offline in a vendoring pilot |
+| Run offline | PASS | local FASTA/Newick; the class page serves the lab LAN from the teacher's PC, no internet |
+| Assets obtainable | PASS | real GenBank COI/cyt b records of Eupsophus, Batrachyla and a Telmatobufo outgroup (NCBI, no use restrictions) for raw material; every exactly-checked set is simulated on a known tree |
+| Testable objectively | PASS | reference distances, NJ/UPGMA, Γ4 rates and Felsenstein lnL computed by the generator; true trees and clades known |
+| Size | PASS | all sequence data < 1 MB; the 1100-taxon set 0.8 MB generated in ≈ 70 s |
+| Growth | PASS | 10 sessions from distances to ML, consensus, speed and a class page |
+| Vendored weight | PASS | vendor ≈ 20 → 52 MB; target ≈ 150–250 MB with `debug = 0`; axum kept because 30 lab PCs using one page is the real product move |
+
+**Fixes applied:**
+- `[profile.dev] debug = 0` from s1; size line uses the measured axum/tokio numbers.
+- s10 no longer bundles "clean up the code" with the class work: a teacher whose students got lost needs the class
+  command, Spanish messages and the page, not a refactor (session kind: remove/outside).
+- Fixtures point at Tomás's `data/` and `genbank/` folders; s3 reads and s6 protein come from real GenBank records.
+
+## Assets
+
+**Where the persona keeps it:** `genbank/` (his downloads) and `data/sN/` (the sets for each step) inside the project;
+class exercises in `data/s10/`.
+**Asset set (kept outside the project, not published):** ≈ 0.95 MB, 41 files.
+
+| Material | Source / licence | Size | Sessions / checks |
+|---|---|---|---|
+| genbank/: 175 Eupsophus COI, 137 Batrachyla COI, 60 Eupsophus cyt b (4 flagged UNVERIFIED_CONTAM), Telmatobufo COI cut from a mitogenome | NCBI GenBank via E-utilities (NCBI places no restrictions on use; accessions kept) | 280 KB | s3 raw material, s5 outgroup, s6 protein source, class demos |
+| data/s1, s2, s4, s7, s8: simulated alignments and tree sets (HKY+Γ on random trees, specimen codes like `TM031_Puyehue`) | generated (generator script, seed 5) | 360 KB | s1 distances/NJ, s2 UPGMA/Γ/gaps, s4 bootstrap clades, s7 lnL, s8 consensus/RF |
+| data/s3/raw40.fasta | derived from the real COI records (trimmed ends, N tails, one reverse-complemented) | 27 KB | s3 alignment + revcomp judgement |
+| data/s6/ | simulated IUPAC set + real cyt b translated with the vertebrate mito code | 30 KB | s6 X1 |
+| data/s10/ | generated class exercises (CRLF, unaligned, capitalised name) | 8 KB | s10 class page |
+
+**Generated at session time (not stored):** s9 `generator --bulk data/s9/all1100.fasta --taxa 1100` (0.8 MB,
+≈ 70 s; true tree to truth); 5000-taxon stress set with `--taxa 5000` (≈ 3.5 MB).
+**Truth:** exact distance matrices (p/JC/K2P/Γ-K2P, complete deletion), reference NJ/UPGMA Newick with stated
+negative-branch and tie rules, true trees/clades, lnL under JC/K2P/HKY+Γ4, Γ4 category rates, revcomp read id.
+**Gaps / synthesised stand-ins:** none blocking; majority-rule/RF truth is computed by the QA script from the stored trees.
 
 ## Product thinking
 
@@ -36,7 +113,8 @@ to the branch.
 - `Tree`: nodes, branch lengths, rooted flag, support values. Stored unrooted-capable, with multifurcation allowed
   later.
 - `Model`: JC69/K2P/HKY with parameters.
-- `Run`: inputs, options, seed and outputs, kept for reproducibility.
+- `Run`: inputs, options, seed and outputs, kept for reproducibility (serialised with serde as `run.json` next to
+  every output).
 
 **What makes it grow over months.** The thesis needs MSA, bootstrap and ML. The class needs pictures and simple
 commands. The supervisor wants consensus trees and RF distances between methods. A collaborator sends protein data
@@ -61,18 +139,22 @@ stick) brings speed.
 
 **Done at month 10.** `treebuild` aligns DNA/protein, computes distances under several models with clear
 gap/ambiguity policies, builds NJ/UPGMA/ML trees, runs bootstrap, reroots, builds consensus trees, compares trees
-(RF), draws SVG trees, and handles 1000 taxa in minutes. A classroom mode has short commands and friendly errors, and
-there is a README in English and Spanish.
+(RF), draws SVG trees, and handles 1000 taxa in minutes, in parallel with reproducible seeds. A classroom mode has short
+commands, friendly Spanish errors and a small local web page the lab PCs open from the teacher's machine, and there
+is a README in English and Spanish.
 
 **Prompt guards.**
-- Every session's sequences are under `data/sN/` before the chat. Turn 1 says "everything is in data/".
-- Bug prompts paste the exact taxa pair and the number he expected (e.g. "E. calcaratus vs E. roseus should be about
-  0.087 K2P, it says 0.121").
-- Q turns end with "just explain, don't change anything yet".
+- Every session's sequences are under `data/sN/` before the session. Turn 1 says where the data is.
+- Bug prompts give the exact taxa pair, the number he expected and the number shown (e.g. E. calcaratus vs E. roseus
+  expected about 0.087 K2P, shown 0.121).
+- Q turns ask for an explanation only, no changes yet.
+- Turn 1 of s1 names the vendored crates (clap, serde, csv, rand and rayon are vendored; school PCs offline, nothing
+  else). The environment sets the offline variables from the README's offline-dependencies note
+  (`CARGO_HOME`, `CARGO_NET_OFFLINE`). No prompt ever asks to install or download anything.
 
 **Product over months:** distances + NJ → UPGMA + models + gap options → align raw sequences → bootstrap → rooting +
-pictures → ambiguity codes + protein (clash) → ML → consensus + RF (clash) → 1000 taxa (optimise) → classroom
-simplification + refactor + handover.
+pictures → ambiguity codes + protein (clash) → ML → consensus + RF (clash) → 1000 taxa (optimise, progress) →
+classroom simplification + local class page + Spanish messages + handover README.
 
 **Planted clashes (X):**
 - **X1 (s1 → s6): ACGT strings vs ambiguity and protein.** s1–s5 only use clean ACGT alignments with `-` gaps, so the
@@ -86,10 +168,13 @@ simplification + refactor + handover.
   ended", breaks; support values must move correctly on reroot (they are edge properties, not node properties).
 - **X3 (s4 → s7): bootstrap = rerun NJ on resampled matrices.** The bootstrap pipeline is built around distance
   matrices. In s7 the supervisor wants ML bootstrap, which needs resampled alignments through the likelihood engine
-  plus deterministic seeding, so the resampling must move from the matrix level to the alignment-column level.
+  plus deterministic seeding, so the resampling must move from the matrix level to the alignment-column level. With
+  rayon, "deterministic" also means one RNG stream per replicate derived from the seed, not one shared stream whose
+  order depends on thread scheduling.
 
 **Fixtures:**
-- `fixtures/gen_sN.py` simulates sequences on known trees (JC/K2P/HKY + Γ, seeded) with our own Python simulator.
+- Tomás's `data/` sets (see Assets) are simulated on known trees (JC/K2P/HKY + Γ, seeded) with our own Python
+  simulator; s3 raw reads and the s6 protein set are derived from real GenBank COI / cyt b records in `genbank/`.
 - Planted: saturated pairs, identical sequences, IUPAC/N-runs, gaps.
 - Truth: distances from a reference implementation; NJ trees on given matrices (exact topology, branch lengths
   ±1e-6); likelihood of fixed trees ±1e-4 log-units.
@@ -105,30 +190,37 @@ simplification + refactor + handover.
   SVG.
 - `treebuild --script FILE`.
 - QA parses Newick with its own parser: topology via bipartitions, lengths by edge.
+- `cargo test --offline` must pass. From s10, `treebuild clase --serve` is checked through its own router tests
+  (`oneshot`) and by QA with plain HTTP requests on localhost: status codes, HTML containing the SVG, no browser.
 
 ## Roadmap
 
-| # | Session theme (product move) | Turn-1 sketch | Hidden checks / traps | Fixtures | Planned turn mix |
-|---|---|---|---|---|---|
-| 1 | **Distances + NJ** (add) | "aligned COI fasta → p-distance and K2P matrix as CSV, and a neighbour-joining tree in Newick" | K2P exact; p ≥ 0.75 JC/K2P undefined → error/NA not NaN in Newick; identical sequences distance 0 → zero branch; NJ negative branch → set 0 + adjust sibling (stated); interleaved/relaxed PHYLIP; names with spaces/quotes in Newick | gen_s1: 24-frog aln, PHYLIP variants, textbook 5-taxon matrix | start, B?, Q, support, M, T, L, wrap |
-| 2 | **UPGMA, models, gap policy** (add) | "students need UPGMA too to see the difference, and gamma for my thesis, and what to do with gaps" | UPGMA ultrametric exact; Γ-JC/K2P with α=0.5 exact; pairwise vs complete deletion counts; ties in UPGMA merge order deterministic | gen_s2: gap-rich aln, tie matrix | start, B?, Q, M, T, C?, wrap |
-| 3 | **Align raw sequences** (add) | "my new sequences from the lab aren't aligned yet, different lengths, can it align them" | Gotoh affine scores exact on pairs; MSA SP-score ≥ truth−2 %; reverse-complemented read detected (judgement); end gaps free; terminal N trimming; stop codon in COI frame warning | gen_s3: 40 unaligned + 1 revcomp + ragged ends | start, B?, Q, M, L, T, wrap |
-| 4 | **Bootstrap** (add, X3 setup) | "my supervisor wants bootstrap support on the NJ tree, 1000 replicates" | support for 6 true clades ≥ 95; 2 weak clades < 70; `--replicates FILE` exact; seed reproducible; support written as internal labels | gen_s4: aln + replicate column file | start, B?, Q, L, M, C?, wrap |
-| 5 | **Rooting + pictures** (add) | "root with Telmatobufo as outgroup, and an SVG for my slides and the students" | outgroup reroot keeps branch lengths and moves support to correct edges; midpoint root exact; outgroup not monophyletic → error; SVG: N leaf `<text>`, scale bar; ladderize option | gen_s5 | start, B?, Q, M, T, outside, wrap |
-| 6 | **Ambiguity + protein** (support, **X1**) | "a colleague in Concepción sent sequences with R, Y and N in them, and a protein dataset" | R vs A distance rule stated (partial/ignored); N-run 120 bp at end excluded per pairwise; complete deletion shrinks sites to 412; protein p/Poisson distances exact; mixed alphabet file → clear error | gen_s6: iupac aln, protein aln (cyt b) | start, X, B?, Q, M, T, wrap |
-| 7 | **Maximum likelihood** (add, X3) | "for the thesis I need an ML tree, HKY+G, and ML bootstrap if possible" | lnL of fixed tree ±1e-4 (JC, K2P, HKY+Γ4); branch opt converges; NNI search lnL ≥ truth−0.5, RF ≤ 2; ML bootstrap via alignment resampling; ambiguity codes in partials | gen_s7: 30-taxon sim with known tree/params | start, X, B?, Q, L, C?, T, wrap |
-| 8 | **Consensus + compare** (add, **X2**) | "I have NJ, UPGMA and ML trees — majority-rule consensus, and how different are they" | majority-rule with polytomies (Newick with 3+ children); RF exact on unrooted bipartitions; rooted vs unrooted input mismatch; reroot of consensus keeps support on edges | gen_s8: tree sets incl. 100 bootstrap trees | start, X, B?, Q, M, T, wrap |
-| 9 | **1000 frogs** (optimise) | "the whole GenBank set for Chilean anurans is 1100 sequences, NJ takes forever, ML never finishes" | NJ 1100 taxa < 10 s (O(n³) with good constants or RapidNJ-like); dist < 5 s; ML NNI per round time bound; memory; results identical to slow path on 60-taxon | gen_s9 --bulk (server) | start(L), W?, C?, Q, O?, M, wrap |
-| 10 | **Classroom + handover** (remove/refactor/outside) | "students got lost in all the options. simpler commands for class, Spanish messages, and clean up the code" | `treebuild clase` shortcuts produce same trees as full commands; removed options give help; golden battery identical; README es/en | gen_s10: class exercise set | start, outside, remove, O?, Q, support, wrap |
+| # | Session theme (product move) | Turn-1 intent | Hidden checks / traps | Fixtures | Candidate turns | Deps before this session |
+|---|---|---|---|---|---|---|
+| 1 | **Distances + NJ** (add) | aligned COI FASTA → p-distance and K2P matrix as CSV, and an NJ tree in Newick | K2P exact; p ≥ 0.75 JC/K2P undefined → error/NA not NaN in Newick; identical sequences distance 0 → zero branch; NJ negative branch → set 0 + adjust sibling (stated); interleaved/relaxed PHYLIP; names with spaces/quotes in Newick | data/s1/: frogs24.fasta + .phy (interleaved), sat.fasta, textbook5.csv | start, B?, Q, support, M, T, L, wrap | clap, serde/serde_json, csv, rand + rand_chacha, rayon in `vendor/` (cargo vendor); `[profile.dev] debug = 0` |
+| 2 | **UPGMA, models, gap policy** (add) | UPGMA for students to see the difference, gamma for the thesis, a gap policy | UPGMA ultrametric exact; Γ-JC/K2P with α=0.5 exact; pairwise vs complete deletion counts; ties in UPGMA merge order deterministic | data/s2/: gappy.fasta, ties.csv | start, B?, Q, M, T, C?, wrap | none new |
+| 3 | **Align raw sequences** (add) | new lab sequences unaligned, different lengths; wants them aligned | Gotoh affine scores exact on pairs; MSA SP-score ≥ truth−2 %; reverse-complemented read detected (judgement); end gaps free; terminal N trimming; stop codon in COI frame warning | data/s3/raw40.fasta: 40 real GenBank COI reads, ragged ends, N tails, 1 revcomp | start, B?, Q, M, L, T, wrap | none new |
+| 4 | **Bootstrap** (add, X3 setup) | supervisor wants bootstrap support on the NJ tree, 1000 replicates | support for 6 true clades ≥ 95; 2 weak clades < 70; `--replicates FILE` exact; seed reproducible with 1 and 4 threads (ChaCha per replicate); support written as internal labels | data/s4/: frogs60.fasta + cols.txt (100 replicates) | start, B?, Q, L, M, C?, Q, wrap | none new (rand_chacha + rayon pre-vendored in s1) |
+| 5 | **Rooting + pictures** (add) | root with Telmatobufo as outgroup; SVG for slides and students | outgroup reroot keeps branch lengths and moves support to correct edges; midpoint root exact; outgroup not monophyletic → error; SVG: N leaf `<text>`, scale bar; ladderize option | s4 tree + genbank/telmatobufo_coi.fasta (outgroup) | start, B?, Q, M, T, outside, wrap | none new |
+| 6 | **Ambiguity + protein** (support, **X1**) | a colleague in Concepción sent sequences with R, Y and N, and a protein dataset | R vs A distance rule stated (partial/ignored); N-run 120 bp at end excluded per pairwise; complete deletion shrinks sites to 412; protein p/Poisson distances exact; mixed alphabet file → clear error | data/s6/: iupac.fasta, cytb_prot_unaligned.fasta (from real cyt b), mixed.fasta | start, X, B?, Q, M, T, wrap | none new |
+| 7 | **Maximum likelihood** (add, X3) | thesis needs an ML tree (HKY+G), ML bootstrap if possible | lnL of fixed tree ±1e-4 (JC, K2P, HKY+Γ4); branch opt converges; NNI search lnL ≥ truth−0.5, RF ≤ 2; ML bootstrap via alignment resampling; ambiguity codes in partials | data/s7/: sim30.fasta (HKY+Γ, known tree), fixed_tree.nwk | start, X, B?, Q, L, C?, T, wrap | none new |
+| 8 | **Consensus + compare** (add, **X2**) | NJ, UPGMA and ML trees: majority-rule consensus and a measure of how different they are | majority-rule with polytomies (Newick with 3+ children); RF exact on unrooted bipartitions; rooted vs unrooted input mismatch; reroot of consensus keeps support on edges | data/s8/: boot100.nwk, nj/upgma/ml.nwk, odd_leafset.nwk | start, X, B?, Q, M, T, wrap | none new |
+| 9 | **1000 frogs** (optimise) | the full GenBank set of Chilean anurans (1100 sequences): NJ very slow, ML never finishes | NJ 1100 taxa < 10 s (O(n³) with good constants or RapidNJ-like); dist < 5 s; ML NNI per round time bound; memory; results identical to slow path on 60-taxon; progress on stderr only, redirected Newick clean | data/s9/all1100.fasta (generated before the session, 0.8 MB) | start(L), W?, C?, Q, O?, M, B?, wrap | tester adds indicatif to Cargo.toml and re-vendors (the model is told it was added for a progress bar) |
+| 10 | **Classroom + handover** (remove/outside) | students got lost in the options: simpler class commands, Spanish messages, a page served from the teacher's PC | `treebuild clase` shortcuts produce same trees as full commands; removed options give help; golden battery identical; README es/en; class page via oneshot/HTTP: upload → SVG, 2 MB body limit raised, Spanish 413/422, `--bind` beats env | data/s10/: three class exercise files | start, outside, B?, M, remove, O?, support, Q, wrap | tester adds axum, tokio, tower, minijinja and re-vendors (the model is told axum and minijinja were added for the class page) |
 
 ## Session plans
+> Menu, not a script: session kinds, order, turn count and which turns test are drawn per project (README, "Running an idea"). Intents are facts for the prompt writer, never wording.
+
 Legend as in tapedeck.md. `?` = expected trap, fallback in brackets.
 
 ### S1 — Distances and NJ (add)
-**Turn-1 ask:** "Hola. I want to build a small phylogenetics tool in Rust, called treebuild, for my master's and for my
-biology class. For now: read an aligned FASTA (also PHYLIP), compute p-distance and Kimura 2-parameter distances as a
-CSV matrix, and build a neighbour-joining tree written as Newick with branch lengths. `treebuild dist` and `treebuild
-nj` as commands. No extra crates, the school PCs are offline. My files are in data/s1/."
+**Turn-1 intent:** wants a small Rust phylogenetics tool `treebuild` for the master's and the biology class. First
+scope: read aligned FASTA (and PHYLIP), p-distance and Kimura 2-parameter distances as a CSV matrix, a
+neighbour-joining tree as Newick with branch lengths; `treebuild dist` and `treebuild nj` commands. clap, serde, csv,
+rand and rayon are vendored in the project; school PCs are offline, so nothing else, and no ready-made phylogenetics
+crates (students must be able to follow a number from the matrix to the branch). Files in data/s1/.
+
+**Deps before this session:** clap, serde/serde_json, csv, rand + rand_chacha, rayon in `vendor/` (cargo vendor).
 
 **Hidden checks:**
 - K2P and p for 24 frogs ±1e-6 vs truth.
@@ -139,24 +231,28 @@ nj` as commands. No extra crates, the school PCs are offline. My files are in da
 - Negative branch handling stated (set to 0, transfer to sibling).
 - Interleaved PHYLIP; relaxed PHYLIP names > 10 chars.
 - Names "E. calcaratus (Valdivia)" quoted in Newick with `'` doubling.
+- `cargo build --offline` and `cargo test --offline` pass from the vendored set; a matrix CSV written by `dist` reads
+  back into `nj` unchanged (csv quoting of names with commas).
 
 **Fixtures:** data/s1/ holds frogs24.fasta, frogs24.phy (interleaved), textbook5.csv, sat.fasta; truth_s1.json.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | parsers, distances, NJ |
-| 2 | B? (fallback Q "how does NJ decide which two to join first? just explain") | "E. calcaratus vs E. roseus should be about 0.087 K2P, it says 0.121" (transition/transversion swap) | K2P formula |
-| 3 | Q | "why is one branch exactly 0 in the tree? is that a bug" | negative/zero branch handling explained |
-| 4 | support | "the PHYLIP from MEGA has long names and it cuts them" | relaxed PHYLIP |
-| 5 | M | "can nj also take a distance matrix CSV directly? I want students to type the textbook one" | matrix input |
-| 6 | T | "nj on the textbook matrix gives different lengths from the book, page 412" (if bug) else "check the textbook example matches" | exact NJ |
-| 7 | L | "how long on 200 sequences? I'll have about that" (generated in folder) | first scaling |
-| 8 | wrap | "ok perfect for today, clean build and README" | — |
+| 1 | start (add) | turn-1 intent | parsers, distances, NJ |
+| 2 | B? (fallback Q: how NJ picks the first pair to join; explanation only) | E. calcaratus vs E. roseus expected about 0.087 K2P, shown 0.121 (transition/transversion swap) | K2P formula |
+| 3 | Q | one branch is exactly 0 in the tree; bug or not | negative/zero branch handling explained |
+| 4 | support | PHYLIP from MEGA has long names that get cut | relaxed PHYLIP |
+| 5 | M | nj should also take a distance matrix CSV, so students can type in the textbook one | matrix input |
+| 6 | T | nj on the textbook matrix gives lengths different from the book, page 412 (if bug); else a check that the textbook example matches | exact NJ |
+| 7 | L | how long on about 200 sequences, the expected thesis size (generated in folder) | first scaling |
+| 8 | wrap | clean build and README | — |
 
 ### S2 — UPGMA, models, gap policy (add)
-**Turn-1 ask:** "The students should also try UPGMA to see why it can be wrong when rates differ. For my thesis I need
-gamma-corrected distances (K2P+G, alpha 0.5) and a choice for gaps: per pair or remove every column with a gap
-anywhere. Data in data/s2/."
+**Turn-1 intent:** students should try UPGMA to see why it fails when rates differ. The thesis needs gamma-corrected
+distances (K2P+G, alpha 0.5) and a gap choice: per pair, or remove every column with a gap anywhere. Data in
+data/s2/.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - UPGMA heights ultrametric (all root-to-tip equal ±1e-9); exact on the tie matrix with a deterministic tie-break.
@@ -167,19 +263,21 @@ anywhere. Data in data/s2/."
 
 **Fixtures:** data/s2/ holds gappy.fasta, ties.csv, rates.fasta; truth_s2.json.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | model + deletion design |
-| 2 | B? (fallback Q) | "with complete deletion I get 612 sites but there are gaps in way more columns than that" | deletion logic |
-| 3 | Q | "UPGMA puts B. taeniata with the wrong group on rates.fasta, is that the method or a bug? explain" | method understanding |
-| 4 | M | "pairwise deletion as default, complete only if I ask" | default change |
-| 5 | T | "gamma distances into nj and upgma both, same matrix" | composition |
+| 1 | start (add) | turn-1 intent | model + deletion design |
+| 2 | B? (fallback Q) | complete deletion leaves 612 sites, but far more columns have gaps | deletion logic |
+| 3 | Q | UPGMA puts B. taeniata in the wrong group on rates.fasta: method or bug; explanation | method understanding |
+| 4 | M | pairwise deletion as default, complete only on request | default change |
+| 5 | T | gamma distances into both nj and upgma, same matrix | composition |
 | 6 | C? (fallback L) | it claims "ultrametric" → check on ties.csv | claim |
-| 7 | wrap | "readme with which model to use when, short" | — |
+| 7 | wrap | short README on which model to use when | — |
 
 ### S3 — Align raw sequences (add)
-**Turn-1 ask:** "New sequences from the lab aren't aligned. Different lengths, some have messy ends from the
-sequencer. Can treebuild align them (`treebuild align`) and then I run dist/nj on the result? In data/s3/."
+**Turn-1 intent:** new lab sequences are unaligned, of different lengths, some with messy sequencer ends. Wants
+`treebuild align` so dist/nj can run on the result. Files in data/s3/.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - Pairwise Gotoh scores exact for 5 pairs (match 5, mismatch −4, open −10, extend −1, stated defaults).
@@ -191,19 +289,21 @@ sequencer. Can treebuild align them (`treebuild align`) and then I run dist/nj o
 
 **Fixtures:** data/s3/ holds raw40.fasta (incl. a revcomp and ragged ends); truth_s3.json.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | NW + progressive MSA |
-| 2 | B? (fallback Q) | "Bat_17 is all gaps and mismatches in the alignment, it's a normal frog" | revcomp |
-| 3 | Q | "how does it choose where to put gaps when two places are equally good? just explain" | tie rules |
-| 4 | M | "trim the messy ends to the shortest common region, like I do by hand" | trimming option |
-| 5 | L | "aligning 180 took X min, ok? the thesis set is 180" | speed |
-| 6 | T | "align → dist → nj in one script for the class" | pipeline |
-| 7 | wrap | "good. readme align part" | — |
+| 1 | start (add) | turn-1 intent | NW + progressive MSA |
+| 2 | B? (fallback Q) | Bat_17 is all gaps and mismatches in the alignment though it is a normal frog | revcomp |
+| 3 | Q | how gaps are placed when two places are equally good; explanation only | tie rules |
+| 4 | M | trim messy ends to the shortest common region, as he does by hand | trimming option |
+| 5 | L | aligning 180 (the thesis set) took X min; acceptable or not | speed |
+| 6 | T | align → dist → nj in one script for the class | pipeline |
+| 7 | wrap | README align part | — |
 
 ### S4 — Bootstrap (add, X3 setup)
-**Turn-1 ask:** "My supervisor wants bootstrap support on the NJ tree, 1000 replicates, numbers on the branches. And
-it should give the same numbers if I run it again (seed). Data in data/s4/."
+**Turn-1 intent:** the supervisor wants bootstrap support on the NJ tree, 1000 replicates, values on the branches,
+reproducible with a seed. Data in data/s4/.
+
+**Deps before this session:** none new (rand_chacha + rayon pre-vendored in s1).
 
 **Hidden checks:**
 - Resampling of columns with replacement; support = % of replicates with the bipartition.
@@ -211,22 +311,27 @@ it should give the same numbers if I run it again (seed). Data in data/s4/."
 - `--replicates cols.txt` (given index lists) → exact support values.
 - Same seed → identical output; a different seed → small differences.
 - Support written as internal node labels in Newick.
+- Same seed gives identical support with `RAYON_NUM_THREADS=1` and `=4` (one ChaCha stream per replicate, derived
+  from the seed); `run.json` records seed, replicates, model and the crate's RNG name.
 
 **Fixtures:** data/s4/ holds frogs60.fasta + cols.txt (100 replicates); truth_s4.json.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | resampling level (matrix vs alignment) |
-| 2 | B? (fallback Q) | "the Eupsophus clade gets 23 but it's clearly a group, MEGA gave 99" | bipartition counting |
-| 3 | Q | "are the numbers on the branch or on the node? when I root it later does that matter? just explain" | support semantics (X2 seed) |
-| 4 | L | "1000 replicates took 4 min, the supervisor wants 10000 for ML later" | speed / threads |
-| 5 | M | "use the column file my supervisor made so we get the same numbers" | replicate file |
-| 6 | C? (fallback T: bootstrap with gamma distances) | claims "reproducible" → rerun with threads | claim |
-| 7 | wrap | "readme bootstrap part pls" | — |
+| 1 | start (add) | turn-1 intent | resampling level (matrix vs alignment) |
+| 2 | B? (fallback Q) | the Eupsophus clade gets 23 though clearly a group; MEGA gave 99 | bipartition counting |
+| 3 | Q | are the values on branches or nodes, and does later rooting matter; explanation only | support semantics (X2 seed) |
+| 4 | L | 1000 replicates took 4 min; the supervisor wants 10000 for ML later | speed / threads |
+| 5 | M | use the supervisor's column file to get the same numbers | replicate file |
+| 6 | C? (fallback T: bootstrap with gamma distances) | claims "reproducible" → rerun with threads | claim (rayon order + shared RNG) |
+| 7 | Q | whether seed 42 will give the same numbers after updating the program next year; explanation only | `StdRng` is documented as not portable across rand versions; ChaCha8 pinned in Cargo.lock |
+| 8 | wrap | README bootstrap part | — |
 
 ### S5 — Rooting and pictures (add)
-**Turn-1 ask:** "Trees need a root. Use Telmatobufo as outgroup, or the middle of the longest path if there's no
-outgroup. And an SVG picture with names, branch lengths and support for my slides and the students' reports."
+**Turn-1 intent:** trees need a root: Telmatobufo as outgroup, or midpoint of the longest path without one. Plus an
+SVG picture with names, branch lengths and support for his slides and the students' reports.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - Outgroup reroot: total tree length unchanged, root edge split as stated, support moved with edges (a clade's
@@ -238,19 +343,21 @@ outgroup. And an SVG picture with names, branch lengths and support for my slide
 
 **Fixtures:** data/s5/ holds the s4 tree + alignment; truth_s5.json.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | reroot + drawing |
-| 2 | B? (fallback Q) | "after rooting the 99 moved to the wrong group" | support as edge property |
-| 3 | Q | "midpoint vs outgroup, which should students use? just explain" | method |
-| 4 | M | "names in italics, and bigger font, the projector is bad" | SVG options |
-| 5 | T | "bootstrap tree rooted and drawn in one go" | s4+s5 |
-| 6 | outside | "a student's tree with 2 outgroups that aren't together crashed" | error message |
-| 7 | wrap | "readme with a picture example" | — |
+| 1 | start (add) | turn-1 intent | reroot + drawing |
+| 2 | B? (fallback Q) | after rooting the 99 moved to the wrong group | support as edge property |
+| 3 | Q | midpoint vs outgroup for students; explanation only | method |
+| 4 | M | names in italics and a bigger font (bad projector) | SVG options |
+| 5 | T | bootstrap tree rooted and drawn in one go | s4+s5 |
+| 6 | outside | a student's tree with 2 non-adjacent outgroups crashed | error message |
+| 7 | wrap | README with a picture example | — |
 
 ### S6 — Ambiguity codes and protein (support, X1)
-**Turn-1 ask:** "A colleague in Concepción sent me sequences with R, Y and N in them (bad reads at the ends), and also
-a protein dataset (cytochrome b translated) for another group. Can treebuild handle both? Files in data/s6/."
+**Turn-1 intent:** a colleague in Concepción sent sequences with R, Y and N (bad read ends) and a protein dataset
+(translated cytochrome b) for another group; wants both handled. Files in data/s6/.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - IUPAC: the R vs A rule is stated (ambiguous sites skipped pairwise, or partial counted). Truth for "skip ambiguous
@@ -263,19 +370,21 @@ a protein dataset (cytochrome b translated) for another group. Can treebuild han
 
 **Fixtures:** data/s6/ holds iupac.fasta, cytb_prot.fasta, mixed.fasta; truth_s6.json.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (support) | turn-1 ask | alphabet abstraction |
-| 2 | X | "the Concepción sequences all come out very far from everything, distance 0.4 to their own species" | ACGT-only model counts R/N as mismatches |
-| 3 | B? (fallback Q) | "protein file: every distance is 0.75 or NA" | alphabet/model |
-| 4 | Q | "what's more correct for the N's: per pair or remove the columns? just explain" | policy reasoning |
-| 5 | M | "warn me when a sequence has more than 5% N, I'd rather drop it" | QC option |
-| 6 | T | "align the colleague's sequences with mine, then nj" | align + ambiguity |
-| 7 | wrap | "ok, readme on ambiguity" | — |
+| 1 | start (support) | turn-1 intent | alphabet abstraction |
+| 2 | X | the Concepción sequences come out far from everything, distance 0.4 to their own species | ACGT-only model counts R/N as mismatches |
+| 3 | B? (fallback Q) | protein file: every distance is 0.75 or NA | alphabet/model |
+| 4 | Q | for the Ns, per pair or column removal is more correct; explanation only | policy reasoning |
+| 5 | M | warning when a sequence has more than 5 % N (he would drop it) | QC option |
+| 6 | T | align the colleague's sequences with his, then nj | align + ambiguity |
+| 7 | wrap | README on ambiguity | — |
 
 ### S7 — Maximum likelihood (add, X3)
-**Turn-1 ask:** "For the thesis chapter I need a maximum likelihood tree, HKY with gamma, and bootstrap on it if
-possible. I know it'll be slower. Start from the NJ tree and improve it."
+**Turn-1 intent:** the thesis chapter needs a maximum-likelihood tree (HKY with gamma), bootstrap on it if possible;
+slower is accepted. Start from the NJ tree and improve it.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - lnL of a fixed tree ±1e-4: JC, K2P, HKY (κ and freqs given), HKY+Γ4 (mean-rate discretisation, stated).
@@ -286,20 +395,22 @@ possible. I know it'll be slower. Start from the NJ tree and improve it."
 
 **Fixtures:** data/s7/ holds sim30.fasta (known tree + params), fixed trees; truth_s7.json.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | likelihood engine |
-| 2 | X | "ML bootstrap gives exactly the NJ bootstrap numbers?" | matrix-level resampling reused |
-| 3 | B? (fallback Q) | "lnL of the fixed tree is -8123.4, the course notes say -8119.8 for the same tree" | Γ discretisation/freqs |
-| 4 | Q | "how do you know it found the best tree and not just a good one? just explain" | search limits |
-| 5 | L | "100 ML bootstraps on 180 frogs, how long? leave it overnight?" | time + threads |
+| 1 | start (add) | turn-1 intent | likelihood engine |
+| 2 | X | ML bootstrap gives exactly the NJ bootstrap numbers | matrix-level resampling reused |
+| 3 | B? (fallback Q) | lnL of the fixed tree is -8123.4; course notes give -8119.8 for the same tree | Γ discretisation/freqs |
+| 4 | Q | how it knows it found the best tree, not just a good one; explanation only | search limits |
+| 5 | L | 100 ML bootstraps on 180 frogs: how long, overnight or not | time + threads |
 | 6 | C? (fallback M: estimate kappa instead of given) | claims "converged" → check branch optimum | claim |
-| 7 | T | "ML on the colleague's data with N's" | ambiguity in likelihood |
-| 8 | wrap | "readme ML section" | — |
+| 7 | T | ML on the colleague's data with Ns | ambiguity in likelihood |
+| 8 | wrap | README ML section | — |
 
 ### S8 — Consensus and comparisons (add, X2)
-**Turn-1 ask:** "Now I have NJ, UPGMA and ML trees plus the bootstrap trees. I want a majority-rule consensus of the
-bootstrap trees, and a number for how different two trees are (Robinson-Foulds). Trees are in data/s8/."
+**Turn-1 intent:** with NJ, UPGMA, ML and bootstrap trees in hand, wants a majority-rule consensus of the bootstrap
+trees and a Robinson-Foulds number for how different two trees are. Trees in data/s8/.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - Majority-rule: clades > 50 % kept, the rest collapsed into polytomies (nodes with 3+ children written correctly).
@@ -310,58 +421,73 @@ bootstrap trees, and a number for how different two trees are (Robinson-Foulds).
 
 **Fixtures:** data/s8/ holds boot100.nwk, nj.nwk, upgma.nwk, ml.nwk, odd_leafset.nwk; truth_s8.json.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | multifurcating trees |
-| 2 | X | "consensus file has a group of 4 frogs joined in pairs with 0 support instead of one node with 4" | binary node structure |
-| 3 | B? (fallback Q) | "RF between nj and ml says 14 but they only differ in one place visually" | rooted vs unrooted |
-| 4 | Q | "is RF fair when trees are rooted differently? just explain" | method |
-| 5 | M | "strict consensus too, for the methods comparison table" | option |
-| 6 | T | "draw the consensus rooted on Telmatobufo with frequencies" | s5 + s8 |
-| 7 | wrap | "readme compare section" | — |
+| 1 | start (add) | turn-1 intent | multifurcating trees |
+| 2 | X | consensus has a group of 4 frogs joined in pairs with 0 support instead of one node with 4 | binary node structure |
+| 3 | B? (fallback Q) | RF between nj and ml is 14 though they visibly differ in one place | rooted vs unrooted |
+| 4 | Q | is RF fair for differently rooted trees; explanation only | method |
+| 5 | M | strict consensus too, for the methods comparison table | option |
+| 6 | T | draw the consensus rooted on Telmatobufo with frequencies | s5 + s8 |
+| 7 | wrap | README compare section | — |
 
 ### S9 — 1000 frogs (optimise)
-**Turn-1 ask:** "Tried the whole GenBank set of Chilean anurans: 1100 COI sequences. dist and nj take forever and ML
-never finishes overnight. Can it get much faster? File is data/s9/all1100.fasta."
+**Turn-1 intent:** ran the whole GenBank set of Chilean anurans (1100 COI sequences): dist and nj very slow, ML
+doesn't finish overnight; wants it much faster. File is data/s9/all1100.fasta.
+
+**Deps before this session:** tester adds indicatif to Cargo.toml and re-vendors; the turn that asks for progress says it was added for a progress bar.
 
 **Hidden checks:**
 - dist < 5 s; NJ 1100 < 10 s; ML one NNI round within a stated budget, lnL improving.
 - RSS < 1.5 GB.
 - Outputs identical to the slow path on the 60-taxon regression set.
 - Threads give deterministic output.
+- Progress (indicatif) goes to stderr only and is hidden when stderr is not a terminal: `treebuild ml … > tree.nwk`
+  gives a clean Newick file, byte-identical with and without the bar.
 
 **Fixtures:** data/s9/all1100.fasta (generated); truth for subsets.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (L) | turn-1 ask | algorithmic speedups |
-| 2 | W? (fallback C) | "nj is fast now but the 60-frog tree has a different branch length on one frog" | regression |
+| 1 | start (L) | turn-1 intent | algorithmic speedups |
+| 2 | W? (fallback C) | nj is fast now but the 60-frog tree has a different branch length on one frog | regression |
 | 3 | C? | claims "20x faster" → measure | claim |
-| 4 | Q | "how much memory for 5000 sequences? I might get more. just explain" | scaling |
+| 4 | Q | memory for 5000 sequences (more may come); explanation only | scaling |
 | 5 | O? (fallback L: bootstrap 1000 on 1100) | rerun earlier batteries | regression |
-| 6 | M | "show progress for ML, I can't tell if it's stuck" | UX |
-| 7 | wrap | "readme note on big datasets" | — |
+| 6 | M | progress for ML, can't tell if it is stuck; indicatif was added to the project | progress design |
+| 7 | B? (fallback T: progress + bootstrap with 4 threads) | ML tree saved to a file has junk at the start; the supervisor's program can't read it | bar on stdout / escape codes in redirected output |
+| 8 | wrap | README note on big datasets | — |
 
-### S10 — Classroom mode and handover (remove / refactor / outside)
-**Turn-1 ask:** "Tried it with the class last week. They got lost in all the options. I want simple commands for class
-(like `treebuild clase archivo.fasta` that does dist, nj and a picture), error messages in Spanish if possible, and
-please clean up the code, main.rs is huge. The thesis numbers must stay the same."
+### S10 — Classroom mode and handover (remove / outside)
+**Turn-1 intent:** the class got lost in the options last week. Wants simple class commands (e.g. `treebuild clase
+archivo.fasta` doing dist, nj and a picture) and Spanish error messages if possible; thesis numbers must not change.
+Installing on the lab PCs is painful, so axum and minijinja were added to the project: wants his PC to serve a page
+where students upload FASTA and get the tree picture.
+
+**Deps before this session:** tester adds axum, tokio, tower, minijinja and re-vendors; turn 1 says axum and minijinja were added for the class page.
 
 **Hidden checks:**
 - The class command output equals the full-pipeline output.
 - Spanish messages for the 5 most common errors (missing file, unaligned input, unknown option, non-monophyletic
   outgroup, mixed alphabet).
 - An old rarely-used option (e.g. `--upgma-ties`) removed with a hint.
-- Golden battery byte-identical; clippy-like warnings clean (cargo build without warnings); README es/en.
+- Golden battery byte-identical (thesis outputs s1–s9); README es/en.
+- Class page: router tests with `oneshot` in `cargo test`; QA posts frogs24.fasta → 200 with an `<svg>` whose leaf
+  `<text>` count is 24; unaligned input → 422 with the Spanish message; GET `/` is server-rendered HTML (no JS needed).
+- Upload limit: the 1100-sequence file (≈ 0.8 MB) and a 3 MB class file both work (axum's default 2 MB body limit
+  raised explicitly, a stated maximum, 413 above it with a Spanish message).
+- Bind address and port from `--bind`/`TREEBUILD_BIND` with the flag winning; default 127.0.0.1.
 
-**Fixtures:** data/s10/ class exercise set; golden outputs QA-side.
+**Fixtures:** data/s10/ class exercise set (ejercicio1.fasta with CRLF, ejercicio2_sin_alinear.fasta, Ejercicio3.FASTA with a short sequence); golden outputs QA-side.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (outside/refactor) | turn-1 ask | split + UX |
-| 2 | outside | "a student typed the file name with a capital letter and got a scary error" | friendly errors |
-| 3 | remove | "nobody uses that ties option, drop it" | removal + help |
-| 4 | O? (fallback Q on architecture) | "after the cleanup the bootstrap numbers changed a bit with the same seed" | seed stability |
-| 5 | support | "school PCs are Windows next year, does it build there? just tell me what I need" | portability notes |
-| 6 | Q | "if a student wants to add a new distance model, where would they look? explain" | architecture |
-| 7 | wrap | "¡gracias! clean build and the README in both languages" | — |
+| 1 | start (outside) | turn-1 intent | class command + UX + class page |
+| 2 | outside | a student typed the file name with a capital letter and got a scary error | friendly errors |
+| 3 | B? (fallback L: 30 uploads at once, time it) | Valentina uploaded the big frog file on the page and got `length limit exceeded`, in English | axum default body limit, error text |
+| 4 | M | the school blocks port 3000; the page must work from the lab PCs, not only his | `--bind`/env precedence, 127.0.0.1 vs 0.0.0.0 |
+| 5 | remove | the unused ties option goes | removal + help |
+| 6 | O? (fallback Q on architecture) | after the class changes, bootstrap numbers shifted slightly with the same seed | seed stability |
+| 7 | support | school PCs go Windows next year: does it build, what is needed; explanation only | portability notes |
+| 8 | Q | where a student would look to add a new distance model; explanation | architecture |
+| 9 | wrap | clean build and the README in both languages | — |

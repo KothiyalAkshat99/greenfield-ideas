@@ -1,20 +1,103 @@
-# spicelet — small SPICE-like circuit simulator for a makerspace class (C++17, std only, CMake, offline)
+# spicelet — small SPICE-like circuit simulator for a makerspace class (C++20, CMake + Ninja, vendored fmt/CLI11/json/doctest, Eigen as test oracle, SDL2 waveform viewer from s4 with windowless software-surface snapshots, offline)
 
 **Domain:** electronics / hardware education · **Depth:** 5/5
 
-**Persona:** Ravi, 45, electronics hobbyist and former telecom technician in Pune. He teaches an evening class
-"Practical Analog" at a makerspace: 12 adults, mostly on old Linux laptops.
-- LTspice is Windows-only (Wine is flaky on those laptops), and ngspice packages are not on the laptops, which are
-  offline in the class room.
-- He wants a small simulator the students can run on netlists he writes, that prints numbers he can check against
-  hand calculations and his bench measurements.
-- He knows circuits deeply and C++ a little. Writes compactly, often pastes a netlist snippet and a measured value.
+**Persona:** Ravi, 45, senior embedded DSP engineer at a telecom equipment maker in Pune, India. He teaches an evening
+"Practical Analog" class at a makerspace: twelve adults on old offline Linux laptops, where LTspice under Wine is
+flaky. He wants a small simulator for netlists he writes, printing numbers he can check against hand calculations and
+bench measurements. Strong C and C++ for firmware, new to sparse solvers and Newton iteration. He doubts any result
+that disagrees with his bench, and he wants to know which one is wrong.
 
 **Why not an existing tool:**
-- ngspice is great but big, and its install is out of reach on the class laptops.
+- ngspice is great but big, and its install is out of reach on the offline class laptops.
 - LTspice is Windows; Qucs needs Qt.
 - He also wants teaching features (show the operating point of every node in a CSV, explain convergence) and to grow
   it with the class's projects: a buck converter, a transistor amplifier, an RC filter lab.
+
+## Stack
+
+**Language / toolchain:** C++20, g++ 13, CMake 3.28 + Ninja. Tests via doctest, run with `ctest`.
+
+| Library | Why (one line) | Vendored as | From |
+|---|---|---|---|
+| fmt 11 | locale-independent number formatting for the CSV (`{:.9g}`), so a student laptop's locale never changes output | `third_party/fmt` (add_subdirectory, EXCLUDE_FROM_ALL) | s1 |
+| CLI11 2.x | `run`, `--script`, later `view` subcommands and typed options; header-only | `third_party/CLI11.hpp` | s1 |
+| doctest 2.4 | unit tests for the lexer, stamps and the LU next to the code | `third_party/doctest.h` | s1 |
+| Eigen 3.4 (test only) | dense/sparse reference solves inside the doctest suite, an oracle for spicelet's own LU; never linked into the `spicelet` binary | `third_party/eigen` (Eigen/ headers only) | s1 |
+| nlohmann/json 3.12 | `--results res.json` for Ravi's lab-sheet script: `.step`/`.meas` results, one object per step | `third_party/json.hpp` | s9 (pre-vendored in s1) |
+| SDL2 (system) | `spicelet view`: a scope-like waveform window for transient/AC results; `--snapshot` renders into a window-less software surface for checks | pkg-config `sdl2` (SDL 2.30) | s4 |
+
+**Kept hand-written (the measurable core):** the netlist lexer/parser, MNA stamping, the sparse LU, Newton with
+limiting and gmin/source stepping, the companion models, breakpoints and LTE step control, complex AC, `.meas`/`.step`.
+Eigen's solvers are deliberately NOT used in the simulator, and Ravi says why in s1: the students read the solver, so
+it has to be spicelet's own. No ngspice/KLU/SuiteSparse. Libraries carry only plumbing (CLI, formatting, tests, results file,
+the viewer window).
+
+**System libraries (pkg-config):** SDL2 (from s4, viewer only; a CMake option `SPICELET_VIEWER=OFF` builds without it
+from s10).
+
+**SDL in the session environment:** `SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy` are set for every
+session (without them SDL falls back to an offscreen driver and prints EGL warnings). There is no GPU renderer and no
+SDL_ttf: the viewer draws axis labels with its own small bitmap font, and `--snapshot` renders through
+`SDL_CreateRGBSurfaceWithFormat` + `SDL_CreateSoftwareRenderer` (no window), which gives identical pixels every run.
+
+**Vendoring:** C++ recipe (see README, "Stacks and offline dependencies"): release sources/single headers in `third_party/` (fmt release without
+doc/test, Eigen 3.4 `Eigen/` folder only), `add_subdirectory` for fmt and INTERFACE targets for the headers, no
+FetchContent. `third_party/` and `build/` are gitignored; `third_party/` is delivered alongside the project.
+
+**Growth set:** s1 vendors fmt, CLI11, doctest, Eigen and json.hpp (json is not used before s9, but nothing can be added
+mid-session and the lab-sheet output is likely). s4 adds nothing to vendor: SDL2 is a system library (Ravi points out it is already on the
+laptops). No later additions planned.
+
+**Size:** `third_party/` ≈ 9 MB (fmt ≈ 2.5 MB, Eigen headers ≈ 5 MB / ~400 files, the three single headers ≈ 1.5 MB),
+gitignored. Tracked repo < 3 MB: netlists are text; truth JSON is small; the 10k/50k ladders of s9 are generated by
+`gen_s9.py`, not committed.
+
+## Feasibility
+
+**Verdict: FIX**, checked 2026-12-07.
+
+| Criterion | Result | Note |
+|---|---|---|
+| Build offline | PASS | fmt/CLI11/doctest/Eigen/json are plain sources in `third_party/`; SDL2 2.30 is a system library found via pkg-config (`pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)` proven on a 4-core machine) |
+| Run offline | PASS | local netlists and CSV only; the viewer runs with `SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy` |
+| Assets obtainable | PASS | every netlist is written by us (incl. the LTspice-style exports and the model cards); bench and scope CSVs are synthetic |
+| Testable objectively | FIX | truth from our own reference MNA solver (Newton + pnjlim, trapezoidal, complex AC) and closed forms; snapshot checks changed to the proven windowless software-surface recipe (pixel-exact, no window, no GPU) |
+| Size | PASS | tracked repo < 3 MB; netlists are text; the 10k/50k ladders are generated at session time |
+| Growth | FIX | s10's stamped "tidy the code" refactor replaced by Sunita's netlists + the end-of-term student issue list (support / reliability / remove), which is what a teaching term actually produces |
+| Vendored weight | PASS | `third_party/` ≈ 9 MB, SDL2 from the system |
+
+**Fixes applied:**
+- Viewer checks: `--snapshot` must render into a window-less software surface (`SDL_CreateRGBSurfaceWithFormat` +
+  `SDL_CreateSoftwareRenderer`) and write BMP; QA hashes the image across two runs and probes trace rows. The
+  "no display" check now uses an explicitly unavailable driver (`SDL_VIDEODRIVER=x11` with `DISPLAY` unset), since the
+  dummy driver "works". SDL env vars added to Stack and the guards.
+- Numbers aligned with the reference: LED 1.919 V at 9.94 mA (Is 1e-18, N 2.0, Rs 1.5); CE gain ≈ −199; the buck is
+  47 µH / 100 µF / 10 Ω (Vout 5.07 V mean, 9.2 mV pp); s3 has 5 netlists; s8's rescue set is latch / Schmitt /
+  Darlington.
+- s7 buck_v2 (ideal diode) is a one-line QA edit of buck.cir at session time; s4 gains the scope CSV
+  (`bench/rc_charge_scope.csv`) for the "compare with the scope" turn.
+- s10 reshaped (see S10); the UTF-16LE LTspice export is the first support case.
+
+## Assets
+
+**Where the persona keeps it:** `circuits/sN/` in the project (Ravi writes the lab netlists there before class),
+`bench/` for his multimeter and scope exports, Sunita's exports in `circuits/s10/`.
+**Local set:** a QA-side asset set, samples 0.34 MB in 47 files, truth 0.24 MB.
+
+| Material | Source / licence | Size | Sessions / checks |
+|---|---|---|---|
+| 47 lab netlists in `circuits/s1`–`s9` (linear DC traps, sweeps and controlled sources, diodes/LED/1 kV, transients, filters, op-amp macromodel subckts, buck, BJTs + 3 hard OPs, `.meas`/`.step`); some CRLF | written by us (our generator), own work | 30 KB | s1–s9 |
+| Sunita's two LTspice-style exports: UTF-16LE + BOM + CRLF with `Rser=`/`.backanno`; cp1252 with `µ`, missing `.lib`/`.inc`, `PULSE(...)` | written by us in the export style (no LTspice output copied) | 1 KB | s10 |
+| `bench/lab1_measured.csv` (multimeter, ±2 % scatter), `bench/rc_charge_scope.csv` (scope export, τ 4 % off) | generated, seed 2718 | 0.12 MB | s1 B turn, s4 scope comparison |
+
+**Generated at session time (not stored):** the s9 10,000/50,000-section RC ladders (our ladder generator, closed-form DC
+check printed), buck_v2 for s7.
+**Truth:** per-netlist JSON from our reference solver (rel 1e-6 linear, 1e-5 diodes, 1e-4 BJTs) and closed forms (RC/RL/
+RLC/UIC samples, RC/Sallen-Key Bode, `.meas` values); buck mean/ripple from a 20 ns trapezoidal run; expected
+errors named per netlist.
+**Gaps / synthesised stand-ins:** no measured silicon; bench files are synthetic. The BJT reference is Ebers–Moll
+transport without Early effect (the s8 model card sets no Vaf), within "Gummel–Poon-lite".
 
 ## Product thinking
 
@@ -37,6 +120,7 @@ match hand analysis and the bench.
 - `Solver`: sparse LU with pivoting, Newton loop with limiting.
 - `Waveform` output: CSV of time/freq vs probes.
 - `Measure`.
+- `Viewer` (s4): reads a waveform result and draws traces/cursors in an SDL2 window or an offscreen snapshot.
 
 **What makes it grow over months.** The class syllabus (DC → diodes → transients → filters → op-amps → switching →
 transistors). Student projects push size and nonlinearity. Ravi's lab sheets need `.meas` and `.step`. Colleagues send
@@ -57,17 +141,23 @@ LTspice netlists.
 
 **Done at month 10.** `spicelet` runs OP/DC/TRAN/AC on netlists with R/L/C, all controlled sources, diodes and BJTs,
 subcircuits with params (op-amp macromodels), adaptive transient for switching converters, `.meas` and `.step` for lab
-sheets, LTspice netlist dialect, clear convergence/singularity diagnostics, 10k-node circuits in seconds, and a class
-README.
+sheets (CSV and a JSON results file), a scope-like SDL2 waveform viewer with a headless snapshot mode, LTspice netlist
+dialect, clear convergence/singularity diagnostics, 10k-node circuits in seconds, an Eigen-checked doctest suite, and
+a class README.
 
 **Prompt guards.**
-- Netlists are in `circuits/sN/` before each chat. Turn 1: "the lab netlists are in circuits/".
-- Bug prompts paste the netlist lines and the expected value inline.
-- Q turns end with "just explain for now".
+- Netlists are in `circuits/sN/` before each chat; turn 1 says where they are.
+- Bug prompts carry the netlist lines and the expected value inline.
+- Q turns ask for an explanation only, no code changes yet.
+- Turn 1 of s1 names the vendored set in `third_party/` (fmt, CLI11, doctest, Eigen, json header) and that Eigen is
+  only for checking the solver in tests. The environment sets the offline variables from the README's
+  offline-dependencies note. No prompt ever asks to install or download anything.
+- From s4 the session sets `SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy`; prompts never ask to open a real window
+  and check through `--snapshot`.
 
-**Product over months:** linear DC → sweeps + controlled sources → diodes (clash) → transient → AC → subcircuits +
+**Product over months:** linear DC → sweeps + controlled sources → diodes (clash) → transient + waveform viewer → AC → subcircuits +
 op-amps → switching converters, adaptive step (clash) → BJTs + convergence aids → lab-sheet `.meas`/`.step` + speed →
-LTspice dialect, simplify, handover.
+LTspice dialect + the end-of-term student issues.
 
 **Planted clashes (X):**
 - **X1 (s1–s2 → s3): one-shot linear solve vs Newton.** With only linear elements, the natural design assembles G
@@ -96,32 +186,41 @@ LTspice dialect, simplify, handover.
 - `spicelet run NETLIST.cir` prints the OP CSV (node, V) and branch currents.
 - `.dc`/`.tran`/`.ac` cards write CSV to stdout or `-o`.
 - `spicelet --script FILE` (load, op, sweep, tran, ac, print).
-- Later `.meas` results as CSV lines.
+- Later `.meas` results as CSV lines, and `--results FILE.json` (s9).
+- `spicelet view RESULT.csv --snapshot OUT.bmp [--from T --to T]` renders the viewer into a
+  window-less software surface (`SDL_VIDEODRIVER=dummy`): QA hashes two runs (identical bytes) and checks image size
+  and trace pixel extents against the CSV.
+- `ctest --test-dir build` must pass, including the Eigen-oracle LU tests.
 
 ## Roadmap
 
-| # | Session theme (product move) | Turn-1 sketch | Hidden checks / traps | Fixtures | Planned turn mix |
-|---|---|---|---|---|---|
-| 1 | **Linear DC** (add) | "netlist with resistors and sources → every node voltage and source current as CSV" | MNA with V sources; suffixes 1m vs 1meg, 4k7, 10uF; continuation `+`; floating node → named error; V-source loop → named error; ground "0"/"GND"; current source direction; 200-resistor ladder exact | gen_s1: 12 netlists + truth | start, B?, Q, support, M, L, T, wrap |
-| 2 | **Sweeps + controlled sources** (add) | "sweep a source (.dc), and the 4 controlled sources for the op-amp-as-VCVS lesson" | .dc nested sweeps; E/G/F/H stamps (F/H need controlling V-source current); sweep with step not dividing range; current probes I(V1) sign convention stated | gen_s2 | start, B?, Q, M, T, C?, wrap |
-| 3 | **Diodes and LEDs** (add, **X1**) | "diode lab: half-wave, LED with resistor, zener-ish clamp. need .model D with Is, N, Rs" | Newton converges on all; LED forward ~1.9 V at 10 mA (Is, N given); reverse-biased → tiny current not NaN; limiting needed for 1 kV source case; non-convergence reported with node; .dc diode curve smooth | gen_s3 | start, X, B?, Q, M, L, T, wrap |
-| 4 | **Transient** (add) | ".tran for RC charge, RL, and RLC ringing; PULSE and SIN sources" | BE vs trapezoidal (trap ringing on step into RLC); RC τ exact within 0.5 %; initial conditions (UIC, .ic); PULSE edges not missed at given step; output grid | gen_s4 | start, B?, Q, M, T, C?, wrap |
-| 5 | **AC analysis** (add, **X3**) | "filter lab: frequency response, dB and phase, decade sweep" | complex MNA; RC -3 dB at 1/(2πRC) ±0.5 %; Sallen-Key Q peaking; AC with diode biased at OP (small-signal rd); `.ac dec 20 10 1meg`; phase unwrapping stated | gen_s5 | start, X, B?, Q, M, T, wrap |
-| 6 | **Subcircuits + op-amps** (add) | ".subckt for op-amp macromodels, with params, nested" | node name scoping (X1.3 vs 3); params with defaults + expressions `{2*R}`; nested subckt; opamp macromodel (gain, pole, rails via diodes) inverting amp gain −10 ±0.1 %; saturation at rails | gen_s6 | start, B?, Q, M, T, L, wrap |
-| 7 | **Switching converters** (add, **X2**) | "a student's buck converter: 12 V → 5 V, 100 kHz PWM switch, inductor, diode. it should show the ripple" | breakpoints at PULSE edges; LTE control; voltage-controlled switch model (S); steady-state Vout 5.0 ±2 %; ripple current ±5 %; runtime for 5 ms < 3 s; fixed-step result differs (duty error) | gen_s7 | start, X, B?, Q, L, C?, T, wrap |
-| 8 | **Transistors + convergence** (add/reliability) | "BJT bias and a common-emitter amp. and some student circuits just say 'no convergence'" | Ebers-Moll/Gummel-Poon-lite exact vs reference OP; CE gain at AC; gmin stepping + source stepping rescue 3 planted hard circuits (latch, Schmitt trigger OP); messages name the trouble node | gen_s8 | start, B?, Q, reliability, T, W?, wrap |
-| 9 | **Lab sheets + big circuits** (add/optimise) | ".meas for rise time and ripple, .step for R values, and a 10,000-section RC ladder for the transmission line lesson is too slow" | .meas TRIG/TARG, MAX, AVG, WHEN exact; .step param list/lin/dec; 10k-node OP < 1 s, tran 1000 steps < 20 s (sparse LU); results identical to dense on small | gen_s9 | start, L, B?, Q, M, T, C?, wrap |
-| 10 | **LTspice netlists + handover** (support/remove/refactor) | "another teacher uses LTspice, her exported .net files fail. also drop the old dense solver option and tidy the code" | LTspice dialect: `Rser=` on caps/inductors, `.backanno`, `µ` char, `.lib` references (missing → clear error), `.inc`; removed option message; golden battery identical | gen_s10 | start, support, remove, O?, Q, outside, wrap |
+| # | Session theme (product move) | Turn-1 intent | Hidden checks / traps | Fixtures | Candidate turns | Deps before this session |
+|---|---|---|---|---|---|---|
+| 1 | **Linear DC** (add) | netlist with resistors and sources in, every node voltage and source current out as CSV | MNA with V sources; suffixes 1m vs 1meg, 4k7, 10uF; continuation `+`; floating node → named error; V-source loop → named error; ground "0"/"GND"; current source direction; 200-resistor ladder exact | gen_s1: 12 netlists + truth | start, B?, Q, support, M, L, T, wrap | fmt, CLI11, doctest, Eigen (test only), json.hpp in `third_party/` |
+| 2 | **Sweeps + controlled sources** (add) | `.dc` source sweeps plus the four controlled sources for the lesson that models an op-amp as a VCVS | .dc nested sweeps; E/G/F/H stamps (F/H need controlling V-source current); sweep with step not dividing range; current probes I(V1) sign convention stated | gen_s2 | start, B?, Q, M, T, C?, wrap | none new |
+| 3 | **Diodes and LEDs** (add, **X1**) | diode lab (half-wave, LED with resistor, zener-like clamp); needs `.model D` with Is, N, Rs | Newton converges on all; LED 1.919 V at 9.94 mA (Is, N, Rs given); reverse-biased → tiny current not NaN; limiting needed for 1 kV source case; non-convergence reported with node; .dc diode curve smooth | gen_s3 | start, X, B?, Q, M, L, T, wrap | none new |
+| 4 | **Transient + waveform viewer** (add) | `.tran` for RC charge, RL and RLC ringing with PULSE and SIN sources, plus a scope-like viewer | BE vs trapezoidal (trap ringing on step into RLC); RC τ exact within 0.5 %; initial conditions (UIC, .ic); PULSE edges not missed at given step; output grid; `view --snapshot` via a window-less software surface: identical bytes on two runs, trace min/max rows match CSV ±1 px; no usable video driver → clear message, exit 2 | gen_s4 | start, B?, Q, M, T, C?, support, wrap | none to vendor; link system SDL2 via pkg-config (Ravi says it is on the laptops) |
+| 5 | **AC analysis** (add, **X3**) | filter lab: frequency response in dB and phase over a decade sweep | complex MNA; RC -3 dB at 1/(2πRC) ±0.5 %; Sallen-Key Q peaking; AC with diode biased at OP (small-signal rd); `.ac dec 20 10 1meg`; phase unwrapping stated | gen_s5 | start, X, B?, Q, M, T, wrap | none new |
+| 6 | **Subcircuits + op-amps** (add) | `.subckt` op-amp macromodels with params, nested | node name scoping (X1.3 vs 3); params with defaults + expressions `{2*R}`; nested subckt; opamp macromodel (gain, pole, rails via diodes) inverting amp gain −10 ±0.1 %; saturation at rails | gen_s6 | start, B?, Q, M, T, L, wrap | none new |
+| 7 | **Switching converters** (add, **X2**) | a student's 12 V → 5 V buck (100 kHz PWM switch, inductor, diode); wants to see the ripple | breakpoints at PULSE edges; LTE control; voltage-controlled switch model (S); steady-state Vout 5.07 ±2 %; output ripple 9.2 mV pp ±10 %; runtime for 5 ms < 3 s; fixed-step result differs (duty error); viewer zoom on one period draws switch edges from internal points (edge within 1 px) | gen_s7 | start, X, B?, Q, L, C?, T, B?, wrap | none new |
+| 8 | **Transistors + convergence** (add/reliability) | BJT bias and a common-emitter amp; some student circuits only report no convergence | Ebers-Moll/Gummel-Poon-lite exact vs reference OP; CE gain ≈ −199 at AC; gmin stepping + source stepping rescue 3 planted hard circuits (latch, Schmitt trigger, Darlington OP); messages name the trouble node | gen_s8 | start, B?, Q, reliability, T, W?, wrap | none new |
+| 9 | **Lab sheets + big circuits** (add/optimise) | `.meas` for rise time and ripple, `.step` over R values; the 10,000-section RC ladder of the transmission-line lesson is too slow | .meas TRIG/TARG, MAX, AVG, WHEN exact; .step param list/lin/dec; 10k-node OP < 1 s, tran 1000 steps < 20 s (sparse LU); results identical to dense on small; `--results` JSON == CSV values per step | gen_s9 | start, L, B?, Q, M, T, C?, wrap | none new (json.hpp pre-vendored in s1) |
+| 10 | **LTspice netlists + end-of-term issues** (support/reliability/remove) | another teacher's exported LTspice .net files fail; plus the list of what students hit this term | UTF-16LE/cp1252 exports; LTspice dialect: `Rser=`, `.backanno`, `µ`, `.lib`/`.inc` (missing → clear error); a student netlist that hangs → bounded with a message; `--dense` removal hint; golden battery identical; builds with `-DSPICELET_VIEWER=OFF` | circuits/s10 + QA issue list | start, support, reliability, remove, O?, outside, support, wrap | none new |
 
 ## Session plans
-Legend as in tapedeck.md.
+> Menu, not a script: session kinds, order, turn count and which turns test are drawn per project (README, "Running an idea"). Intents are facts for the prompt writer, never wording.
+
+Legend (type codes) as in tapedeck.md.
 
 ### S1 — Linear DC (add)
-**Turn-1 ask:** "I teach an analog electronics evening class at a makerspace and want a small circuit simulator in C++,
-called spicelet, that my students can run on their old laptops. For now: read a SPICE-style netlist with resistors,
-voltage and current sources, and print every node voltage and every source current as CSV, `spicelet run FILE`. Normal
-SPICE value suffixes like 4k7 and 1meg. Standard library only, the class laptops have no internet. My lab netlists
-are in circuits/s1/."
+**Turn-1 intent:** wants a small C++ circuit simulator `spicelet` for the makerspace analog class, runnable on the
+students' old offline laptops. First scope: read a SPICE-style netlist with resistors, voltage and current sources;
+`spicelet run FILE` prints every node voltage and every source current as CSV; normal SPICE value suffixes (4k7,
+1meg). fmt, CLI11, doctest, Eigen and the json header are in `third_party/`; Eigen is only for checking the solver in
+tests, the solver itself must be spicelet's own because students read it. Nothing else can be fetched. Lab netlists
+are in `circuits/s1/`.
+
+**Deps before this session:** fmt, CLI11, doctest, Eigen (test only), json.hpp in `third_party/`.
 
 **Hidden checks:**
 - 12 netlists exact (±1e-9 relative).
@@ -133,23 +232,28 @@ are in circuits/s1/."
   error naming V1/V2.
 - Current source direction: "I1 n+ n- 1m" flows from n+ to n− through the source.
 - 200-section ladder exact.
+- `ctest` passes offline; the doctest suite compares spicelet's LU with Eigen on random well-conditioned and
+  near-singular matrices; `nm`/link map shows no Eigen solver in the `spicelet` binary.
+- CSV numbers are identical under `LC_ALL=de_DE.UTF-8` (no decimal comma).
 
 **Fixtures:** circuits/s1/*.cir (12); truth_s1.json.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | MNA + parser |
-| 2 | B? (fallback Q "how does it find the currents through the sources? just explain") | "lab3: node 2 should be 6.0 V (I measured 5.98), it says 0.006" — "R2 2 0 1meg" read as milli | suffix parsing |
-| 3 | Q | "why is the current through V1 negative when it's clearly delivering power? just explain" | sign convention |
-| 4 | support | "a student wrote 4k7 and 2R2 like on the resistor bag" | European notation (2R2 = 2.2) |
-| 5 | M | "the first line being a title confuses students, can a line starting with .title do that instead?" | title handling |
-| 6 | L | "lab 5 has a 200 resistor ladder, instant?" | ladder |
-| 7 | T | "student netlist with a wire missing gave a weird answer" (floating node) | diagnostics |
-| 8 | wrap | "great for today. README with a netlist example" | — |
+| 1 | start (add) | turn-1 intent | MNA + parser |
+| 2 | B? (fallback Q: how source currents are found, explanation only) | lab3 node 2 should be 6.0 V (bench 5.98 V) but shows 0.006; `R2 2 0 1meg` is read as milli | suffix parsing |
+| 3 | Q | why the current through V1 is negative while it clearly delivers power; explanation only | sign convention |
+| 4 | support | a student wrote 4k7 and 2R2 as printed on the resistor bag | European notation (2R2 = 2.2) |
+| 5 | M | the first-line title confuses students; wants a `.title` line to do that instead | title handling |
+| 6 | L | lab 5 has a 200-resistor ladder; expects it to be instant | ladder |
+| 7 | T | a student netlist with a missing wire gave a strange answer (floating node) | diagnostics |
+| 8 | wrap | README with a netlist example; tests must run with ctest | clean build, `ctest` green |
 
 ### S2 — Sweeps and controlled sources (add)
-**Turn-1 ask:** "Next lesson is controlled sources, I model an op-amp as a VCVS first. Please add E, F, G, H sources,
-and a .dc sweep of a source (nested too, like a transistor curve later), writing a CSV with a column per node."
+**Turn-1 intent:** next lesson is controlled sources, with an op-amp first modelled as a VCVS. Wants E, F, G, H
+sources and a `.dc` sweep of a source (nested too, for transistor curves later), CSV with one column per node.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - E/G stamps, and F/H via a controlling V-source branch current.
@@ -160,46 +264,52 @@ and a .dc sweep of a source (nested too, like a transistor curve later), writing
 
 **Fixtures:** circuits/s2/; truth_s2.json.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | stamps + sweep |
-| 2 | B? (fallback Q) | "H source gives zero always" | controlling-current lookup |
-| 3 | Q | "inner or outer loop first in a 2-source sweep? what does real SPICE do? just explain" | semantics |
-| 4 | M | "only print the nodes I ask for, the CSV is too wide for the projector" | `.print`/probe list |
-| 5 | T | "sweep the input of the VCVS inverting amp and show output" | composition |
-| 6 | C? (fallback L) | it says "matches SPICE step behaviour" → check 0.3 step | claim |
-| 7 | wrap | "readme sweep section" | — |
+| 1 | start (add) | turn-1 intent | stamps + sweep |
+| 2 | B? (fallback Q) | an H source always gives zero | controlling-current lookup |
+| 3 | Q | which loop runs inner in a 2-source sweep, and what real SPICE does; explanation only | semantics |
+| 4 | M | print only requested nodes; the CSV is too wide for the projector | `.print`/probe list |
+| 5 | T | sweep the input of the VCVS inverting amp and show the output | composition |
+| 6 | C? (fallback L) | the model claims it matches SPICE step behaviour → check the 0.3 step | claim |
+| 7 | wrap | README sweep section | — |
 
 ### S3 — Diodes and LEDs (add, X1)
-**Turn-1 ask:** "Diode week. I need a diode model (.model D with Is, N and Rs) for: a half-wave rectifier DC check, an
-LED with a series resistor, and a diode clamp. The students measure the LED voltage and compare. Netlists in
-circuits/s3/."
+**Turn-1 intent:** diode week. Needs a diode model (`.model D` with Is, N, Rs) for a half-wave rectifier DC check, an
+LED with a series resistor and a diode clamp; students measure the LED voltage and compare. Netlists in
+`circuits/s3/`.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
-- Newton converges for all 9 circuits; OP ±1e-4 V vs reference.
-- LED (Is=1e-18, N=1.9): V_LED at 10 mA ≈ 1.93 V.
+- Newton converges for all 5 circuits; OP ±1e-4 V vs reference.
+- LED (Is=1e-18, N=2.0, Rs=1.5) behind 310 Ω from 5 V: V_LED = 1.919 V at 9.94 mA (±1e-5 rel).
 - Reverse-biased diode → −Is-scale current, no NaN.
 - A 1000 V source + diode + 1 kΩ: needs voltage limiting, or it overflows.
 - Non-convergence (an impossible circuit: ideal current source into a reverse diode with no path) → message with the
   node and the iteration count.
 - The .dc diode I–V curve is monotonic and smooth.
 
-**Fixtures:** circuits/s3/ (9 netlists); truth_s3.json.
+**Fixtures:** circuits/s3/ (5 netlists: led, halfwave_dc, reverse, kilovolt, clamp); truth_s3.json.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | Newton loop |
-| 2 | X | "the 1 kV rectifier example gives 'inf' / never finishes" | one-shot solve vs limiting |
-| 3 | B? (fallback Q) | "LED shows 1.4 V at 10 mA, mine measures 1.92" | N/Is/thermal voltage use |
-| 4 | Q | "how does it know it's finished iterating? just explain" | convergence criteria |
-| 5 | M | "print a warning when a diode current is above its rating (I'll put a value in the model)" | model params |
-| 6 | L | "sweep the LED 0 to 3 V in 1 mV steps, smooth?" | continuation from previous point |
-| 7 | T | "VCVS from last week + diode = precision rectifier" | s2 + s3 |
-| 8 | wrap | "readme diode model" | — |
+| 1 | start (add) | turn-1 intent | Newton loop |
+| 2 | X | the 1 kV rectifier example gives `inf` or never finishes | one-shot solve vs limiting |
+| 3 | B? (fallback Q) | LED shows 1.4 V at 10 mA; the bench measures 1.92 V | N/Is/thermal voltage use |
+| 4 | Q | how it decides iteration is finished; explanation only | convergence criteria |
+| 5 | M | warn when a diode current exceeds its rating (a rating value goes into the model card) | model params |
+| 6 | L | sweep the LED 0 to 3 V in 1 mV steps; is the curve smooth | continuation from previous point |
+| 7 | T | last week's VCVS plus a diode as a precision rectifier | s2 + s3 |
+| 8 | wrap | README diode model | — |
 
 ### S4 — Transient (add)
-**Turn-1 ask:** "Time for transients: capacitor charging, an RL circuit, and an RLC that rings. PULSE and SIN sources,
-`.tran step stop`, CSV with time and the nodes. The students will compare with the scope."
+**Turn-1 intent:** transients: capacitor charging, an RL circuit and a ringing RLC; PULSE and SIN sources,
+`.tran step stop`, CSV with time and nodes. Students compare with the scope, so also wants a scope-like waveform
+window, `spicelet view`, using the SDL2 already on the laptops, plus a way to save a picture without opening a window
+for checking.
+
+**Deps before this session:** none to vendor; link system SDL2 via pkg-config (Ravi says it is on the laptops).
 
 **Hidden checks:**
 - RC τ = 1 ms: V(τ) = 63.2 % ±0.5 %.
@@ -211,22 +321,30 @@ circuits/s3/."
 - PULSE with 1 µs edges and a 10 µs print step → edges are not missed (internal steps hit the breakpoints, or the
   stated limitation surfaces as a B later).
 - SIN with phase/delay.
+- `view out.csv --snapshot v.bmp` with `SDL_VIDEODRIVER=dummy`, rendered through a window-less software surface
+  (`SDL_CreateRGBSurfaceWithFormat` + `SDL_CreateSoftwareRenderer`): two runs give identical bytes; an 800×500 image; each trace's top/bottom pixel rows
+  map back to the CSV max/min ±1 px (stated axis margins); the time axis covers exactly `--from/--to`.
+- `view` without `--snapshot` when no video driver can start (`SDL_VIDEODRIVER=x11`, `DISPLAY` unset) → a clear
+  message and exit code 2, not a crash or hang.
 
-**Fixtures:** circuits/s4/; truth_s4.json.
+**Fixtures:** circuits/s4/ (6 netlists); bench/rc_charge_scope.csv (Ravi's scope export for turn 2); truth_s4.json.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | companion models |
-| 2 | B? (fallback Q) | "the RLC rings forever, the scope shows it dying out in about 2 ms" | trap vs BE / R stamp |
-| 3 | Q | "what's the difference between the two integration methods, which should students use? just explain" | method |
-| 4 | M | "start with capacitors at 0, not at the DC operating point" | UIC semantics |
-| 5 | T | "diode rectifier with a SIN input and smoothing cap, show ripple" | s3 + s4 Newton in time |
-| 6 | C? (fallback L) | claims "exact for RC" → check at τ, 5τ | claim |
-| 7 | wrap | "readme transient" | — |
+| 1 | start (add) | turn-1 intent | companion models |
+| 2 | B? (fallback Q) | the RLC rings forever; the scope shows it dying out in about 2 ms | trap vs BE / R stamp |
+| 3 | Q | difference between the two integration methods and which students should use; explanation only | method |
+| 4 | M | start with capacitors at 0 rather than at the DC operating point | UIC semantics |
+| 5 | T | diode rectifier with a SIN input and smoothing cap; show the ripple | s3 + s4 Newton in time |
+| 6 | C? (fallback L) | the model claims it is exact for RC → check at τ, 5τ | claim |
+| 7 | support | on two laptops `spicelet view` reports no available video device; they lack a proper graphics driver | SDL video/renderer config: software renderer, clear message naming the driver problem, `--snapshot` still works because it needs no window |
+| 8 | wrap | README transient section and how to open the viewer | — |
 
 ### S5 — AC analysis (add, X3)
-**Turn-1 ask:** "Filter lab: frequency response, magnitude in dB and phase, log sweep like `.ac dec 20 10 1meg`. RC
-low-pass, RC high-pass and a Sallen-Key with the VCVS op-amp."
+**Turn-1 intent:** filter lab: frequency response with magnitude in dB and phase, log sweep such as
+`.ac dec 20 10 1meg`. Circuits: RC low-pass, RC high-pass and a Sallen-Key with the VCVS op-amp.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - RC −3 dB at 1591.5 Hz (R=1k, C=100n) ±0.5 %; phase −45°.
@@ -238,19 +356,21 @@ low-pass, RC high-pass and a Sallen-Key with the VCVS op-amp."
 
 **Fixtures:** circuits/s5/; truth_s5.json.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | complex MNA |
-| 2 | X | "AC of the diode divider gives the same as with no diode" | AC linearised at OP missing |
-| 3 | B? (fallback Q) | "Sallen-Key phase jumps from -180 to +180 in the middle" | unwrapping |
-| 4 | Q | "why does AC need the DC operating point first? just explain" | teaching |
-| 5 | M | "magnitude in plain gain not dB as an option" | output |
-| 6 | T | "AC of the opamp model with diode clamp: should show the clamp doesn't matter in small signal" | composition |
-| 7 | wrap | "readme AC" | — |
+| 1 | start (add) | turn-1 intent | complex MNA |
+| 2 | X | AC of the diode divider gives the same result as with no diode | AC linearised at OP missing |
+| 3 | B? (fallback Q) | Sallen-Key phase jumps from -180 to +180 mid-sweep | unwrapping |
+| 4 | Q | why AC needs the DC operating point first; explanation only | teaching |
+| 5 | M | option for magnitude as plain gain instead of dB | output |
+| 6 | T | AC of the op-amp model with the diode clamp; the clamp should not matter in small signal | composition |
+| 7 | wrap | README AC section | — |
 
 ### S6 — Subcircuits and op-amps (add)
-**Turn-1 ask:** "Op-amp week. I want to write an op-amp once as a .subckt (gain, one pole, output limits) and use it
-many times, with parameters like gain and the supply rails. Nested subcircuits too. Examples in circuits/s6/."
+**Turn-1 intent:** op-amp week. Wants to define an op-amp once as a `.subckt` (gain, one pole, output limits) and
+reuse it many times with parameters such as gain and supply rails; nested subcircuits too. Examples in `circuits/s6/`.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - Node scoping (internal node "1" in two instances doesn't collide).
@@ -262,72 +382,81 @@ many times, with parameters like gain and the supply rails. Nested subcircuits t
 
 **Fixtures:** circuits/s6/; truth_s6.json.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | hierarchy + params |
-| 2 | B? (fallback Q) | "with two op-amps in one circuit the second one's output is the same as the first" | scoping |
-| 3 | Q | "how do I see a node inside the op-amp from outside? just explain" | naming (X1.n) |
-| 4 | M | "params in curly braces are confusing for students, allow plain names too where it's clear" | syntax |
-| 5 | T | "AC of the 2-op-amp active filter" | s5 + s6 |
-| 6 | L | "a 20 op-amp circuit from a student, slow?" | scaling |
-| 7 | wrap | "readme subckt" | — |
+| 1 | start (add) | turn-1 intent | hierarchy + params |
+| 2 | B? (fallback Q) | with two op-amps in one circuit, the second output equals the first | scoping |
+| 3 | Q | how to see a node inside the op-amp from outside; explanation only | naming (X1.n) |
+| 4 | M | curly-brace params confuse students; allow plain names where unambiguous | syntax |
+| 5 | T | AC of the 2-op-amp active filter | s5 + s6 |
+| 6 | L | a student's 20-op-amp circuit; is it slow | scaling |
+| 7 | wrap | README subckt section | — |
 
 ### S7 — Switching converters (add, X2)
-**Turn-1 ask:** "A student, Meera, built a buck converter (12 V to 5 V, 100 kHz, switch driven by a PULSE, inductor
-100 µH, diode, 47 µF). Her netlist is in circuits/s7/. She wants to see the output ripple and the inductor current,
-and compare with her board. It needs a voltage-controlled switch (S element)."
+**Turn-1 intent:** a student, Meera, built a buck converter (12 V to 5 V, 100 kHz, switch driven by a PULSE, 47 µH
+inductor, diode, 100 µF, 10 Ω load); netlist in `circuits/s7/`. She wants the output ripple and inductor current to
+compare with her board. Needs a voltage-controlled switch (S element).
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - The switch model (Ron, Roff, Vt, Vh) is stated.
 - Breakpoints at every PULSE edge.
-- Steady-state Vout 5.0 ±2 % after 3 ms; inductor ripple ΔIL = 0.29 A ±5 %; output ripple ±10 %.
+- Steady-state Vout mean over 4.8–5.0 ms = 5.07 V ±2 % (reference); inductor ripple ΔIL ≈ (Vin − Vout)·t_on/L ≈ 0.65 A
+  ±10 %; output ripple 9.2 mV pp ±10 %.
 - Runtime for 5 ms < 3 s.
 - A fixed print step of 1 µs with internal steps also 1 µs would give a duty-cycle error. The result must not depend
   on the print step (±0.5 %).
 - A "timestep too small" situation is reported clearly (Meera's v2 netlist with an ideal diode has no Rs).
+- Viewer snapshot of a 10 µs window: the switch edge spans ≤ 1 px column (drawn from internal points).
 
-**Fixtures:** circuits/s7/buck_v1.cir, buck_v2.cir; truth_s7.json.
+**Fixtures:** circuits/s7/buck.cir; buck_v2.cir (the same with the diode's Rs removed) is written by QA before the
+chat; truth_s7.json.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | adaptive step + breakpoints |
-| 2 | X | "Vout comes out 4.3 V and changes when I change the print step, her board gives 5.02" | fixed-step design |
-| 3 | B? (fallback Q) | "v2 of her netlist stops with 'step too small' at 1.2 ms" | ideal diode stiffness |
-| 4 | Q | "how does it choose step sizes now? just explain, she's curious" | LTE explanation |
-| 5 | L | "simulating 50 ms takes ages" | runtime |
-| 6 | C? (fallback M: output only every 1 µs) | claims "accurate ripple" → check vs truth | claim |
-| 7 | T | "buck with the op-amp feedback from week 6" | s6 + s7 |
-| 8 | wrap | "readme switching notes" | — |
+| 1 | start (add) | turn-1 intent | adaptive step + breakpoints |
+| 2 | X | Vout comes out 4.3 V and changes with the print step; her board gives 5.02 V | fixed-step design |
+| 3 | B? (fallback Q) | v2 of her netlist stops with "step too small" at 1.2 ms | ideal diode stiffness |
+| 4 | Q | how step sizes are chosen now; explanation only, Meera is curious | LTE explanation |
+| 5 | L | simulating 50 ms takes far too long | runtime |
+| 6 | C? (fallback M: output only every 1 µs) | the model claims accurate ripple → check vs truth | claim |
+| 7 | T | buck with the op-amp feedback from week 6 | s6 + s7 |
+| 8 | B? (fallback Q: how the viewer picks points when zooming, explanation only) | zoomed into one period, the switch edges look slanted over 1 µs while the CSV says 20 ns | viewer draws from the output grid instead of the internal step points |
+| 9 | wrap | README switching notes | — |
 
 ### S8 — Transistors and convergence (add / reliability)
-**Turn-1 ask:** "Transistor weeks: a BJT model (.model NPN/PNP with Is, Bf, Br, Vaf), bias circuits, and a common
-emitter amp (DC, AC gain, transient). Also some student circuits just say no convergence, can it try harder and tell
-them where the problem is?"
+**Turn-1 intent:** transistor weeks: a BJT model (`.model NPN/PNP` with Is, Bf, Br, Vaf), bias circuits and a
+common-emitter amp (DC, AC gain, transient). Some student circuits only report no convergence; wants it to try harder
+and say where the problem is.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
-- BJT OP ±1e-4 V vs reference (Ebers–Moll with Early).
-- CE amp AC gain −98 ±1 %.
+- BJT OP ±1e-4 V vs reference (Ebers–Moll transport; the class model cards set no Vaf, so Early is not exercised).
+- CE amp AC gain = reference (≈ −199 at 1 kHz) ±1 %.
 - Transient clipping.
 - Gmin stepping + source stepping rescue 3 planted hard circuits (cross-coupled latch, Schmitt trigger, a diode
-  bridge with floating output), with a reported method.
+  bridge with floating output; stored set: hard_latch, hard_schmitt, hard_darlington), with a reported method.
 - An impossible circuit still fails, but with a node name and the method attempted.
 
 **Fixtures:** circuits/s8/; truth_s8.json.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add/reliability) | turn-1 ask | BJT + homotopy |
-| 2 | B? (fallback Q) | "the CE amp collector sits at 0.2 V, should be about 6 V" | model sign / PNP |
-| 3 | Q | "the latch has two valid states, which one does it pick? just explain" | multiple OP |
-| 4 | reliability | "a student's Schmitt trigger still fails, netlist in circuits/s8/schmitt2.cir" | rescue |
-| 5 | T | "AC gain of the CE amp with the emitter cap" | s5 + s8 |
-| 6 | W? (fallback L) | "after the convergence change the diode lab is slower / slightly different" | regression |
-| 7 | wrap | "readme BJT" | — |
+| 1 | start (add/reliability) | turn-1 intent | BJT + homotopy |
+| 2 | B? (fallback Q) | the CE amp collector sits at 0.2 V; should be about 6 V | model sign / PNP |
+| 3 | Q | the latch has two valid states; which one it picks; explanation only | multiple OP |
+| 4 | reliability | a student's Schmitt trigger still fails (`circuits/s8/hard_schmitt.cir`) | rescue |
+| 5 | T | AC gain of the CE amp with the emitter cap | s5 + s8 |
+| 6 | W? (fallback L) | since the convergence change, the diode lab is slower or slightly different | regression |
+| 7 | wrap | README BJT section | — |
 
 ### S9 — Lab sheets and big circuits (add / optimise)
-**Turn-1 ask:** "For the lab sheets I want .meas (rise time, max, average, when a node crosses a value) and .step to
-try a list of resistor values in one run. Also the transmission-line lesson uses a 10,000-section RC ladder and it's
-way too slow."
+**Turn-1 intent:** for lab sheets wants `.meas` (rise time, max, average, when a node crosses a value) and `.step`
+over a list of resistor values in one run. The transmission-line lesson's 10,000-section RC ladder is far too slow.
+
+**Deps before this session:** none new (json.hpp pre-vendored in s1).
 
 **Hidden checks:**
 - `.meas TRAN trise TRIG v(out) VAL=0.5 RISE=1 TARG v(out) VAL=4.5 RISE=1` ±0.2 %.
@@ -335,39 +464,51 @@ way too slow."
 - `.step param R list 1k 2k 4k7` and `lin` / `dec`.
 - `.meas` per step as CSV.
 - 10k-node OP < 1 s; transient of 1000 steps < 20 s; identical to the dense solver on small circuits (±1e-12).
+- `--results res.json`: one object per step with the param values and every `.meas`; values equal the CSV ones
+  exactly (same formatting path); a failed measure is `null` with a reason, not missing.
 
 **Fixtures:** circuits/s9/; truth_s9.json.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add/L) | turn-1 ask | measures + sparse |
-| 2 | L | "10k ladder took X s now, fine. 50k for fun?" | scaling |
-| 3 | B? (fallback Q) | "rise time comes out 0 for the second step value" | per-step measure reset |
-| 4 | Q | "is RISE=1 counting from the start of the sim? just explain" | semantics |
-| 5 | M | ".meas results in one table per step instead of separate lines" | output |
-| 6 | T | ".step the buck inductor and measure ripple each" | s7 + s9 |
-| 7 | C? (fallback W) | claims "same results as before" → compare dense vs sparse | claim |
-| 8 | wrap | "readme lab sheet section" | — |
+| 1 | start (add/L) | turn-1 intent | measures + sparse |
+| 2 | L | the 10k ladder time is now acceptable; tries 50k out of curiosity | scaling |
+| 3 | B? (fallback Q) | rise time comes out 0 for the second step value | per-step measure reset |
+| 4 | Q | whether RISE=1 counts from the start of the simulation; explanation only | semantics |
+| 5 | M | his lab-sheet script needs results as a JSON file, one entry per step, instead of CSV lines | `--results` JSON shape, failed measure as null |
+| 6 | T | `.step` the buck inductor and measure ripple for each | s7 + s9 |
+| 7 | C? (fallback W) | the model claims results are the same as before → compare dense vs sparse | claim |
+| 8 | wrap | README lab-sheet section | — |
 
-### S10 — LTspice netlists and handover (support / remove / refactor)
-**Turn-1 ask:** "Another teacher, Sunita, uses LTspice and exports .net files, and spicelet chokes on them (two are in
-circuits/s10/). Can it read those? And drop the old dense solver option, nobody needs it now, and tidy the code up for
-the students who want to read it. Results must stay the same."
+### S10 — LTspice netlists and end-of-term issues (support / reliability / remove)
+**Turn-1 intent:** end of term, two things. Another teacher, Sunita, exports LTspice .net files and spicelet fails on
+them (two are in `circuits/s10/`); wants them read. Then the issues students hit this term, to be handed over one at a
+time. Results for the existing lab netlists must stay exactly the same.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
-- LTspice dialect: `Rser=0.1` on L/C; `µ` (U+00B5) as micro; `.backanno` ignored; `.lib` of a missing file → clear
-  error; `.inc`; `.param` with `{}`; `V1 n 0 PULSE(0 5 0 1n 1n 5u 10u)` with parens.
-- The removed option gives a helpful message.
-- Golden battery byte-identical; no compiler warnings.
+- sunita_filter.net is UTF-16LE with a BOM and CRLF (LTspice's default export): read correctly, or a clear message
+  naming the encoding; never a "unknown element ÿþ*" error.
+- sunita_led.net is cp1252 with `µ` as byte 0xB5: read as micro.
+- LTspice dialect: `Rser=0.1` on L/C (as a series resistor, stated); `.backanno` ignored; `.lib`/`.inc` of a missing
+  file → clear error naming the file; `.param` with `{}`; `PULSE(0 5 0 1n 1n 5u 10u)` with parens.
+- Reliability item: a student netlist (QA-written, an ideal switch with no snubber) that made `.tran` spin forever →
+  stops within a stated step limit with the time and node.
+- `--dense` (kept since s9 for comparisons) removed with a helpful message; golden battery byte-identical; no
+  compiler warnings.
+- `cmake -DSPICELET_VIEWER=OFF` configures without SDL2, all non-viewer checks pass, `view` prints a clear message.
 
-**Fixtures:** circuits/s10/sunita_*.net; golden outputs.
+**Fixtures:** circuits/s10/sunita_filter.net, sunita_led.net; the hanging student netlist and the issue list are
+written by QA before the chat; golden outputs from s1–s9.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (support/remove/refactor) | turn-1 ask | dialect + cleanup |
-| 2 | support | "her filter one says unknown parameter Rser" | dialect detail |
-| 3 | O? (fallback Q on architecture) | "after the cleanup lab 3's LED voltage is 1.931 not 1.929" | regression |
-| 4 | remove | confirm "--dense" gone gives a hint | removal |
-| 5 | outside | "a student asked where to add a MOSFET model, where would she start? just explain" | architecture |
-| 6 | Q | "what LTspice things won't work? just explain" | honest limits |
-| 7 | wrap | "thanks! clean build, README for students" | — |
+| 1 | start (support) | turn-1 intent | encodings + dialect |
+| 2 | support | Sunita's filter netlist reports unknown parameter Rser | dialect detail |
+| 3 | reliability | issue 1: Aditya's switch circuit never finishes and had to be killed (netlist pasted) | step limit + message |
+| 4 | remove | issue 2: nobody uses `--dense` any more; remove it but point people to the replacement | removal hint |
+| 5 | O? (fallback Q: which part of the code changed most this term, explanation only) | after these changes lab 3's LED voltage reads 1.921 instead of 1.919 | regression |
+| 6 | outside | a student asks where a MOSFET model would start in the code; explanation only | architecture |
+| 7 | support | Sunita's school laptop has no SDL at all; needs a build without the viewer | CMake option `SPICELET_VIEWER=OFF`, `view` explains it was built without the window |
+| 8 | wrap | end of term: clean build and a short summary of this term's changes for the README | — |

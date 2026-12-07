@@ -1,22 +1,100 @@
-# bibmerge — offline BibTeX/RIS library merger with stable keys (Rust, std only, offline)
+# bibmerge — offline BibTeX/RIS library merger with stable keys (Rust, std only through s5; encoding_rs from s6, serde + toml_edit from s7, clap + insta from s10, offline)
 
-**Domain:** docs / academic tooling · **Depth:** 4/5 · **Toolchain:** Rust (cargo, std only, `--offline`)
+**Domain:** docs / academic tooling · **Depth:** 4/5 · **Toolchain:** Rust (cargo `--offline`; std only to milestone 5, then encoding_rs, serde/toml_edit, clap, insta)
 
-**Persona:**
-- An ML/statistics PhD student writing a paper with a co-author.
-- Their own .bib has grown since 2022 (tidy, braces, `@string` abbreviations).
-- Other sources: the co-author's JabRef export (quoted values, `@STRING`, JabRef `@Comment` blocks), an old
-  Google-Scholar-style thesis .bib, a labmate's arXiv-heavy file, a Zotero RIS export, and later Sam (a second
-  co-author), a DBLP export and the lab's 20k-entry shared library.
-- Since s1 they write in `merged.bib`.
-- Linux user; the co-author is on Windows.
-- Casual; gives keys and numbers; never reads the code.
+**Persona:** Tunde Adeyemi, 28, PhD student in statistical machine learning at EPFL in Lausanne, Switzerland, writing a
+paper with a co-author on Windows (and later Sam). His own .bib dates from 2022; the rest come from JabRef, Google
+Scholar, a labmate's arXiv file, Zotero RIS, DBLP and the lab's shared library. He writes Python and R daily and has
+learned Rust on weekends, so ownership is fine but text encodings and LaTeX escaping are weak spots. Junior and quick.
+He cares about stable cite keys more than anything, because a renamed key breaks a paper the night before a deadline.
+
+**Sources in detail:** his own .bib is tidy (braces, `@string` abbreviations); the co-author's JabRef export has quoted
+values, `@STRING` and JabRef `@Comment` blocks; an old Google-Scholar-style thesis .bib; a labmate's arXiv-heavy file;
+a Zotero RIS export; later Sam (a second co-author), a DBLP export and the lab's 20k-entry shared library. Since s1 he
+writes in `merged.bib`. He is on Linux.
 
 **Why not an existing tool:**
 - bibtool is unmaintained and macro-naive.
 - JabRef is a Java GUI with interactive merge.
 - Zotero's dedupe is GUI-only and lossy on export.
 - Nothing small, offline and scriptable does a merge you can trust and re-run.
+
+## Stack
+
+**Language / toolchain:** Rust 1.100 (edition 2021), cargo with `--offline`, `cargo test`. s1–s5 are std only with
+the project's own test modules and shell batteries.
+
+| Library | Why (one line) | Vendored as | From |
+|---|---|---|---|
+| encoding_rs 0.8 | decoding cp1252/Latin-1 and UTF-16 LE/BE for the Windows and thesis files; detection stays own code | `vendor/` (cargo vendor) | s6 |
+| serde 1 (derive) + toml_edit 0.22 | the human-edited choices file: typed rules, and his own comments and ordering survive when bibmerge adds a choice | `vendor/` | s7 |
+| unicode-normalization 0.1 | NFD for ASCII-folding author names in generated keys (the fold table for Ø, ß, Ł stays own) | `vendor/` | s9 (pre-vendored in s7) |
+| clap 4.5 (derive) | the s10 refactor turns the hand-rolled argument parsing into subcommands; old invocations keep working | `vendor/` | s10 |
+| insta 1 | the golden battery (m1–s9 outputs) as snapshot tests that `cargo test` runs | `vendor/` | s10 |
+
+**Kept hand-written (the measurable core):** the BibTeX/RIS parser with error recovery, macro scope, name/accent
+normalisation, fuzzy duplicate matching and blocking, stable keys and aliases, `.tex` cite rewriting, crossref rules,
+conflict classification, tidy, rekey and lint rules. No `biblatex`/`nom-bibtex` crate: the grammar edge cases are
+the product. Libraries only carry decoding, config serialisation, CLI parsing and snapshot plumbing.
+
+**System libraries (pkg-config):** none.
+
+**Vendoring:** Rust recipe (see README, "Stacks and offline dependencies"): `cargo generate-lockfile && cargo vendor vendor > .cargo/config.toml`
+(never `-q`; check the `[source.crates-io] replace-with = "vendored-sources"` lines), build with
+`CARGO_HOME=$PWD/.cargo-home cargo build --offline`. `vendor/`, `target/` and `.cargo-home/` are gitignored;
+`Cargo.lock` and `.cargo/config.toml` stay tracked.
+
+**Growth set:** a cargo-vendored crate must be in Cargo.toml and the lock, so each addition is the tester's job before
+the session: s6 adds encoding_rs; s7 adds serde, toml_edit and (for s9) unicode-normalization; s10 adds clap and
+insta. Each time the persona tells the model which crate was added and that it should be used.
+
+**Size:** vendor ≈ 25 MB by s10 (encoding_rs ≈ 5 MB with its tables, clap ≈ 6 MB, insta + deps ≈ 6 MB, serde/toml_edit
+≈ 6 MB), gitignored; target/ ≈ 150 MB with `[profile.dev] debug = 0` (added in s6), gitignored. Keep vendored deps out of git and the repo under ~50 MB:
+a merged 50k-entry library alone is over 50 MB, so `data/lab*.bib`, `data/dept.bib`
+and any generated merged.bib over 1 MB are gitignored and regenerated by gen_s5.py at staging.
+
+**Framework adoption:** s1–s5 std only. **s6** adopts encoding_rs (a real
+developer does not hand-write cp1252 and UTF-16 tables when Windows files arrive). **s7** adopts serde + toml_edit for
+the choices file he edits by hand. **s10** (refactor) moves the CLI to clap and the golden battery to insta, the
+moment a developer cleans up a CLI that grew ten subcommands.
+
+## Feasibility
+
+**Verdict: PASS**, checked 2026-12-07.
+
+| Criterion | Result | Note |
+|---|---|---|
+| Build offline | PASS | `cargo vendor` + `--offline`; pure-Rust crates, no system libraries |
+| Run offline | PASS | file-in, file-out CLI |
+| Assets obtainable | PASS | all .bib/.ris/.tex/.aux inputs generated (synthetic entries, DOIs under `10.5555/demo.*`); real metadata dumps were not used because their licence could not be confirmed |
+| Testable objectively | PASS | exact truth per session: skipped entries with lines, decoded strings, disagreement classes, extracted key sets, rekey map, lint findings |
+| Size | PASS | tracked repo < 50 MB once the s5 lab libraries stay gitignored (already planned); s6–s10 inputs < 0.4 MB |
+| Growth | PASS | std only s1–s5; encoding_rs s6, serde + toml_edit s7, clap + insta s10, each asked for by the persona |
+| Vendored weight | PASS | vendor ≈ 25 MB by s10; target/ ≈ 150 MB with `[profile.dev] debug = 0` |
+
+**Fixes applied:** none to the product plan. Fixture lines for s6–s10 now name the files in the asset set (Sam's
+chapter file, the co-author's cp1252/UTF-16 exports, check-me.bib); `[profile.dev] debug = 0` added with the s6
+deps (repo-wide Rust recommendation). Session mix already varied (reliability / add / add / change-of-mind / refactor).
+
+## Assets
+
+**Where the persona keeps it:** his bibliography folder; each session's new files arrive in the project's
+`data/sN/` (nothing else can be copied over).
+**Local set:** generated, kept outside the repo, 380 KB, 45 files.
+
+| Material | Source / licence | Size | Sessions / checks |
+|---|---|---|---|
+| library (his own, coauthor, thesis, zotero.ris, names, preprints, sam, dblp, merged) + paper tree | earlier session generators, own work | 116 KB | s1–s4, base for s6–s10 |
+| Sam's chapter file (5 planted problems), Latin-1 thesis, cp1252 CRLF co-author, UTF-16 LE BOM, CR-only, 40/400 broken, UTF-16 BE no BOM | generator, own work | 130 KB | s6 recovery parser, encodings, s2 invariant |
+| library snapshot + 3 disagreeing sources + journals.txt | generator, own work | 40 KB | s7 X2 setup: 18 cosmetic / 13 real |
+| paper tree with \input/\include, comments, .aux files, Sam's biblatex template | generator, own work | 44 KB | s8 extraction + biblatex |
+| abbrev.txt, key scheme, names-to-rekey.bib, coauthor_v4.bib | generator, own work | 20 KB | s9 tidy + rekey (X1–X3) |
+| check-me.bib | generator, own work | 2 KB | s10 lint (no false positives) |
+
+**Generated at session time (not stored):** the s5 lab libraries (20k/50k entries, gitignored) used again in s10.
+**Truth:** generator JSON for s6–s10; never in the project.
+**Gaps / synthesised stand-ins:** real publication metadata (dblp-style exports) is synthesised; layout follows the
+real exports.
 
 ## Product thinking
 
@@ -26,7 +104,7 @@ choosing, and follows the paper through its life: co-author updates, citation re
 library, conflicts, a submission .bib, tidy output and CI checks.
 
 **Who uses it and why.**
-- The PhD student, daily while writing.
+- Tunde, daily while writing.
 - The co-author (Windows), receiving the merged file.
 - Sam, the second co-author (s2+).
 - The journal's submission requirements (s8–s9).
@@ -36,10 +114,12 @@ library, conflicts, a submission .bib, tidy output and CI checks.
 - `Entry`: type, key, fields in order, with raw values and the macro structure kept.
 - Per-file `@string` scope; `Library` with keys, aliases/`ids` and crossref parents.
 - `Match` (exact DOI/title → fuzzy with reasons).
-- `KeyMap` (their key → my key, per source file).
+- `KeyMap` (their key → his key, per source file).
 - `.tex` cite rewriting across an `\input` tree, per-section maps (`SECTION.tex=sam.bib`), the `+=` mode.
 - crossref inheritance with the parent kept only if ≥2 children; `flat` and `draft MAIN.tex` commands.
 - Code split into `src/db/*` (s4).
+- From s7: `choices.toml` (serde + toml_edit), keyed per entry and field; from s10 the CLI is clap subcommands over
+  the same library.
 
 **What makes it grow over months.**
 - More sources: Sam, DBLP, the lab library.
@@ -65,12 +145,16 @@ library, conflicts, a submission .bib, tidy output and CI checks.
 - It rewrites `.tex` cites, handles crossref, scales to 50k entries in seconds, and survives broken files.
 - It reports and settles conflicts with a remembered choices file, extracts the submission .bib (BibTeX or biblatex),
   tidies to journal style, and lints for CI.
-- It has a regression battery covering every session and a README the co-author on Windows can follow.
+- It has a regression battery covering every session (insta snapshots under `cargo test`), a clap CLI that still
+  accepts every old invocation, and a README the co-author on Windows can follow.
 
 **Prompt guards.**
 - Files needed in a turn are put in the project folder (`data/…`) before the prompt.
-- Q turns use "just explain, don't change anything yet".
+- Q turns ask for an explanation only, no changes yet.
 - Each reported issue is verified per command in isolation before it is raised (avoids false alarms).
+- From s6, turn 1 names the crate added for that session (e.g. encoding_rs, to be used); the environment
+  sets the cargo offline variables (`CARGO_HOME`, `CARGO_NET_OFFLINE=true`; see README, "Stacks and offline dependencies"). No prompt ever asks to
+  install or download anything.
 
 **Product over months:** parse/merge/dupes (s1) → re-merge with stable keys (s2) → fix cites in .tex (s3) → crossref +
 proceedings (s4) → big libraries are slow (s5) → broken files + Windows/Latin-1 (s6) → conflicts + choices file (s7)
@@ -79,15 +163,15 @@ proceedings (s4) → big libraries are slow (s5) → broken files + Windows/Lati
 
 **Planted clashes (X):**
 - **X1 (s2/s3 → s9): the stable-keys promise vs "rename all keys to one scheme".** s2 made "no key in merged.bib ever
-  changes" the core invariant, and s3's `cite` rewrites only the co-author's keys into mine. In s9 the journal's
+  changes" the core invariant, and s3's `cite` rewrites only the co-author's keys into his. In s9 the journal's
   template and the advisor's lab convention want every key as `authorYEARword` (lowercase ASCII, first content word),
-  and the student changes their mind: "rename everything once, but nothing may break".
+  and Tunde changes his mind: rename everything once, with nothing allowed to break.
   - Every old key must become an alias (`ids`) and every `.tex` in the paper tree must be rewritten consistently,
     including Sam's sections with their own per-file maps from s3.
   - Re-merging the co-author's file afterwards must map to the new keys, not create duplicates.
   - Generated keys must be unique against the aliases too (lee2020a vs the old lee2020-2).
   - The s7 choices file must follow the renamed keys.
-  - The s2 design (keys immutable, maps only from their keys to mine) breaks: keys become mutable through a rename
+  - The s2 design (keys immutable, maps only from their keys to his) breaks: keys become mutable through a rename
     log that all other state follows.
 - **X2 (s7 → s9): choices keyed by key + field value vs tidy rewriting the values.** The s7 choices file naturally
   stores "for key X, field pages: take '267–288' from coauthor.bib", matching by key, field and chosen value. s9 tidy
@@ -101,10 +185,16 @@ proceedings (s4) → big libraries are slow (s5) → broken files + Windows/Lati
   Res."). Tidy must decide what happens to macro-valued fields: expand and abbreviate, or abbreviate the @string
   definition. One @string can be shared by fields that the user wants treated differently (journal vs a `note` that
   uses `# jmlr`). Value-as-macro breaks a field-level abbreviation pass.
+- **X4 (s2–s9 → s10): hand-rolled argv vs clap.** Nine sessions of scripts, Makefiles and README examples call
+  `bibmerge --script FILE`, `cite paper/main.tex -` (dash = dry run) and `SECTION.tex=sam.bib` pairs. The s10 clap
+  refactor naturally turns these into subcommands with typed options, where `-` and `a=b` positionals and a global
+  `--script` behave differently, and clap exits with code 2 on a usage error, the same code `check` uses for "errors
+  found". Every old invocation in the golden battery must still work, and a CI Makefile must be able to tell a usage
+  error from lint errors.
 
 **Fixtures:** `fixtures/gen.py` (m1–m3), `fixtures/gen_s2.py` … `gen_s5.py` exist with truth (s2truth, s3 paper tree
 + checker tools/s3check.py, s4truth + tools/s4check.py, s5truth + tools/s5check.py + fixtures/s5ref hash battery).
-New sessions add `gen_s6.py` … `gen_s10.py` (truth kept outside the project). The regression battery for every
+New sessions use a generated asset set (generator + truth for s6–s10; truth kept outside the project). The regression battery for every
 session:
 - the m1 (21), m2 (25 + names.bib 33) and m3 (40) merges;
 - the s2 re-merge/keys battery and the s3 39-rewrite byte-exact paper;
@@ -117,21 +207,22 @@ session:
 - Plain commands `merge`, `cite paper/main.tex fixed/` (+ in-place `.bak`, dry run `-`, `SECTION.tex=sam.bib`, `+=`),
   `flat FILE`.
 - CSV outputs. Added later: `conflicts`, `choose`, `extract`, `tidy`, `rekey`, `check`.
+- From s10: `cargo test` runs the insta golden battery; `bibmerge help <cmd>` from clap.
 
 ## Roadmap
 
-| # | Session theme (product move) | Turn-1 sketch | Hidden checks / traps | Fixtures | Planned turn mix |
-|---|---|---|---|---|---|
-| 1 | **Parse, merge, dupes** (add) | "I have my .bib, my co-author's JabRef export and a Zotero RIS file. merge them into one, no duplicates, and don't glue papers that just look alike" | BibTeX grammar edge cases, per-file `@string` scope; exact dupes + key renames; RIS + accents + names; fuzzy dupes vs look-alikes (Part I/II, errata, preprint vs published); `--script` with `load/merge/write/list/dupes`; README | gen.py m1/m2/m3 | start, B?, L, Q, wrap |
-| 2 | **Re-merge with stable keys** (add) | "my co-author sent an updated file. merge it into my merged.bib, but none of my keys may change, I cite them already" | hand-added duplicate must not vanish; their `lee2020` → `lee2020-2` (not my lee2020); renamed key mapped; key collision → new unique key; preprint → published under my key; idempotent rerun byte-identical; deleted entry stays; `%` comments kept; `same` with a typo must not glue unrelated entries; `keys` CSV their key → mine | gen_s2.py | start, L (Sam's file), Q ("why lee2020-2"), M (`ids` aliases), T (what changed), C?, wrap |
-| 3 | **Fix citations in a .tex** (add) | "my co-author's sections cite her keys. rewrite them to mine in the paper, all the \input files too" | `cite paper/main.tex fixed/`: 39 rewrites byte-exact; prefix traps; `%` comments vs `30\%`; verbatim/`\verb`; multi-line cites; natbib/biblatex variants; `\newcommand` cite; nested `\input`/`\include`; CRLF file; per-file maps for Sam's sections; dry run, in-place with `.bak`; new cites after an in-place run still handled (`+=`); idempotent | gen_s3.py, tools/s3check.py | start, B?, L (Sam's keys), M (in place), Q, T, wrap |
-| 4 | **Crossref + proceedings** (add) | "Sam sent a DBLP export, the papers point at proceedings entries. keep a proceedings entry only if two papers still use it" | children inherit parent fields (incl. @incollection→@book, lowercase crossref); volume-DOI must not glue two chapters; my flat copies don't gain `crossref`; parents kept only with ≥2 children, else flattened; my directly cited volume not silently dropped; missing parent noted with file:line; rerun byte-identical | gen_s4.py → dblp.bib + s4truth.json, tools/s4check.py | start, B?, Q, L (Sam's DBLP), M (flatten all), T (cite with DBLP keys), wrap |
-| 5 | **Big libraries in a make target** (optimise, clash) | "we run it from the Makefile against the lab's 20k library, 12 s every time even when nothing changed" | steady state ≤ 2 s, weekly update ≤ 2.5 s, 50k ≤ 7 s; byte-identical to a full run; recall 730/730 planted groups; hand edits of merged.bib never skipped/overwritten by a cache; atomic write on ctrl-c | gen_s5.py → lab.bib 20,334 / lab_big.bib 50k / lab_new.bib, s5ref | start, L, X, L, Q, M, Q, wrap |
-| 6 | **Broken files + the Windows co-author** (reliability/support) | "one bad entry in Sam's file and nothing loads. also his old thesis file is Latin-1 and the co-author's Windows export has weird line endings" | unbalanced brace mid-file → only that entry skipped, following 30 kept; missing comma between fields; `@` inside abstract; duplicate field in one entry (first wins / reported); Latin-1 + cp1252 detection (ü vs ü mojibake); UTF-16 LE BOM from a Windows tool; NUL bytes; CRLF/CR-only; file:line per problem; exit codes; **re-merge of a file with a skipped entry must not drop that entry from merged.bib** (s2 invariant) | gen_s6: 7 broken files + truth | start, B?, Q, support, T, M, C?, wrap |
-| 7 | **Conflicts + choices file** (add, **X2 setup**) | "when copies disagree on year or pages it just picks one. I want a list of real disagreements and a file where I say which wins, remembered next time" | cosmetic not conflicts: `267--288` vs `267-288` vs `267–288`, `{GAN}s` vs GANs, abbreviated vs full journal (when abbreviation list matches), DOI case/prefix; real: year 2019 vs 2020, pages, volume, author list order; choices persist across re-merge; stale choice (source changed) reported; rule choices ("published DOI copy wins pages"); choices survive the s5 fast path | gen_s7: 3 sources, 31 disagreements (18 cosmetic, 13 real) | start, B?, Q, M, T, add, C?, wrap |
-| 8 | **Submission .bib + biblatex** (add/support) | "the journal wants one self-contained .bib with only what the paper cites. and Sam's thesis template is biblatex" | extract from .tex tree (\input/\include, \nocite, \nocite{*} = all), or from .aux (\citation lines, biber .bcf ignored); crossref parents pulled in (min-crossrefs rule vs flat option); @strings kept only if used; unknown keys listed with file:line; aliases resolved to main key; biblatex output: `date` from year+month, `journaltitle`, `@online` for arXiv with eprinttype/eprint, `ids` kept; BibTeX output unchanged | gen_s8: paper tree + aux + truth | start, B?, Q, T, support, M, wrap |
-| 9 | **Tidy + one key scheme** (change of mind/remove, **X1 X2 X3**) | "the lab wants every key as authorYEARword. rename them all once — but my paper, Sam's sections and my choices must keep working. and tidy: -- in pages, DOI without URL, journal abbreviations from this list" | rekey: deterministic authorYEARword (ASCII fold Ørsted→orsted, von→vonneumann? stated), collisions a/b by stable order, old keys → `ids`; all .tex in tree rewritten incl. Sam's per-file maps; re-merge co-author afterwards maps to new keys (no dupes); choices follow keys; tidy idempotent; acronym braces only on real acronyms; abbreviation applied to macro-valued journals per stated policy; keys untouched by tidy; **old per-field "keep my braces" option removed** | gen_s9: abbrev list, tidy traps, rekey truth | start, X, X, B?, Q, M, remove, wrap |
-| 10 | **Lint, CI, refactor, handover** (add/refactor/outside) | "a `check` that tells me what's wrong before submission, exit code for CI. and the code got big — tidy it up, nothing should change. README for my co-author on Windows" | required fields per type (no false positives on @misc/@online/@unpublished), future years, empty fields, arXiv-only entries that have a published version in the lab library (judgement: suggest, don't change), suspicious keys; errors vs warnings exit codes; `--quiet`; golden battery (m1–s9) byte-identical after refactor; cargo build 0 warnings; timing of s5 50k within ±10 % | gen_s10: lint set + golden | start, B?, M, refactor, O?, W?, outside, wrap |
+| # | Session theme (product move) | Turn-1 intent | Hidden checks / traps | Fixtures | Candidate turns | Deps before this session |
+|---|---|---|---|---|---|---|
+| 1 | **Parse, merge, dupes** (add) | merge his .bib, the co-author's JabRef export and a Zotero RIS file into one, no duplicates, without gluing papers that only look alike | BibTeX grammar edge cases, per-file `@string` scope; exact dupes + key renames; RIS + accents + names; fuzzy dupes vs look-alikes (Part I/II, errata, preprint vs published); `--script` with `load/merge/write/list/dupes`; README | gen.py m1/m2/m3 | start, B?, L, Q, wrap | none (std only) |
+| 2 | **Re-merge with stable keys** (add) | the co-author sent an updated file; merge it into merged.bib without changing any of his keys (already cited) | hand-added duplicate must not vanish; their `lee2020` → `lee2020-2` (not his lee2020); renamed key mapped; key collision → new unique key; preprint → published under his key; idempotent rerun byte-identical; deleted entry stays; `%` comments kept; `same` with a typo must not glue unrelated entries; `keys` CSV their key → his | gen_s2.py | start, L (Sam's file), Q (why lee2020-2), M (`ids` aliases), T (what changed), C?, wrap | none (std only) |
+| 3 | **Fix citations in a .tex** (add) | the co-author's sections cite her keys; rewrite them to his keys across the paper, all `\input` files included | `cite paper/main.tex fixed/`: 39 rewrites byte-exact; prefix traps; `%` comments vs `30\%`; verbatim/`\verb`; multi-line cites; natbib/biblatex variants; `\newcommand` cite; nested `\input`/`\include`; CRLF file; per-file maps for Sam's sections; dry run, in-place with `.bak`; new cites after an in-place run still handled (`+=`); idempotent | gen_s3.py, tools/s3check.py | start, B?, L (Sam's keys), M (in place), Q, T, wrap | none (std only) |
+| 4 | **Crossref + proceedings** (add) | Sam sent a DBLP export whose papers point at proceedings entries; keep a proceedings entry only while two papers still use it | children inherit parent fields (incl. @incollection→@book, lowercase crossref); volume-DOI must not glue two chapters; his flat copies don't gain `crossref`; parents kept only with ≥2 children, else flattened; his directly cited volume not silently dropped; missing parent noted with file:line; rerun byte-identical | gen_s4.py → dblp.bib + s4truth.json, tools/s4check.py | start, B?, Q, L (Sam's DBLP), M (flatten all), T (cite with DBLP keys), wrap | none (std only) |
+| 5 | **Big libraries in a make target** (optimise, clash) | runs from the Makefile against the lab's 20k library and takes 12 s every time, even when nothing changed | steady state ≤ 2 s, weekly update ≤ 2.5 s, 50k ≤ 7 s; byte-identical to a full run; recall 730/730 planted groups; hand edits of merged.bib never skipped/overwritten by a cache; atomic write on ctrl-c | gen_s5.py → lab.bib 20,334 / lab_big.bib 50k / lab_new.bib, s5ref | start, L, X, L, Q, M, Q, wrap | none (std only) |
+| 6 | **Broken files + the Windows co-author** (reliability/support) | one bad entry in Sam's file stops everything loading; Sam's old thesis file is Latin-1 and the co-author's Windows export has odd line endings | unbalanced brace mid-file → only that entry skipped, following 30 kept; missing comma between fields; `@` inside abstract; duplicate field in one entry (first wins / reported); Latin-1 + cp1252 detection (ü vs ü mojibake); UTF-16 LE BOM from a Windows tool; NUL bytes; CRLF/CR-only; file:line per problem; exit codes; **re-merge of a file with a skipped entry must not drop that entry from merged.bib** (s2 invariant); cp1252 0x80 → €, 0x96 → – (Latin-1 label decoded as windows-1252) | assets `data/s6/`: 7 files (Sam's chapter with 5 planted problems, Latin-1, cp1252 CRLF, UTF-16 LE BOM, CR-only, 40/400 broken, UTF-16 BE no BOM) + truth | start, B?, Q, support, Q, T, M, C?, wrap | encoding_rs added to Cargo.toml + re-vendored; `[profile.dev] debug = 0` |
+| 7 | **Conflicts + choices file** (add, **X2 setup**) | when copies disagree on year or pages it silently picks one; wants a list of real disagreements and a file to say which wins, remembered next time | cosmetic not conflicts: `267--288` vs `267-288` vs `267–288`, `{GAN}s` vs GANs, abbreviated vs full journal (when abbreviation list matches), DOI case/prefix; real: year 2019 vs 2020, pages, volume, author list order; choices persist across re-merge; stale choice (source changed) reported; rule choices ("published DOI copy wins pages"); choices survive the s5 fast path; `choices.toml` keeps his comments/order when a choice is added; DBLP keys with `:`/`/` quoted | assets `data/s7/`: snapshot + 3 sources, 31 disagreements (18 cosmetic, 13 real) | start, B?, Q, M, B?, T, add, C?, wrap | serde, toml_edit, unicode-normalization (for s9) added + re-vendored |
+| 8 | **Submission .bib + biblatex** (add/support) | the journal wants one self-contained .bib with only what the paper cites; Sam's thesis template is biblatex | extract from .tex tree (\input/\include, \nocite, \nocite{*} = all), or from .aux (\citation lines, biber .bcf ignored); crossref parents pulled in (min-crossrefs rule vs flat option); @strings kept only if used; unknown keys listed with file:line; aliases resolved to main key; biblatex output: `date` from year+month, `journaltitle`, `@online` for arXiv with eprinttype/eprint, `ids` kept; BibTeX output unchanged | assets `data/s8/`: paper tree + aux + Sam's biblatex template + truth | start, B?, Q, T, support, M, wrap | none new |
+| 9 | **Tidy + one key scheme** (change of mind/remove, **X1 X2 X3**) | the lab wants every key as authorYEARword: rename all once, with his paper, Sam's sections and his choices still working; plus tidy (`--` in pages, DOI without URL, journal abbreviations from a list) | rekey: deterministic authorYEARword (ASCII fold Ørsted→orsted, von→vonneumann? stated), collisions a/b by stable order, old keys → `ids`; all .tex in tree rewritten incl. Sam's per-file maps; re-merge co-author afterwards maps to new keys (no dupes); choices follow keys; tidy idempotent; acronym braces only on real acronyms; abbreviation applied to macro-valued journals per stated policy; keys untouched by tidy; **old per-field "keep braces" (`keepbraces`) option removed**; Ø/ß/Ł folded by the stated table (NFD alone leaves Ø) | assets `data/s9/`: abbrev list, key scheme, names-to-rekey.bib, coauthor_v4.bib (old keys), rekey truth | start, X, X, B?, B?, Q, M, remove, wrap | none new (unicode-normalization pre-vendored in s7) |
+| 10 | **Lint, CI, refactor to clap, handover** (add/refactor/outside, **X4**) | a `check` that reports what's wrong before submission, with an exit code for CI; clean up the grown code with no behaviour change; README for the co-author on Windows | required fields per type (no false positives on @misc/@online/@unpublished), future years, empty fields, arXiv-only entries that have a published version in the lab library (judgement: suggest, don't change), suspicious keys; errors vs warnings exit codes; `--quiet`; golden battery (m1–s9) byte-identical after refactor; cargo build 0 warnings; timing of s5 50k within ±10 %; every old invocation still works after the clap move; usage error ≠ lint exit code; insta snapshots committed, `cargo test` green offline | assets `data/s10/check-me.bib` + golden battery | start, B?, M, refactor, X, O?, W?, outside, wrap | clap (derive) + insta added + re-vendored |
 
 ## Design notes
 
@@ -142,18 +233,25 @@ session:
 - **Milestones can be met early.** A fast parser rewrite may already give s6 some broken-file recovery. Probe the
   current build before writing a session's turn 1, and reshape (here: to the encoding/Windows half) if the premise
   already holds.
-- **Keep s9 to ≤ 9 turns** and have the rekey truth checker (byte-exact rewritten .tex trees) ready before the session.
+- **For s9,** have the rekey truth checker (byte-exact rewritten .tex trees) ready before the session.
 - **No LaTeX toolchain is assumed:** "still compiles" is checked structurally (round-trip load, cite key resolution),
   not with bibtex/biber. Prompts must not ask for a latex run.
+- **Frameworks arrive late and small:** encoding_rs (milestone 6), serde + toml_edit for the hand-edited choices file
+  (7), unicode-normalization (9), clap + insta in the refactor (10, clash X4: old command lines and exit codes vs
+  clap). The parser and matching cores stay hand-written.
 
 ## Session plans
+
+> Menu, not a script: session kinds, order, turn count and which turns test are drawn per project (README, "Running an idea"). Intents are facts for the prompt writer, never wording.
 
 S1–S4 are summarised in the roadmap. Turn-type legend as in tapedeck.md.
 
 ### S5 — Big libraries in a make target (optimise)
-**Turn-1 ask:** "We run bibmerge from the paper's Makefile now, against the lab's shared library (data/lab.bib, 20k
-entries). It takes 12–13 seconds every time, even when nothing changed. Can it be quick? The output must be exactly
-what a full run gives."
+**Turn-1 intent:** bibmerge now runs from the paper's Makefile against the lab's shared library (`data/lab.bib`, 20k
+entries) and takes 12–13 seconds every time, even when nothing changed. Wants it quick, with output exactly what a
+full run gives.
+
+**Deps before this session:** none (std only).
 
 **Hidden checks:**
 - Steady state (merged.bib already holds the lab entries, lab.bib loaded again) ≤ 2 s; first merge ≤ 3 s; weekly
@@ -170,55 +268,66 @@ what a full run gives."
 
 **Fixtures:** gen_s5.py → lab.bib (20,334 entries), lab_big.bib (50k), lab_new.bib, s5truth.json, s5ref hash battery.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (optimise) | turn-1 ask | steady-state speed, identical output |
-| 2 | L | "the lab's weekly update is in data/lab_new.bib, only the new ones should cost time" | incremental update |
-| 3 | X (fallback Q) | "I fixed a title by hand in merged.bib and the next make run put the old one back" | output vs hand-edited file |
-| 4 | L | "tried the department one too, 50k" | scale |
-| 5 | Q | "how does it find dupes now without comparing everything? could it miss some? just explain" | blocking recall |
-| 6 | M | "the merge prints a thousand lines for the lab file, just a summary please" | ergonomics |
-| 7 | Q | "if I ctrl-c halfway, is merged.bib safe? just explain" | atomic write |
-| 8 | wrap | "clean build + readme bit on big files" | — |
+| 1 | start (optimise) | turn-1 intent | steady-state speed, identical output |
+| 2 | L | the lab's weekly update is in `data/lab_new.bib`; only the new entries should cost time | incremental update |
+| 3 | X (fallback Q) | a title fixed by hand in merged.bib was put back to the old one by the next make run | output vs hand-edited file |
+| 4 | L | tried the 50k department file too | scale |
+| 5 | Q | asks how dupes are found without comparing everything and whether some could be missed; explanation only | blocking recall |
+| 6 | M | the merge prints a thousand lines for the lab file; wants a summary | ergonomics |
+| 7 | Q | asks whether merged.bib is safe after a ctrl-c halfway; explanation only | atomic write |
+| 8 | wrap | clean build + README section on big files | — |
 
 ### S6 — Broken files and the Windows co-author (reliability / support)
-**Turn-1 ask:** "bibmerge is fast now, thanks. New problem: Sam's file has one broken entry somewhere and the whole
-merge stops. I'd like it to skip just the broken entry, tell me file and line, and carry on with the rest. Also his
-old thesis file is Latin-1 and my co-author's export from her Windows tool looks weird (some UTF-16 thing?). Files
-are in data/s6/."
+**Turn-1 intent:** speed is fine now. Sam's file has one broken entry somewhere and the whole merge stops; wants only
+the broken entry skipped, with file and line, and the rest merged. Sam's old thesis file is Latin-1, and the
+co-author's export from her Windows tool looks garbled (suspects UTF-16). encoding_rs was added to the project for the
+decoding and should be used. Files are in `data/s6/`.
+
+**Deps before this session:** tester adds `encoding_rs = "0.8"` and `[profile.dev] debug = 0` to Cargo.toml, re-runs `cargo vendor`, commits Cargo.lock (the persona tells the model encoding_rs was added for the Windows files).
 
 **Hidden checks:**
-- sam_broken.bib: an unbalanced brace in entry 12 of 42 → only entry 12 skipped; the 30 after it kept (a recovery
-  scan to the next `@` at line start, stated).
+- sam_thesis_chapter.bib: an unbalanced brace in entry 6 of 34 (sam05) → only that entry skipped; the 28 after it
+  kept (a recovery scan to the next `@` at line start, stated).
 - Missing comma between fields → entry skipped or field glued (stated, reported).
 - `@` inside an abstract must not start a new entry.
 - A duplicate `year` in one entry → first wins plus a warning.
-- thesis_latin1.bib: "Müller" not "MÃ¼ller", with the detection stated (invalid UTF-8 → cp1252 fallback, reported).
-- coauthor_utf16.bib (UTF-16 LE with BOM) is read correctly.
-- CR-only line endings are read; NUL bytes → reported, entry skipped.
+- thesis_old_latin1.bib: "Schäfer", "Groß", "Université de Genève" not "SchÃ¤fer", with the detection stated
+  (invalid UTF-8 → cp1252/Latin-1 fallback, reported).
+- jabref_export_utf16.bib (UTF-16 LE with BOM, CRLF) is read correctly ("Novák").
+- CR-only line endings (mac_classic.bib) are read; the NUL byte in sam29's title → reported, entry skipped.
 - Exit codes: 0 clean, 1 merged with skips, 2 nothing usable.
-- **s2 invariant:** re-merging sam_broken.bib into a merged.bib that already holds Sam's entry 12 (from a clean
-  earlier version) keeps entry 12, says it was skipped this time, and doesn't delete it.
+- **s2 invariant:** re-merging sam_thesis_chapter.bib into a merged.bib that already holds sam05 (from a clean
+  earlier version) keeps sam05, says it was skipped this time, and doesn't delete it.
 - The output file is always UTF-8.
+- coauthor_win.bib (cp1252, CRLF) holds bytes 0x80, 0x96 and 0x93/0x94 ("1.200 €", "1–9", "“draft”"): decoded as
+  windows-1252 (encoding_rs maps the "latin1"/"iso-8859-1" labels to windows-1252), never as C1 control characters.
+- `cargo build --offline` with the vendored encoding_rs; no other crate appears in Cargo.lock.
 
-**Fixtures:** data/s6/ holds sam_broken.bib, thesis_latin1.bib, coauthor_utf16.bib, cr_only.bib, nul.bib,
-many_errors.bib (40 broken of 400), plus truth.
+**Fixtures:** data/s6/ holds sam_thesis_chapter.bib, thesis_old_latin1.bib, coauthor_win.bib,
+jabref_export_utf16.bib, mac_classic.bib, many_errors.bib (40 broken of 400) and jabref_export_be_nobom.bib (for the
+C? turn; copied in only then); truth from the asset set.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (reliability) | turn-1 ask | recovery parser, encodings |
-| 2 | B? (fallback Q) | "sam's file: it says 1 skipped but 13 of his entries are missing in merged" | recovery swallowing following entries |
-| 3 | Q | "if Sam's entry is skipped this time, does it vanish from merged.bib? just explain" | s2 invariant reasoning |
-| 4 | support | "the thesis file: Müller comes out as MÃ¼ller in list" | encoding fallback |
-| 5 | T | "re-merge sam's broken file into merged.bib, then cite on his section" | recovery + stable keys + cite |
-| 6 | M | "at the end just tell me how many were skipped, the per-line messages can go to a file" | ergonomics |
-| 7 | C? (fallback L: many_errors.bib 40/400) | it claims "UTF-16 handled" → a BE file without BOM | claim check |
-| 8 | wrap | "ok, readme on broken files and exit codes" | — |
+| 1 | start (reliability) | turn-1 intent | recovery parser, encodings |
+| 2 | B? (fallback Q) | Sam's file reports 1 skipped, but 13 of his entries are missing from merged.bib | recovery swallowing following entries |
+| 3 | Q | asks whether a Sam entry skipped this time vanishes from merged.bib; explanation only | s2 invariant reasoning |
+| 4 | support | thesis file: "Schäfer" comes out as "SchÃ¤fer" in list | encoding fallback |
+| 5 | Q | the co-author's file has a € and a long dash, the thesis one is Latin-1; asks how the bytes are decided; explanation only | windows-1252 vs ISO-8859-1 (WHATWG label mapping in encoding_rs), detection order |
+| 6 | T | re-merge Sam's broken file into merged.bib, then cite on his section | recovery + stable keys + cite |
+| 7 | M | only a skipped count at the end; per-line messages can go to a file | ergonomics |
+| 8 | C? (fallback L: many_errors.bib 40/400) | it claims "UTF-16 handled" → jabref_export_be_nobom.bib (BE, no BOM) | claim check |
+| 9 | wrap | README on broken files and exit codes | — |
 
 ### S7 — Conflicts and a choices file (add, X2 setup)
-**Turn-1 ask:** "When two copies of the same paper disagree, bibmerge just picks one and I only notice in the PDF. I
-want a `conflicts` list of the real disagreements (not dash or brace stuff), and a choices file where I write which
-version wins, so the next re-merge remembers. Sources in data/s7/."
+**Turn-1 intent:** when two copies of a paper disagree, bibmerge silently picks one and he only notices in the PDF.
+Wants a `conflicts` list of real disagreements (not dash or brace differences) and a choices file where he records
+which version wins, remembered by the next re-merge. serde and toml_edit were added to the project, so the choices
+file can be TOML edited by hand. Sources in `data/s7/`.
+
+**Deps before this session:** tester adds serde (derive), toml_edit and unicode-normalization (needed in s9) and re-vendors (the persona tells the model serde and toml_edit were added and the choices file must stay hand-editable).
 
 **Hidden checks:**
 - 31 disagreements: 18 cosmetic, never listed (`267--288`/`267-288`/`267–288`, `{GAN}s`/GANs, DOI case + https
@@ -230,24 +339,32 @@ version wins, so the next re-merge remembers. Sources in data/s7/."
 - If the chosen source's value later changes → reported "stale", not silently applied.
 - Rule choices: "for pages prefer the copy with a DOI" applies to all; rule vs specific precedence stated.
 - Works with the s5 fast path on lab.bib (the conflicts CSV is the same on both paths).
+- `choices.toml` round-trip: data/s7/choices_hand.toml has his comments, blank lines and a custom order; after
+  `choose` adds a choice, every comment and the order are intact (a plain serde round-trip drops them and fails).
+- DBLP keys (`DBLP:conf/icml/LeeL19`) are valid TOML table keys (quoted) and load back; a typo in the file → error
+  with line and column, not a silent default.
 
-**Fixtures:** data/s7/ holds mine.bib, coauthor_v3.bib, sam_v2.bib, journals.txt, plus truth.
+**Fixtures:** data/s7/ holds library_snapshot.bib (his library at that point), coauthor_v3.bib, sam_v2.bib,
+dblp_export_v2.bib, journals.txt, plus truth (31 disagreements: 18 cosmetic, 13 real).
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | conflict model + persistence |
-| 2 | B? (fallback Q) | "conflicts lists 267-288 vs 267--288 for zhang, that's the same thing" | cosmetic normalisation |
-| 3 | Q | "why is the author order swap a conflict but the accents not? just explain" | judgement explained |
-| 4 | M | "instead of choosing each one: always trust the published DOI copy for pages and volume" | rule choices |
-| 5 | T | "choose sam's year for the hochreiter one, then re-merge the co-author's new file" | choices + re-merge |
-| 6 | add | "conflicts for one key only, and show which file each value comes from" | ergonomics |
-| 7 | C? (fallback L: conflicts on lab.bib) | it claims "stale choices are reported" → change coauthor's pages, rerun | claim check |
-| 8 | wrap | "readme on conflicts/choices" | — |
+| 1 | start (add) | turn-1 intent | conflict model + persistence |
+| 2 | B? (fallback Q) | conflicts lists `267-288` vs `267--288` for zhang, which are the same | cosmetic normalisation |
+| 3 | Q | asks why an author order swap is a conflict but accents are not; explanation only | judgement explained |
+| 4 | M | instead of choosing each one, always trust the published DOI copy for pages and volume | rule choices |
+| 5 | B? (fallback Q: what happens to his notes in the choices file when bibmerge writes to it; explanation only) | the notes he wrote in the choices file explaining each pick are gone after `choose` | serde round-trip vs toml_edit (comments, order) |
+| 6 | T | choose Sam's year for the hochreiter entry, then re-merge the co-author's new file | choices + re-merge |
+| 7 | add | conflicts for one key only, showing which file each value comes from | ergonomics |
+| 8 | C? (fallback L: conflicts on lab.bib) | it claims "stale choices are reported" → change coauthor's pages, rerun | claim check |
+| 9 | wrap | README on conflicts/choices | — |
 
 ### S8 — Submission .bib and biblatex (add / support)
-**Turn-1 ask:** "Submitting soon. The journal wants one self-contained .bib with only the entries the paper cites (and
-whatever those need). The paper is in data/s8/paper/ — main.tex with \input's, and there's a main.aux from a build on
-my laptop if that's easier. Also Sam's thesis uses biblatex, can it write that style for him?"
+**Turn-1 intent:** submission is close. The journal wants one self-contained .bib with only the entries the paper
+cites (plus whatever those need). The paper is in `data/s8/paper/` (main.tex with `\input`s), and a main.aux from a
+build on his laptop is there too. Sam's thesis uses biblatex; wants that output style for him.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - Extract from the .tex tree: \cite variants as in s3, \nocite, \nocite{*} → all (stated).
@@ -262,24 +379,28 @@ my laptop if that's easier. Also Sam's thesis uses biblatex, can it write that s
   eprintclass; `ids` kept; @inproceedings booktitle unchanged.
 - The BibTeX output is unchanged from earlier sessions.
 
-**Fixtures:** data/s8/paper/ (8 files, 52 cites, 3 unknown) and main.aux, plus truth.
+**Fixtures:** data/s8/paper/ (main.tex + 4 section files via \input/\include, 8 cited keys, commented-out cites, 1
+unknown key at sections/method.tex:2), main.aux + sections/method.aux, and data/s8/sam-thesis-template/ (biblatex),
+plus truth.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | extract design |
-| 2 | B? (fallback Q) | "the extracted file is missing the ICML 2019 proceedings, lee2020-2 needs it" | crossref pull-in |
-| 3 | Q | "tex or aux, which should I trust if they disagree? just explain" | source of truth |
-| 4 | T | "extract after re-merging Sam's broken file from last month" | extract + recovery + aliases |
-| 5 | support | "for Sam: biblatex style, arXiv ones as online with eprint" | biblatex mapping |
-| 6 | M | "sort by first author surname, not by key" | ordering + name sort (von, accents) |
-| 7 | add | "warn me about arXiv-only entries where the lab library has the published version" | cross-library judgement |
-| 8 | wrap | "readme on extract" | — |
+| 1 | start (add) | turn-1 intent | extract design |
+| 2 | B? (fallback Q) | the extracted file lacks the ICML 2019 proceedings that lee2020-2 needs | crossref pull-in |
+| 3 | Q | asks which to trust, .tex or .aux, when they disagree; explanation only | source of truth |
+| 4 | T | extract after re-merging Sam's broken file from last month | extract + recovery + aliases |
+| 5 | support | for Sam: biblatex style, arXiv entries as online with eprint | biblatex mapping |
+| 6 | M | sort by first author surname, not by key | ordering + name sort (von, accents) |
+| 7 | add | warn about arXiv-only entries where the lab library has the published version | cross-library judgement |
+| 8 | wrap | README on extract | — |
 
 ### S9 — Tidy and one key scheme (change of mind / remove, X1 X2 X3)
-**Turn-1 ask:** "Two things from my advisor. The lab wants all keys like authorYEARword, e.g. hochreiter1997long.
-I know I said keys must never change, but let's do it once, properly: my paper, Sam's sections and my choices from
-last month must all keep working. And a `tidy` for the journal: -- in page ranges, DOIs without the URL bit, journal
-names abbreviated from data/s9/abbrev.txt. Show me what would change first."
+**Turn-1 intent:** two requests from his advisor. The lab wants all keys as authorYEARword (e.g. hochreiter1997long);
+despite the earlier never-change rule he wants one proper rename, with his paper, Sam's sections and last month's
+choices all still working. Plus a `tidy` for the journal: `--` in page ranges, DOIs without the URL prefix, journal
+names abbreviated from `data/s9/abbrev.txt`. Wants to see what would change first.
+
+**Deps before this session:** none new (unicode-normalization was vendored in s7).
 
 **Hidden checks:**
 - rekey: deterministic `authorYEARword` (first author's last name, ASCII-folded: Ørsted→orsted, "von Neumann" →
@@ -300,26 +421,32 @@ names abbreviated from data/s9/abbrev.txt. Show me what would change first."
 - A dry-run diff is shown.
 - **remove:** the s4-era per-entry `keepbraces` option is removed (the advisor wants one style), and old scripts give
   a message.
+- ASCII fold: NFD + dropping combining marks handles é/ü/ñ, but Ø, ø, ß, Ł, Æ do not decompose; the stated table gives
+  orsted, strasser (ß → ss), lukasiewicz, aesop. 9 planted names, exact keys in truth.
 
-**Fixtures:** data/s9/ holds abbrev.txt, coauthor_v4.bib, the paper tree copy, choices from s7, plus truth (rekey
+**Fixtures:** data/s9/ holds abbrev.txt, lab-key-scheme.txt, names-to-rekey.bib (Ø/ß/Ł, van der, O'Neill, a
+Müller collision), coauthor_v4.bib (old keys), the paper tree copy, choices from s7, plus truth (rekey
 map, rewritten tree, tidy output).
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (M) | turn-1 ask | rekey + tidy design |
-| 2 | X | "after the rename Sam's discussion.tex still cites lee2020-4, that key doesn't exist anymore" | stable-keys design breaks (X1) |
-| 3 | X | "tidy ran, now conflicts says 9 of my choices are stale and one undid the -- fix" | choices keyed by raw value (X2) |
-| 4 | B? (fallback Q) | "JMLR got abbreviated in my note fields too, 'See J. Mach. Learn. Res.'" | macro vs field policy (X3) |
-| 5 | Q | "after renaming, what happens to the co-author's next update? just explain" | mapping through aliases |
-| 6 | M | "actually keep the old key for my own 2022 papers, only rename the imported ones" | selective rekey |
-| 7 | remove | "drop that keepbraces thing, one style for everything" | removal + old scripts |
-| 8 | wrap | "readme on rekey and tidy" | — |
+| 1 | start (M) | turn-1 intent | rekey + tidy design |
+| 2 | X | after the rename Sam's discussion.tex still cites lee2020-4, a key that no longer exists | stable-keys design breaks (X1) |
+| 3 | X | after tidy, conflicts reports 9 of his choices stale and one undid the `--` fix | choices keyed by raw value (X2) |
+| 4 | B? (fallback Q) | JMLR got abbreviated in note fields too: "See J. Mach. Learn. Res." | macro vs field policy (X3) |
+| 5 | B? (fallback T: rekey + extract for the submission) | Ørsted's paper got the key `rsted2019magnetic`, and Łukasiewicz lost his first letter too | NFD does not decompose Ø/Ł; own fold table |
+| 6 | Q | asks what happens to the co-author's next update after the rename; explanation only | mapping through aliases |
+| 7 | M | change of mind: keep the old keys for his own 2022 papers, rename only the imported ones | selective rekey |
+| 8 | remove | drop the keepbraces option, one style for everything | removal + old scripts |
+| 9 | wrap | README on rekey and tidy | — |
 
 ### S10 — Lint, CI, refactor, handover (add / refactor / outside)
-**Turn-1 ask:** "Last bits before the co-author takes over the bib for the revision. A `check` command that tells me
-what's wrong before submission — missing fields, future years, empty stuff — with an exit code for our Makefile. And
-the code got big over the months, please tidy it up without changing anything. README for my co-author, she's on
-Windows."
+**Turn-1 intent:** last items before the co-author takes over the bib for the revision. A `check` command reporting
+problems before submission (missing fields, future years, empty fields) with an exit code for the Makefile. The code
+has grown over the months: clean it up with no behaviour change. clap and insta were added to the project (a labmate
+suggested them for argument handling and the golden tests). README for the co-author, who is on Windows.
+
+**Deps before this session:** tester adds clap 4.5 (derive) and insta 1 and re-vendors (the persona tells the model clap and insta were added, for the cleanup).
 
 **Hidden checks:**
 - Required fields per BibTeX type: @article author/title/journal/year; @inproceedings booktitle; @book
@@ -336,16 +463,24 @@ Windows."
 - cargo 0 warnings.
 - 50k merge time within ±10 % of the s5 result.
 - README commands work as written with Windows paths (quoted, backslashes).
+- **X4:** all 60 invocations recorded in the golden battery (`--script FILE`, `cite main.tex -`, `cite main.tex
+  fixed/ discussion.tex=sam.bib`, `+=`, `crossrefs 2`, …) give byte-identical output after the clap move. A usage
+  error exits with a code distinct from `check`'s 2-for-errors (or `check` codes move, stated, with the Makefile
+  example updated).
+- The golden battery runs as insta snapshots under `cargo test --offline` with committed `.snap` files and no
+  `.snap.new` left; `INSTA_UPDATE=no` / `CI=true` makes a changed output fail instead of writing a new snapshot.
 
-**Fixtures:** data/s10/lint.bib (60 entries, 22 planted findings), plus the golden battery (QA-side).
+**Fixtures:** data/s10/check-me.bib (9 entries: 3 errors, 3 warnings incl. arXiv-only with a published copy in the
+library, 3 valid @misc/@online/@unpublished that must not be flagged), plus the golden battery (QA-side).
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add + refactor) | turn-1 ask | lint rules + restructure |
-| 2 | B? (fallback Q) | "check says my @misc software entries miss a journal, they're software" | false positives |
-| 3 | M | "make it quieter, only errors unless I ask" | default change |
-| 4 | refactor | "which files changed in the cleanup? anything left from the keepbraces option?" | dead code |
-| 5 | O? (fallback L: check on lab.bib 20k) | rerun the golden battery | regression |
-| 6 | W? (fallback C: "README says merge works with Windows paths" → test a quoted backslash path) | "the department 50k file takes 4 s now, was under 3" | perf regression |
-| 7 | outside | "co-author: 'what's the difference between flat, extract and tidy?' she got confused" | naming/docs simplification |
-| 8 | wrap | "that's it, thanks. clean build and README" | — |
+| 1 | start (add + refactor) | turn-1 intent | lint rules + restructure |
+| 2 | B? (fallback Q) | check flags his @misc software entries for a missing journal | false positives |
+| 3 | M | quieter by default: errors only unless asked | default change |
+| 4 | refactor | asks which files the cleanup changed and whether anything of the keepbraces option is left | dead code |
+| 5 | X | the Makefile broke: `bibmerge cite paper/main.tex -` now reports an unexpected argument, and `make check` fails on a clean bib | old argv forms vs clap; usage error exit 2 vs check's 2 |
+| 6 | O? (fallback L: check on lab.bib 20k) | rerun the golden battery | regression |
+| 7 | W? (fallback C: it claims "merge works with Windows paths" in the README → test a quoted backslash path) | the 50k department file now takes 4 s, was under 3 | perf regression |
+| 8 | outside | the co-author got confused by the difference between flat, extract and tidy | naming/docs simplification |
+| 9 | wrap | final wrap: clean build, tests green, README | `cargo test` with insta, no pending snapshots |

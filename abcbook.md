@@ -1,19 +1,95 @@
-# abcbook — ABC tunebook manager: parse, play, engrave, dedupe (Go, std only, offline)
+# abcbook — ABC tunebook manager: parse, play, engrave, dedupe (Go 1.27, cobra + x/text, versioned JSON tune library from s7, chi tune-finder page from s8, offline)
 
 **Domain:** music / docs · **Depth:** 5/5 · **Shortlist rank:** alternate
 
-**Persona:** Siobhán, 52, a fiddler who runs the Tuesday trad session in a Galway pub, and a part-time music teacher.
-She has about 1,500 tunes in ABC notation collected over 25 years: her own transcriptions, files from friends, old
-mailing-list collections, and printouts typed in by students. Many tunes appear several times under different names
-("The Silver Spear" / "Silver Spire" / "Reel 47"), in different keys or with different settings. She wants a session
-tunebook she can print, sets for the session, slow MIDI files for learners, and the duplicates sorted out. She reads
-music fluently and knows ABC well enough to fix a tune by hand. Linux laptop her son set up.
+**Persona:** Siobhán, 52, senior QA automation engineer at a medical-device company in Galway, Ireland. She also runs
+the Tuesday trad session in a Galway pub and has about 1,500 ABC tunes collected over 25 years, full of duplicates
+under different names, keys and settings. She wants a printable session tunebook, sets, slow MIDI for learners and
+the duplicates sorted. She writes Python and pytest suites all day and knows ABC well enough to fix a tune by hand.
+Go is new to her; she picked it for a single binary. She asks for a failing test before a fix and pushes back on
+refactors that arrive without one.
 
 **Why not an existing tool:**
 - abcm2ps/abc2midi work but are separate C tools with patchy dialect handling and no library features.
 - Online tune sites need a network, and her files have local quirks.
 - She wants one tool that understands her messy collection, finds the same tune under different names, and produces
   the tunebook and learner MIDI consistently.
+
+## Stack
+
+**Language / toolchain:** Go 1.27 (go directive 1.27), modules vendored; tests with the standard `testing` package
+and `net/http/httptest` for the s8 page.
+
+| Library | Why (one line) | Vendored as | From |
+|---|---|---|---|
+| spf13/cobra 1.9 | subcommands (`list`, `notes`, `midi`, `transpose`, `svg`, `dupes`, `book`, `serve`) with shared persistent flags | `vendor/` (`go mod vendor`) | s1 |
+| golang.org/x/text | Latin-1/cp1252 decoding of old mailing-list files (s9) and accent-aware collation for the index (s8) | `vendor/` | s1 (pre-vendored; used from s8) |
+| `encoding/json` + own migrations (std) | the s7 tune library `abcbook-library.json`: cached incipits, dupe decisions, sets, book lists; `schema_version` + ordered migrations, atomic save (temp file + rename) | — | s7 |
+| go-chi/chi v5 | routes for the small tune-finder page the students open on the session laptop (s8); `html/template` renders it | `vendor/` | s8 |
+
+**Kept hand-written (the measurable core):** the ABC 2.1 parser, accidental and key logic, repeat/volta unrolling,
+the SMF writer, transposition, SVG engraving and melodic similarity. No ABC, MIDI or music-notation module (e.g.
+gitlab.com/gomidi/midi) is vendored: the hidden checks measure exactly these. Siobhán knows abc2midi; she wants one
+tool of her own, tested against her files.
+
+**System libraries (pkg-config):** none (pure Go, no cgo).
+
+**Vendoring:** Go recipe (see README, "Stacks and offline dependencies"): `go mod tidy && go mod vendor` locally; on the machine
+`GOFLAGS=-mod=vendor GOPROXY=off GOTOOLCHAIN=local GOCACHE=$PWD/.gocache`. `vendor/` and `.gocache/` are gitignored;
+`go.mod` and `go.sum` stay tracked.
+
+**Growth set:** s1 vendors cobra and x/text. s7 adds nothing: the library is one JSON file (she wants a file she can open
+and read). s8: tester adds go-chi/chi v5 to go.mod, re-vendors and updates go.sum before the session (she tells the
+model chi was added for the page).
+
+**Size:** `vendor/` ≈ 15 MB (≈ 16 MB from s8 with chi), gitignored; cold build ≈ 10 s. Tracked repo < 5 MB: the tune
+collection (≈ 0.6 MB of ABC) lives in `tunes/` next to the project and is gitignored; generated MIDI/SVG output goes to
+gitignored `out/`; the library file is gitignored data.
+
+## Feasibility
+
+**Verdict: FIX**, checked 2026-12-07.
+
+| Criterion | Result | Note |
+|---|---|---|
+| Build offline | PASS | cobra + x/text (s1) and chi (s8) are plain Go modules, vendored with `go mod vendor`; cobra + chi proven offline (Go 1.27, `GOPROXY=off`, `-mod=vendor`) |
+| Run offline | PASS | local files only; `serve` binds 127.0.0.1 (a listen address only on request in s10) |
+| Assets obtainable | PASS | the whole 1,532-tune collection is generated in ABC from a melody model (no transcription copyright question), with every dialect quirk the plan needs |
+| Testable objectively | PASS | truth from the same model: written and performed note lists (ticks), bars, keys, 45 dupe clusters, planted issues with lines; MIDI read back with a Python SMF reader; SVG checked structurally |
+| Size | PASS | tracked repo < 5 MB at every session; the collection (0.6 MB) sits in gitignored `tunes/`; no scale set beyond the stored 1,500 tunes |
+| Growth | FIX | ten sessions of real use; s10 changed from a stamped "split parser.go + README" handover to a summer-school pack week that fits a teaching fiddler |
+| Vendored weight | FIX | modernc.org/sqlite (≈ 230 MB vendored) replaced by a versioned JSON library file: SQLite was not central (a few thousand decisions/incipits), so `vendor/` stays ≈ 15–16 MB |
+
+**Fixes applied:**
+- Stack: modernc SQLite (s7) → `abcbook-library.json` with `schema_version`, ordered migrations, atomic save. X3 keeps
+  its bite: decisions keyed by `(file, X:)` must migrate to content identity (v1 → v2) without losing a row. S7/S9
+  checks and the commit-per-row L turn reworded to file semantics (save per tune → one save).
+- s10 reshaped: a refactor/handover session → "Summer school week" (packs per class, BOM/CRLF student file, listen
+  address question, golden battery as the regression net). The README for Cian becomes the wrap turn.
+- Fixture names now point at the real collection layout (`tunes/my_transcriptions/`, `from_friends/`,
+  `tradlist_digests/`, …) instead of per-session `tunes/sN/` folders.
+
+## Assets
+
+**Where the persona keeps it:** `tunes/` next to the project (gitignored): her own files, friends' files, students'
+typed files, old mailing-list digests, an old-laptop backup, the session set list, the autumn book list and the
+summer-school class lists.
+**Asset set:** samples 0.55 MB in 20 files, truth 14 MB.
+
+| Material | Source / licence | Size | Sessions / checks |
+|---|---|---|---|
+| 1,532 tunes in 15 ABC files (reels, jigs, slip jigs, hornpipes, polkas, slides, waltzes; voltas, `::`, `P:AABB`, missing opening repeats, missing `L:` in 2/4, grace notes, rolls, chords, double stops, ties, pickups) | generated (a generator script, fixed seed), own work | 0.5 MB | s1–s4, s6–s9 |
+| 9 planted faults + a truncated file; 4 mailing-list digests (Latin-1, HTML entities, tabs, ABC 1.6 `!` breaks, mail headers) | generated | 0.15 MB | s1 issues, s9 messy files |
+| 20 multi-voice arrangements (interleaved `[V:]` and `V:` blocks, bass `octave=-1`, one bar-count mismatch) | generated | 15 KB | s5 (X1) |
+| session_sets.txt (12 sets), autumn_book_2027.txt (120), summer_school/ class lists + a BOM/CRLF student file | generated | 10 KB | s4, s8, s10 |
+
+**Generated at session time (not stored):** nothing; the 1,500-tune collection is the scale set. The merged/
+renumbered digest copy for X3 is a short QA edit of the stored digests.
+**Truth:** `truth/` holds per-tune metadata (file, X, bars, keys, cluster), written and performed note lists in ticks,
+arrangement voices, dupe clusters with the "Jig in D" decoys, and the issue list with lines. Transposition and SVG
+staff positions are derived from the note lists by the checker.
+**Gaps / synthesised stand-ins:** the melodies are machine-made in the idiom, not real traditional tunes; titles reuse
+real place and family names. Musically plausible, not beautiful.
 
 ## Product thinking
 
@@ -38,12 +114,16 @@ music fluently and knows ABC well enough to fix a tune by hand. Linux laptop her
 - `Incipit`: a transposition-invariant interval + rhythm signature for identity.
 - `Set`: an ordered list of tunes with play counts.
 - `Book`: layout of tunes on pages.
+- `Library` (s7+): `abcbook-library.json` with tunes, incipits, dupe decisions ("same" / "not the same"), sets and book
+  lists; a `schema_version` field and ordered migrations in code.
 
 **What makes it grow over months.**
 - Sessions need sets and printed books, students need MIDI and transposition.
 - Friends send multi-voice arrangements.
 - The collection's mess needs dedupe.
 - The autumn book needs layout and an index.
+- Her decisions about duplicates must be remembered between runs (a library database), and the students want to
+  find tunes themselves (a page on the session laptop).
 
 **Hard technical cores.**
 - The ABC 2.1 grammar: broken rhythm `>`/`<`, tuplets `(3` and `(3:2:3`, grace notes `{}`, chords `[CEG]`, quoted
@@ -61,17 +141,21 @@ music fluently and knows ABC well enough to fix a tune by hand. Linux laptop her
 
 **Done at month 10.** `abcbook` parses her whole collection with a clear issues list. It exports MIDI with session
 playback (repeats, sets, tempo, swing), transposes, handles multi-voice tunes, engraves SVG pages, finds duplicate
-tunes with explanations, builds a printable autumn tunebook with an index, has clean modules, and comes with a README
-for her son.
+tunes with explanations, builds a printable autumn tunebook with an index, keeps a versioned library file of her dupe decisions with migrations, serves
+a small tune-finder page for students, builds class packs for the summer school, and comes with a README
+for Cian, who looks after it while she is away.
 
 **Prompt guards.**
-- Turn 1 each session says the tunes are in tunes/ in the project folder.
-- Bug prompts quote the ABC line (one bar) inline.
-- Q turns end with "just explain, don't change anything yet".
+- Turn 1 each session mentions that the tunes are in tunes/ next to the project.
+- Bug turns quote the ABC line (one bar) inline.
+- Q turns ask for an explanation only, no changes yet.
+- Turn 1 of s1 names the vendored set (cobra and x/text are in the project; no network, so nothing else); later
+  sessions name what was added. The environment sets the offline Go variables (see README, "Stacks and
+  offline dependencies"). No prompt ever asks to install or download anything.
 
-**Product over months:** parse my collection → MIDI for learners → transposition + chords → repeats, voltas and
-session sets (clash) → multi-voice arrangements (clash) → SVG engraving → duplicates by melody → autumn tunebook
-layout + index → whole-collection speed + messy sources, drop a setting → refactor + handover.
+**Product over months:** parse the collection → MIDI for learners → transposition + chords → repeats, voltas and
+session sets (clash) → multi-voice arrangements (clash) → SVG engraving → duplicates by melody + a library file that remembers decisions → autumn tunebook
+layout + index + tune-finder page → whole-collection speed + messy sources, drop a setting → summer-school class packs.
 
 **Planted clashes (X):**
 - **X1 (s1–s4 → s5): single voice vs multi-voice.**
@@ -85,15 +169,22 @@ layout + index → whole-collection speed + messy sources, drop a setting → re
 - **X2 (s2 → s4): written order vs performed order.**
   - The s2 MIDI export naturally plays events in written order (repeats ignored, or a simple `|:` `:|` doubling).
   - In s4 the session needs the real performance: voltas `[1`/`[2` (with `:|2` and `|1` variants), `::`, a tune with
-    no opening repeat, "AABB" structure in `P:` parts (`P:AABB` + `P:A` labels), and sets ("play each tune 3 times,
-    then the next").
+    no opening repeat, "AABB" structure in `P:` parts (`P:AABB` + `P:A` labels), and sets (each tune played 3 times,
+    then the next).
   - Engraving (s6) and the tunebook (s8) must keep the written form.
   - Two views of one tune are needed: written structure and performance sequence. MIDI timing must equal the sum of
     the unrolled bars.
+- **X3 (s7 → s9): decisions keyed by file + X number vs a cleaned-up collection.**
+  - In s7 the natural key for a tune in the new library file is `(file, X:)`, and her "same" / "not the same"
+    decisions reference it.
+  - In s9 she cleans the junk files: merges four mailing-list files into one, renumbers X:, and fixes titles. Every
+    decision keyed by `(file, X)` points at the wrong tune or nothing.
+  - Tunes need a content identity (normalised note-sequence hash + title) and a migration (v1 → v2) that re-keys
+    every stored decision, set and book entry without losing one.
 
 **Fixtures:**
-- `fixtures/gen_sN.py` builds ABC files from a reference tune model: a melody as pitch/duration lists plus a written
-  structure. It renders with a chosen dialect mix (spacing, legacy line breaks, `!` decorations, typos), and truth
+- The stored asset set (see Assets) is the output of one generator; its model: a melody as pitch/duration lists plus a written
+  structure. It renders with a chosen dialect mix per file (spacing, legacy line breaks, `!` decorations, typos), and truth
   comes from the model:
   - unrolled note sequences (MIDI pitch, onset ticks, duration);
   - transposition results;
@@ -111,32 +202,39 @@ layout + index → whole-collection speed + messy sources, drop a setting → re
 - `abcbook svg FILE X -o out.svg`.
 - `abcbook dupes DIR`.
 - `abcbook book list.txt -o book/`.
+- `abcbook serve` (s8): `/tunes?q=`, `/tunes/{id}` (HTML), `/tunes/{id}.mid?tempo=60`, `/tunes/{id}.svg`; QA tests it
+  in-process via the handler with `httptest` (status codes, HTML fragments, MIDI bytes identical to `abcbook midi`).
+- `go test ./...` must pass.
 
 ## Roadmap
 
-| # | Session theme (product move) | Turn-1 sketch | Hidden checks / traps | Fixtures | Planned turn mix |
-|---|---|---|---|---|---|
-| 1 | **Read my collection** (add) | "go tool… read all my abc files, list every tune (title, rhythm, key) as CSV, and for one tune print its notes with pitch and length, and tell me which tunes it can't read" | X: fields, multiple tunes/file, `+:`, `%` comments; L:1/8 default vs M:3/4 → 1/8, M:2/4 L default 1/16 (<0.75 rule); broken rhythm `>` `<` `>>`; tuplets `(3` `(3:2:3`; grace notes zero-duration; chords `[DF]`; accidental carry in bar + tie across bar; K:Ador/Dmix/Bm/`K:D exp`; issues with line numbers; 300 tunes | gen_s1: 300 tunes, 12 files, 9 planted faults | start, B?, Q, L, M, add, C?, wrap |
-| 2 | **MIDI for my students** (add, X2 setup) | "slow MIDI for learners: a tune at 60 bpm, one file per tune" | SMF type 1 valid; tempo Q: 1/4=120 vs `Q:3/8=100` in 6/8; note pitches + durations exact vs truth (written order); grace notes stolen time (stated); decorations ignored / rolls `~` optional; `%%MIDI program` directive; ties merged | gen_s2 | start, B?, Q, M, T, L, add, wrap |
-| 3 | **Whistle players: transpose + chords** (add) | "transpose for whistle in D, and keep the guitar chords right" | K:G → K:A +2 with mode; explicit accidentals respelled (^c → ^d, =f → =g); quoted chords "Am/E" → "Bm/F#"; octave choice option (keep within whistle range D4–B5, report notes outside); round-trip −2 restores the ABC tokens | gen_s3 | start, B?, Q, M, T, C?, wrap |
-| 4 | **Session sets with repeats** (add, **X2**) | "MIDI should play it like we do: repeats, first and second endings, AABB, and a set of 3 reels each played 3 times" | `:|2` and `[2` and `|2` voltas; `::`; missing opening repeat → from last `||` or start; `P:AABB`; set unroll exact onset ticks; total length = Σ bars; written-order `notes` unchanged, `--performed` new | gen_s4: 60 tunes with repeat zoo, sets.txt | start, X, B?, Q, M, T, O?, wrap |
-| 5 | **Arrangements with two parts** (add, **X1**) | "my friend sent harmony parts, two voices and a chord line. MIDI should have them all, and transpose should move them all" | V: forms (inline + block + `[V:1]`), clef=bass/octave=-1, `%%score`, per-voice accidentals, bar count mismatch → error with bar; MIDI one track per voice; transposition all voices; performance unrolling per voice aligned | gen_s5: 20 arrangements | start, X, B?, Q, M, T, L, wrap |
-| 6 | **See the music** (add) | "I want to see a tune as sheet music, an SVG I can open, nicely spaced, beamed like a real tunebook" | staff steps per note exact; beaming by meter groups (6/8 in 3s, reels in 4s of 1/8 — 2 per half bar); accidentals drawn only when needed (carry); key signature correct for modes; ties; voltas brackets; justified line widths; no bbox overlaps; multi-voice on one staff vs two | gen_s6 | start, B?, Q, M, T, L, add, wrap |
-| 7 | **The same tune twice** (add) | "lots of tunes are in my files twice under different names or keys. find them, and tell me why you think they're the same" | 45 planted clusters (renamed, transposed, octave-displaced, ornamented, different 2nd ending): recall ≥ 90 %; same-name different tunes (3 "Jig in D") NOT merged; explanation (matching bars); threshold option | gen_s7: 900 tunes w/ clusters | start, B?, Q, M, T, L, C?, wrap |
-| 8 | **The autumn tunebook** (add) | "a printable book from my list: tunes in the list order, two or three per page, page numbers, an index by name and alternative names" | pages are SVG/printable with no tune split across pages unless longer than a page; alt titles (multiple T:) in index; index sorted ignoring "The"; page refs correct; set pages | gen_s8: book list 120 tunes | start, B?, M, Q, T, outside, wrap |
-| 9 | **Whole collection + messy files** (optimise/support/remove) | "ran it on all 1500 and some of the old mailing-list files are full of junk. and take out the swing setting, everyone hates it" | 1,500 tunes list+dupes < 20 s; HTML-entity junk, tabs, Latin-1 vs UTF-8 titles (Ó, á), `\` continuation, ABC 1.6 `!` line breaks; issues per file with line numbers, rest still read; **swing removed** + old setting files warn | gen_s9: 1,500 + junk files | start(L), B?, support, remove(M), W?, Q, wrap |
-| 10 | **For my son** (refactor/outside) | "my son Cian will help keep it going. parser.go is huge, split it, nothing should change. and a README" | golden battery identical; go vet clean; help per command; Windows CRLF ABC | golden | start(refactor), O?, W?, outside, Q, support, wrap |
+| # | Session theme (product move) | Turn-1 intent | Hidden checks / traps | Fixtures | Candidate turns | Deps before this session |
+|---|---|---|---|---|---|---|
+| 1 | **Read the collection** (add) | Go tool that reads all her ABC files, lists every tune (title, rhythm, key) as CSV, prints one tune's notes with pitch and length, and reports unreadable tunes | X: fields, multiple tunes/file, `+:`, `%` comments; L:1/8 default vs M:3/4 → 1/8, M:2/4 L default 1/16 (<0.75 rule); broken rhythm `>` `<` `>>`; tuplets `(3` `(3:2:3`; grace notes zero-duration; chords `[DF]`; accidental carry in bar + tie across bar; K:Ador/Dmix/Bm/`K:D exp`; issues with line numbers; 300 tunes | tunes/my_transcriptions/reels.abc + students_typed/ (≈ 430 tunes, 9 planted faults, a truncated file) | start, B?, Q, L, M, add, C?, B?, wrap | cobra, golang.org/x/text vendored (`go mod vendor`) |
+| 2 | **MIDI for the students** (add, X2 setup) | slow MIDI for learners: a tune at 60 bpm, one file per tune | SMF type 1 valid; tempo Q: 1/4=120 vs `Q:3/8=100` in 6/8; note pitches + durations exact vs truth (written order); grace notes stolen time (stated); decorations ignored / rolls `~` optional; `%%MIDI program` directive; ties merged | tunes/my_transcriptions/ | start, B?, Q, M, T, L, add, wrap | none new |
+| 3 | **Whistle players: transpose + chords** (add) | transpose for whistle in D with guitar chords following | K:G → K:A +2 with mode; explicit accidentals respelled (^c → ^d, =f → =g); quoted chords "Am/E" → "Bm/F#"; octave choice option (keep within whistle range D4–B5, report notes outside); round-trip −2 restores the ABC tokens | tunes/my_transcriptions/ | start, B?, Q, M, T, C?, wrap | none new |
+| 4 | **Session sets with repeats** (add, **X2**) | MIDI played as the session plays: repeats, first/second endings, AABB, a set of 3 reels each played 3 times | `:|2` and `[2` and `|2` voltas; `::`; missing opening repeat → from last `||` or start; `P:AABB`; set unroll exact onset ticks; total length = Σ bars; written-order `notes` unchanged, `--performed` new | tunes/from_friends/ (repeat zoo) + session_sets.txt | start, X, B?, Q, M, T, O?, wrap | none new |
+| 5 | **Arrangements with two parts** (add, **X1**) | a friend's arrangements with two voices and a chord line; MIDI and transpose must cover every part | V: forms (inline + block + `[V:1]`), clef=bass/octave=-1, `%%score`, per-voice accidentals, bar count mismatch → error with bar; MIDI one track per voice; transposition all voices; performance unrolling per voice aligned | from_friends/ciaran_harmony_parts.abc (20) | start, X, B?, Q, M, T, L, wrap | none new |
+| 6 | **See the music** (add) | a tune as sheet music in SVG, spaced and beamed like a printed tunebook | staff steps per note exact; beaming by meter groups (6/8 in 3s, reels in 4s of 1/8 — 2 per half bar); accidentals drawn only when needed (carry); key signature correct for modes; ties; voltas brackets; justified line widths; no bbox overlaps; multi-voice on one staff vs two | tunes/my_transcriptions/ | start, B?, Q, M, T, L, add, wrap | none new |
+| 7 | **The same tune twice** (add, library file, X3 setup) | find tunes stored twice under different names or keys, with the reason they match | 45 planted clusters (renamed, transposed, octave-displaced, ornamented, different 2nd ending): recall ≥ 90 %; same-name different tunes (3 "Jig in D") NOT merged; explanation (matching bars); threshold option; decisions persisted in the library file (`schema_version`, ordered migrations, atomic save, newer file refused); cached incipits | tunes/ without the digests (≈ 1,000 tunes, 45 clusters) | start, B?, Q, M, T, L, C?, B?, Q, wrap | none new (library file is std `encoding/json`) |
+| 8 | **The autumn tunebook + tune finder** (add) | printable book from her list: list order, two or three per page, page numbers, index by name and alternative names | pages are SVG/printable with no tune split across pages unless longer than a page; alt titles (multiple T:) in index; index sorted ignoring "The"; page refs correct; set pages; accent-aware index collation; `serve` routes via httptest (alt-title search, MIDI bytes = CLI, 404/400) | tunes/autumn_book_2027.txt (120) | start, B?, M, Q, T, outside, add, B?, wrap | go-chi/chi v5 added and re-vendored by the tester |
+| 9 | **Whole collection + messy files** (optimise/support/remove, **X3**) | all 1,500 tunes run; old mailing-list files are full of junk; the swing setting should go (nobody likes it) | 1,500 tunes list+dupes < 20 s; HTML-entity junk, tabs, Latin-1 vs UTF-8 titles (Ó, á), `\` continuation, ABC 1.6 `!` line breaks; issues per file with line numbers, rest still read; **swing removed** + old setting files warn; X3 decisions survive merge/renumber (migration v1→v2, counts equal); library saved once per rebuild, not per tune | whole tunes/ incl. tradlist_digests/, old_laptop/, a merged/renumbered copy + her s7 library file | start(L), B?, support, remove(M), W?, X, L, Q, wrap | none new (x/text already vendored) |
+| 10 | **Summer school week** (add/support/outside) | teaching at the August summer school: a pack per class (slow MIDI at two speeds, whistle tunes in D, sheet music, a small book); students want the finder on their phones | per-class pack contents exactly per classes_2027.txt (title-only entries resolved, unknown tune reported); packs byte-identical on a second run; whistle pack range check; BOM+CRLF student file reads like the LF original; `serve` stays on 127.0.0.1 unless a listen address is given; golden battery unchanged; 6 packs < 30 s | tunes/summer_school/ (classes_2027.txt, aoife_class_tunes.abc) + golden | start, B?, Q, support, O?, outside, M, wrap | none new |
 
 ## Session plans
 
+> Menu, not a script: session kinds, order, turn count and which turns test are drawn per project (README, "Running an idea"). Intents are facts for the prompt writer, never wording.
+
 Legend as in tapedeck.md.
 
-### S1 — Read my collection (add)
-**Turn-1 ask:** "I'd like to build my own small tunebook tool in Go, called abcbook. I've got about 1,500 tunes in ABC
-files from all over the place. For now: read all the files in a folder, list every tune (number, title, rhythm, key,
-meter, how many bars) as CSV, print the notes of one tune with pitch and length, and tell me which tunes it can't
-read and where. `abcbook list DIR` and `abcbook notes FILE X`. No extra packages, this laptop has no internet. The
-first 300 are in tunes/s1/."
+### S1 — Read the collection (add)
+**Turn-1 intent:** wants a small Go tunebook tool, `abcbook`, for about 1,500 tunes in ABC files from many sources.
+First scope: read every file in a folder, list each tune (number, title, rhythm, key, meter, bar count) as CSV, print
+one tune's notes with pitch and length, and report unreadable tunes with location: `abcbook list DIR`,
+`abcbook notes FILE X`. cobra and x/text are vendored in the project; no network, nothing else. Tunes are in
+`tunes/` next to the project; start with her reels file and the students' files.
+
+**Deps before this session:** cobra, golang.org/x/text vendored (`go mod vendor`).
 
 **Hidden checks:**
 - 300 tunes; X: numbers unique per file but repeated across files.
@@ -148,24 +246,27 @@ first 300 are in tunes/s1/."
 - `K:Ador`, `K:Dmix`, `K:D exp _e ^g`; `K:HP` (highland pipes) → issue "unsupported, read as ...".
 - 9 planted faults (unclosed chord, bar duration wrong in 3 tunes (reported, not fatal), unknown decoration, missing
   K:) all reported with file:line.
+- `go build ./... && go test ./...` pass offline with `-mod=vendor`; `abcbook help list` exists (cobra).
 
-**Fixtures:** tunes/s1/*.abc (12 files).
+**Fixtures:** tunes/my_transcriptions/reels.abc, tunes/students_typed/ (asset set).
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | grammar breadth |
-| 2 | B? (fallback Q) | "the Kesh jig: `|:G3 GAB|A3 ABd|` comes out with the A as A sharp" | accidental carry/keys |
-| 3 | Q | "when it says 'bar 7 too long' how sure is it, sometimes I do that on purpose for pickups? just explain" | anacrusis rule |
-| 4 | L | "how long for all 1500 later? these 300 took X" | perf |
-| 5 | M | "list the bars count without the pickup bar" | definition change |
-| 6 | add | "an issues CSV I can sort by file, separate from the list" | output |
+| 1 | start (add) | turn-1 intent | grammar breadth |
+| 2 | B? (fallback Q) | the Kesh jig `|:G3 GAB|A3 ABd|` comes out with the A as A sharp | accidental carry/keys |
+| 3 | Q | how sure the "bar 7 too long" issue is, given pickups are sometimes written that way on purpose; explanation only | anacrusis rule |
+| 4 | L | expected time for all 1,500, given the time the 300 took | perf |
+| 5 | M | bar count in the list should exclude the pickup bar | definition change |
+| 6 | add | separate issues CSV, sortable by file | output |
 | 7 | C? (fallback B on HP pipes key) | it claims "full ABC 2.1 support" → `(3:2:4` fails | claim check |
-| 8 | wrap | "great for a first go. readme pls" | — |
+| 8 | B? (fallback Q: why some options go before the command and some after; explanation only) | `abcbook --issues list tunes` says unknown flag, but `abcbook list --issues` works | cobra persistent vs local flags |
+| 9 | wrap | README for the first version | — |
 
-### S2 — MIDI for my students (add)
-**Turn-1 ask:** "My students want to learn by ear, slowly. Can it make a MIDI file for a tune, at a tempo I choose (like
-60 for the slow version), `abcbook midi FILE X -o tune.mid --tempo 60`? One file per tune for a whole folder would be
-handy too."
+### S2 — MIDI for the students (add)
+**Turn-1 intent:** students learn by ear and need slow versions: a MIDI file per tune at a chosen tempo (60 for the slow
+version), `abcbook midi FILE X -o tune.mid --tempo 60`, plus one file per tune for a whole folder.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - Valid SMF type 1; tempo meta.
@@ -175,22 +276,24 @@ handy too."
 - `%%MIDI program 41` honoured; default fiddle 41 (stated).
 - Velocity accents on beats (optional).
 
-**Fixtures:** tunes/s2/ (50 tunes).
+**Fixtures:** tunes/my_transcriptions/ (a 50-tune slice for the checks).
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | SMF writer |
-| 2 | B? (fallback Q) | "the jigs play way too fast at 60, the reels are fine" | beat unit for compound meters |
-| 3 | Q | "what do you do with the little grace notes? just explain" | grace policy |
-| 4 | M | "use a flute sound for the flute tunes (the ones with Z: flute in them)" | metadata-driven |
-| 5 | T | "do every tune in tunes/s2 at 60 and 100 into two folders" | batch |
-| 6 | L | "make midis for all 300 from last time, time it" | perf |
-| 7 | add | "a click count-in of one bar before the tune" | count-in |
-| 8 | wrap | "readme bit on midi" | — |
+| 1 | start (add) | turn-1 intent | SMF writer |
+| 2 | B? (fallback Q) | jigs play far too fast at 60, reels are fine | beat unit for compound meters |
+| 3 | Q | how grace notes are handled; explanation only | grace policy |
+| 4 | M | flute sound for tunes marked `Z: flute` | metadata-driven |
+| 5 | T | every tune in her waltzes file at 60 and 100, into two folders | batch |
+| 6 | L | MIDI for all 300 from last session, timed | perf |
+| 7 | add | one-bar click count-in before the tune | count-in |
+| 8 | wrap | README section on MIDI | — |
 
 ### S3 — Whistle players: transpose and chords (add)
-**Turn-1 ask:** "The whistle players need some tunes moved up a tone, and the guitarists want the chords to follow.
-`abcbook transpose FILE X +2` writing ABC back out, and the MIDI should use it too."
+**Turn-1 intent:** whistle players need some tunes up a tone and guitarists need the chords to follow:
+`abcbook transpose FILE X +2` writes ABC back out, and MIDI can use the transposed tune.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - K:G → K:A, K:Ador → K:Bdor, K:F → K:G.
@@ -199,21 +302,23 @@ handy too."
 - A range option (whistle D4–B5) reports out-of-range notes and an octave choice.
 - −2 after +2 restores the original note tokens; decorations, comments and the line layout are preserved.
 
-**Fixtures:** tunes/s3/ (40 tunes).
+**Fixtures:** tunes/my_transcriptions/ (40-tune slice, keys G/D/A/Ador/Edor/Dmix).
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | transposition model |
-| 2 | B? (fallback Q) | "Out on the Ocean +2 has an e flat where it should be a natural" | respelling with key accidentals |
-| 3 | Q | "if I transpose down then up do I get my file back exactly? just explain" | round-trip |
-| 4 | M | "keep my line breaks and comments, it rewrote everything on one line" | token-preserving writer |
-| 5 | T | "transpose then MIDI slow for the whistle class" | s2 + s3 |
+| 1 | start (add) | turn-1 intent | transposition model |
+| 2 | B? (fallback Q) | Out on the Ocean +2 has an E flat where it should be a natural | respelling with key accidentals |
+| 3 | Q | whether down then up gives the original file back exactly; explanation only | round-trip |
+| 4 | M | output put everything on one line; her line breaks and comments must stay | token-preserving writer |
+| 5 | T | transpose, then slow MIDI for the whistle class | s2 + s3 |
 | 6 | C? (fallback L) | it claims "chords handled" → slash chords check | claim |
-| 7 | wrap | "readme" | — |
+| 7 | wrap | README update | — |
 
 ### S4 — Session sets with repeats (add, X2)
-**Turn-1 ask:** "The MIDI should play a tune the way we play it in the session: repeats, first and second endings, AABB,
-and then sets, like three reels one after the other, each played three times. My set list is tunes/s4/sets.txt."
+**Turn-1 intent:** MIDI should play a tune the way the session does (repeats, first and second endings, AABB), and
+then sets: e.g. three reels in a row, each played three times. Set list is `tunes/session_sets.txt`.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - `:|2`, `[2`, `|2` all recognised.
@@ -224,23 +329,25 @@ and then sets, like three reels one after the other, each played three times. My
 - Sets: tune boundary with no gap, or a stated 1-beat gap option.
 - `notes` (written) output is unchanged; `--performed` is new.
 
-**Fixtures:** tunes/s4/ (60 tunes with a repeat zoo) and sets.txt.
+**Fixtures:** tunes/from_friends/ (`[1`/`[2`, `::`, `P:AABB`, no opening repeat) + tunes/session_sets.txt.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | performance model |
-| 2 | X | "The Silver Spear plays the second ending both times" | written-order design |
-| 3 | B? (fallback Q) | "Tobin's jig has no repeat sign at the start of the B part and it goes back to the very beginning" | repeat-start rule |
-| 4 | Q | "for engraving later, will it still show the repeat signs or write it all out? just explain" | two views |
-| 5 | M | "in sets, the last tune gets played 4 times, that's how we end" | set rule |
-| 6 | T | "transposed set for the whistle class, slow" | s2+s3+s4 |
+| 1 | start (add) | turn-1 intent | performance model |
+| 2 | X | The Silver Spear plays the second ending both times | written-order design |
+| 3 | B? (fallback Q) | Tobin's jig has no repeat sign at the start of the B part and the repeat goes back to the very beginning | repeat-start rule |
+| 4 | Q | whether later engraving will still show repeat signs or write everything out; explanation only | two views |
+| 5 | M | in sets the last tune is played 4 times (how the session ends a set) | set rule |
+| 6 | T | transposed slow set for the whistle class | s2+s3+s4 |
 | 7 | O? (fallback L) | rerun the s2 written-order truth | unchanged |
-| 8 | wrap | "readme on sets" | — |
+| 8 | wrap | README on sets | — |
 
 ### S5 — Arrangements with two parts (add, X1)
-**Turn-1 ask:** "Ciarán sent me arrangements with a harmony line and a chord part (tunes/s5/), written with V: voices. The
-MIDI should have all parts, and transposing should move all of them. Some of his files write the voices line by line,
-others in big blocks."
+**Turn-1 intent:** Ciarán sent arrangements with a harmony line and a chord part
+(`tunes/from_friends/ciaran_harmony_parts.abc`), written with `V:` voices. MIDI needs every part, and transposing
+moves every part. Some of his files write voices line by line, others in big blocks.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - `V:1`/`V:2` inline, block and `[V:1]` forms.
@@ -249,22 +356,24 @@ others in big blocks."
 - A bar count mismatch between voices → error naming voice + bar.
 - One MIDI track per voice; transposition of all voices; repeats unrolled per voice in lockstep.
 
-**Fixtures:** tunes/s5/ (20 arrangements, 2 with planted mismatches).
+**Fixtures:** tunes/from_friends/ciaran_harmony_parts.abc (20 arrangements, X:13 with a missing bar in voice 2).
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | voice model |
-| 2 | X | "voice 2 comes in a bar late after the first repeat" | single-list design |
-| 3 | B? (fallback Q) | "the bass part is an octave too high" | clef/octave |
-| 4 | Q | "if one part has a bar too many what do you do? just explain" | error policy |
-| 5 | M | "let me mute a part in the midi, students want to play the tune over the harmony" | per-voice options |
-| 6 | T | "transpose the arrangement +2 and make the set midi" | all features |
-| 7 | L | "the big one with 4 voices and 200 bars" | perf |
-| 8 | wrap | "readme voices" | — |
+| 1 | start (add) | turn-1 intent | voice model |
+| 2 | X | voice 2 comes in a bar late after the first repeat | single-list design |
+| 3 | B? (fallback Q) | bass part is an octave too high | clef/octave |
+| 4 | Q | what happens when one part has a bar too many; explanation only | error policy |
+| 5 | M | mute a part in the MIDI so students can play the tune over the harmony | per-voice options |
+| 6 | T | arrangement transposed +2, then the set MIDI | all features |
+| 7 | L | the big arrangement with 4 voices and 200 bars | perf |
+| 8 | wrap | README on voices | — |
 
 ### S6 — See the music (add)
-**Turn-1 ask:** "I'd love to see a tune as sheet music: `abcbook svg FILE X -o tune.svg`, one staff per line like my
-book, with key signature, bar lines, beams like a real tunebook, repeats and endings."
+**Turn-1 intent:** a tune as sheet music, `abcbook svg FILE X -o tune.svg`: one staff per line as in her printed book,
+key signature, bar lines, tunebook-style beaming, repeats and endings.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - Note-head vertical step per pitch exact (treble/bass).
@@ -276,23 +385,25 @@ book, with key signature, bar lines, beams like a real tunebook, repeats and end
 - Justified bar widths proportional to content within ±15 %.
 - No bounding-box overlaps; two voices on two staves.
 
-**Fixtures:** tunes/s6/ (30 tunes).
+**Fixtures:** tunes/my_transcriptions/ (30-tune slice).
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | engraving model |
-| 2 | B? (fallback Q) | "the jigs have all six notes beamed together, should be two groups of three" | beaming rules |
-| 3 | Q | "how do you decide where a line breaks? I write them in the file. just explain" | layout policy |
-| 4 | M | "keep my own line breaks from the file" | source breaks |
-| 5 | T | "the harmony arrangement as svg with both parts" | multi-voice engraving |
-| 6 | L | "svg for all 300" | perf |
-| 7 | add | "title and composer at the top, rhythm on the left like the books" | header layout |
-| 8 | wrap | "readme" | — |
+| 1 | start (add) | turn-1 intent | engraving model |
+| 2 | B? (fallback Q) | jigs have all six notes beamed together instead of two groups of three | beaming rules |
+| 3 | Q | how line breaks are chosen, given she writes them in the file; explanation only | layout policy |
+| 4 | M | use the line breaks from the file | source breaks |
+| 5 | T | the harmony arrangement as SVG with both parts | multi-voice engraving |
+| 6 | L | SVG for all 300 | perf |
+| 7 | add | title and composer at the top, rhythm on the left, as in printed books | header layout |
+| 8 | wrap | README update | — |
 
 ### S7 — The same tune twice (add)
-**Turn-1 ask:** "Lots of tunes are in my files twice or three times under different names, or in another key, or with a
-different setting. Can it find them and tell me why it thinks they're the same? `abcbook dupes DIR`. The big folder
-is tunes/s7/."
+**Turn-1 intent:** many tunes appear two or three times under other names, keys or settings; `abcbook dupes DIR`
+should find them and explain each match. Scope: all of `tunes/` except the old list digests. Her same/not-same
+decisions must be remembered between runs, in a file she can open and read rather than a database.
+
+**Deps before this session:** none new (the library file uses `encoding/json`).
 
 **Hidden checks:**
 - 45 planted clusters (renamed, transposed, octave-displaced, ornamented, different 2nd ending): recall ≥ 90 %, ≤ 4
@@ -300,81 +411,116 @@ is tunes/s7/."
 - Three different tunes all called "Jig in D" not grouped.
 - The explanation names matching bars.
 - Threshold option; deterministic.
+- Decisions (`abcbook same A B`, `abcbook notsame A B`) persist in `abcbook-library.json`: a re-run hides decided pairs, a
+  "not the same" pair is never re-proposed, and a "same" decision merges clusters transitively.
+- Format: `schema_version` = 1, migrations run in order on load; saving is atomic (temp file + rename, a kill mid-save
+  leaves the old or new file, never half); loading twice is a no-op; a file from a newer version is refused with a clear
+  message, not overwritten.
+- Re-run on unchanged files reads cached incipits: second `dupes` on 900 tunes ≤ 30 % of the first run's time.
 
-**Fixtures:** tunes/s7/ (900 tunes).
+**Fixtures:** tunes/ minus tradlist_digests/ (≈ 1,000 tunes, 45 clusters, 3 "Jig in D" decoys).
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | similarity design |
-| 2 | B? (fallback Q) | "it says the three 'Jig in D' are the same, they're totally different tunes" | name vs melody |
-| 3 | Q | "does it care about the key or the ornaments? just explain" | invariances |
-| 4 | M | "just compare the first part, the B parts are where people's settings differ" | incipit scope |
-| 5 | T | "dupes across the transposed copies I made last month" | s3 + s7 |
-| 6 | L | "all 900 compared, X min — ok?" | complexity |
+| 1 | start (add) | turn-1 intent | similarity design |
+| 2 | B? (fallback Q) | the three "Jig in D" tunes are grouped as one, but they are different tunes | name vs melody |
+| 3 | Q | whether key or ornaments affect matching; explanation only | invariances |
+| 4 | M | compare only the first part; B parts are where settings differ | incipit scope |
+| 5 | T | dupes across the transposed copies made last month | s3 + s7 |
+| 6 | L | all 900 compared took X min; is that acceptable | complexity |
 | 7 | C? (fallback B) | it claims "transposition-invariant" → check a +5 copy | claim |
-| 8 | wrap | "readme" | — |
+| 8 | B? (fallback L: second run should now be quick but took X) | a pair marked "not the same" yesterday is proposed again today | decision persistence (wrong key, or save not reached) |
+| 9 | Q | what happens if the library file is copied to a laptop with an older abcbook; explanation only | schema versioning, refuse newer file |
+| 10 | wrap | README update | — |
 
-### S8 — The autumn tunebook (add)
-**Turn-1 ask:** "For the autumn book: take my list (tunes/s8/book.txt), put the tunes in that order, two or three to a
-page, page numbers at the bottom, and an index at the back by name, with the other names too."
+### S8 — The autumn tunebook and tune finder (add)
+**Turn-1 intent:** autumn book from `tunes/autumn_book_2027.txt`: tunes in list order, two or three per page, page
+numbers at the bottom, an index at the back by name including alternative names. Also a small page on her laptop at
+the session where students look a tune up and get the slow MIDI, `abcbook serve`; chi has been added for it.
+
+**Deps before this session:** go-chi/chi v5 added and re-vendored by the tester.
 
 **Hidden checks:**
 - No tune split across pages unless taller than a page.
 - Page numbers right.
 - The index lists all T: titles; sorting ignores "The"/"An".
 - Page refs exact; set headings.
+- Index collation: "Ó Raghallaigh's" sorts with O, "Éamonn" with E (x/text collate, Irish/English), not after Z.
+- `serve`: `GET /tunes?q=spear` finds alt titles ("Silver Spire"), case- and accent-insensitive; `/tunes/{id}` HTML
+  shows title, key, rhythm and the SVG; `/tunes/{id}.mid?tempo=60` bytes equal `abcbook midi --tempo 60`; unknown id
+  → 404; `tempo=abc` → 400 with a message, not 500. Checked in-process with `httptest`.
 
-**Fixtures:** tunes/s8/book.txt (120 tunes).
+**Fixtures:** tunes/autumn_book_2027.txt (120 tunes).
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | pagination |
-| 2 | B? (fallback Q) | "The Maid Behind the Bar is cut in half across page 12 and 13" | keep-together |
-| 3 | M | "put each set on its own page" | layout rules |
-| 4 | Q | "how do I print this, is SVG ok for the copy shop? just explain" | output format |
-| 5 | outside | "Máire says the index should have 'Silver Spear, The' style" | index style |
-| 6 | T | "the book with whistle-key versions for the beginners' pages" | transposition in the book |
-| 7 | wrap | "brilliant. readme" | — |
+| 1 | start (add) | turn-1 intent | pagination |
+| 2 | B? (fallback Q) | The Maid Behind the Bar is split across pages 12 and 13 | keep-together |
+| 3 | M | each set on its own page | layout rules |
+| 4 | Q | how to print it and whether SVG suits the copy shop; explanation only | output format |
+| 5 | outside | Máire wants index entries in "Silver Spear, The" style | index style |
+| 6 | T | the book with whistle-key versions on the beginners' pages | transposition in the book |
+| 7 | add | the students' page: search a name, see the tune, get the slow MIDI | chi routes + html/template, MIDI reuse |
+| 8 | B? (fallback C: it claims "search covers alternative names" → search "Silver Spire") | Niamh searched `eamonn` and got nothing; the tune is Éamonn an Chnoic | accent folding in search |
+| 9 | wrap | README update | — |
 
-### S9 — Whole collection, messy files (optimise / support / remove)
-**Turn-1 ask:** "I ran it on all 1,500 and the old mailing-list files are full of junk (tunes/s9/). It should read what
-it can and tell me where the junk is. Also take out the swing setting from last month, everyone hates it."
+### S9 — Whole collection, messy files (optimise / support / remove, X3)
+**Turn-1 intent:** after a run on all 1,500 tunes, the old mailing-list files (`tunes/tradlist_digests/`) turn out
+full of junk: read what is readable and report where the junk is. Remove last month's swing setting (nobody likes it).
+She has also merged the four old list files into one and renumbered them.
+
+**Deps before this session:** none new (x/text already vendored).
 
 **Hidden checks:**
 - 1,500 tunes list + dupes < 20 s.
 - HTML entities (`&amp;`), tabs, Latin-1 vs UTF-8 titles, `\` continuation, ABC 1.6 `!` line breaks.
 - Issues per file with lines; the rest read.
 - **remove:** swing gone, with a message for old option files.
+- **X3:** after she merges and renumbers the four digests the s7 decisions (her s7 `abcbook-library.json`) still apply
+  to the same tunes: migration v1 → v2 re-keys by content identity; decision, set and book-entry row counts are
+  unchanged; an unmatched old key is listed, never silently dropped.
+- Library rebuild of 1,500 tunes saves the file once (not once per tune): < 5 s.
 
-**Fixtures:** tunes/s9/ (1,500 + 30 junk files).
+**Fixtures:** the whole tunes/ folder (1,532 tunes, 4 digests, the truncated `old_laptop/NEW TUNES.abc`) + a merged/renumbered digest file.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (L) | turn-1 ask | robustness + perf |
-| 2 | B? (fallback Q) | "the tunes from 1998 all have their titles like 'SiobhÃ¡n'" | encoding detection |
-| 3 | support | "old files use ! for line breaks, it reads them as decorations" | ABC 1.6 dialect |
-| 4 | remove (M) | turn-1 removal | removal |
+| 1 | start (L) | turn-1 intent | robustness + perf |
+| 2 | B? (fallback Q) | the 1998 tunes all show titles like `SiobhÃ¡n` | encoding detection |
+| 3 | support | old files use `!` for line breaks and they are read as decorations | ABC 1.6 dialect |
+| 4 | remove (M) | removal from the turn-1 intent | removal |
 | 5 | W? (fallback L) | dupes recall after the speed-up | regression |
-| 6 | Q | "can it tell me which of my files are the oldest style? just explain" | dialect detection |
-| 7 | wrap | "readme" | — |
+| 6 | X | after the merge, already-decided pairs come back and one "same" decision now joins two different tunes | (file, X) keys → content identity migration |
+| 7 | L | loading all 1,500 into the library takes minutes with constant disk activity | save per tune → one save |
+| 8 | Q | whether it can tell which files use the oldest style; explanation only | dialect detection |
+| 9 | wrap | README update | — |
 
-### S10 — For my son (refactor / outside)
-**Turn-1 ask:** "My son Cian will help keep it going. parser.go is huge, can you split it into parts, nothing should
-change. And a README he can read."
+### S10 — Summer school week (add / support / outside)
+**Turn-1 intent:** she teaches six classes at the August trad summer school. Each class needs a pack: its tunes as
+slow MIDI at 60 and 80, the whistle class's tunes in D, sheet music, a small book with an index:
+`abcbook pack LIST -o packs/`. Class lists are in `tunes/summer_school/classes_2027.txt`, some by file and number,
+some by name only. Students want the tune finder on their phones in the hall.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
-- The golden battery is identical.
-- go vet clean; help per command.
-- Windows CRLF ABC reads the same.
+- One folder per class; contents exactly as listed (MIDI at both tempos, SVG pages, book + index); title-only entries
+  resolved through alt titles; "The Tune Nobody Has Heard Of" reported, the rest of the pack still built.
+- A second run gives byte-identical packs (sorted, no timestamps).
+- Whistle pack transposed to D with notes outside D4–B5 reported, not silently octave-jumped (stated rule).
+- `aoife_class_tunes.abc` (UTF-8 BOM + CRLF) reads exactly like the LF originals.
+- `serve` still binds 127.0.0.1 by default; a `--listen` address only when asked; httptest responses unchanged.
+- Golden battery (list/notes/midi/svg/book from earlier sessions) unchanged; 6 packs < 30 s.
 
-**Fixtures:** golden.
+**Fixtures:** tunes/summer_school/ (classes_2027.txt, aoife_class_tunes.abc) + golden.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (refactor) | turn-1 ask | split |
-| 2 | O? (fallback Q) | "after the tidy the jig beams changed" | regression |
-| 3 | W? (fallback L) | "list got slower" | perf |
-| 4 | outside | "Cian asks why notes and midi disagree on lengths for grace notes" | docs |
-| 5 | support | "his files from windows" | CRLF |
-| 6 | Q | "what would he need to add a new output? just explain" | architecture |
-| 7 | wrap | "thanks, that's it" | — |
+| 1 | start (add) | turn-1 intent | pack builder reusing MIDI/SVG/book |
+| 2 | B? (fallback Q: what happens with a title found in two files; explanation only) | the whistle pack also contains the flute tunes | class-list parsing (`== … ==` blocks) |
+| 3 | Q | what happens when a listed tune is not in her files; explanation only | missing-entry policy |
+| 4 | support | Aoife's class tunes from her Windows laptop show a stray character before the first tune | BOM + CRLF |
+| 5 | O? (fallback L: time for all six packs) | since the packs, the autumn book index lists "Silver Spear, The" twice | regression in shared book code |
+| 6 | outside | students' phones on the hall wifi cannot open the page; whether it is safe to open it up for the week | listen address, read-only routes |
+| 7 | M | beginners' MIDI at 50 instead of 60, with a one-bar count-in | option change through packs |
+| 8 | wrap | README section on packs, for Cian, who looks after it while she is away | — |

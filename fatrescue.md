@@ -1,11 +1,12 @@
-# fatrescue — disk-image reader and file recovery for FAT/exFAT media (C11, libc only, Makefile, offline)
+# fatrescue — disk-image reader and file recovery for FAT/exFAT media (C11, CMake + Ninja, greatest tests, SQLite job database from s6, libjpeg/libpng report thumbnails from s9, offline)
 
 **Domain:** storage / hardware / forensics · **Depth:** 5/5 · **Shortlist rank:** 7
 
-**Persona:** Oskar, 38, runs a one-man computer repair shop in Gdańsk. Customers bring broken camera storage, USB sticks
-and the odd dashcam ("the photos of my daughter's wedding!"). He images every medium with `dd`/ddrescue first and works
-only on the image. The recovery tools he has are Windows-only trial versions, or overwhelm him with 40,000 nameless
-files. He knows FAT basics from the 90s, is careful, and talks in customer stories. Linux workstation.
+**Persona:** Oskar, 38, runs a one-man computer repair shop in Gdańsk, Poland, after ten years writing C for
+point-of-sale terminal firmware. Customers bring broken camera cards, USB sticks and dashcams; he images everything
+with dd/ddrescue first and works only on the image. The tools he has are Windows trials or dump 40,000 nameless files.
+Strong C and debugging, knows FAT from the 90s, weak on exFAT and long-file-name Unicode. Senior and careful. He
+refuses any step that could write to an original medium.
 
 **Why not an existing tool:**
 - PhotoRec carves everything but loses names and folders.
@@ -14,6 +15,92 @@ files. He knows FAT basics from the 90s, is careful, and talks in customer stori
 - He wants one tool that lists what's really there (with names and dates), recovers deleted files where the file
   system still knows them, carves only what's left, tells him how sure it is, and writes a report he can give the
   customer.
+
+## Stack
+
+**Language / toolchain:** C11, gcc 13, CMake 3.28 + Ninja; unit tests with greatest via `ctest`.
+
+| Library | Why (one line) | Vendored as | From |
+|---|---|---|---|
+| greatest 1.5 | header-only unit tests for BPB parsing, FAT12 nibble packing, LFN checksums, exFAT SetChecksum | `third_party/greatest.h` | s1 |
+| glibc iconv | OEM code-page tables (CP852, CP437, CP1250) for 8.3 names; part of libc, nothing to vendor | libc | s2 |
+| SQLite 3 (system) | per-customer job database: image SHA-256, every found/recovered/carved file with extents and status, carve checkpoints for resume | pkg-config `sqlite3` | s6 |
+| libjpeg + libpng (system) | thumbnails of recovered photos in the HTML customer report (decode → scale → PNG); never used to judge recovery | pkg-config `libjpeg`, `libpng` | s9 |
+
+**Kept hand-written (the measurable core):** MBR/GPT and BPB parsing, FAT12/16/32 and exFAT readers, LFN binding,
+deleted-entry recovery, the JPEG validator (own Huffman walk to EOI) and the MP4 box walker/reassembler, bad-sector
+mapfile handling. No libfat/exfat-fuse/libtsk (Sleuth Kit) or PhotoRec code is used, and libjpeg is deliberately
+not the JPEG validator: its error recovery fills grey blocks and "succeeds" on half-overwritten files, which is
+exactly the s3 trap.
+
+**System libraries (pkg-config):** sqlite3 (s6), libjpeg + libpng (s9). Everything stays read-only on the image.
+
+**Vendoring:** C++ recipe applied to C (see README, "Stacks and offline dependencies"): `third_party/greatest.h`, an INTERFACE target in CMake, no
+FetchContent; system libraries via `pkg_check_modules`. `third_party/` and `build/` are gitignored and delivered alongside the project.
+
+**Growth set:** s1 vendors greatest. s6 links system sqlite3 (Oskar tells the model it is on the machine, for the
+job list). s9 links system libjpeg/libpng (tells the model they are there, for the thumbnails). Nothing else is added
+later.
+
+**Size:** `third_party/` < 0.1 MB, gitignored. Tracked repo < 2 MB: every image (≤ 2 GiB apparent, all sparse, 145 MB on disk
+for s1–s8) sits in `images/` (gitignored) before the session; job databases and recovered output are
+gitignored.
+
+## Feasibility
+
+**Verdict: FIX** (image sizes, s10 session mix), checked 2026-12-07.
+
+| Criterion | Result | Note |
+|---|---|---|
+| Build offline | PASS | C11 + greatest header; system sqlite3, libjpeg, libpng are on the build machine (pkg-config) |
+| Run offline | PASS | works on image files only, read-only |
+| Assets obtainable | PASS | customer media images are written by a purpose-built FAT12/16/32 + exFAT + MBR/GPT writer (real on-disk semantics, verified with pyfatfs, sgdisk and an independent exFAT reader); content is procedural JPEGs with hand-built EXIF + thumbnails and real H.264 MP4s from ffmpeg's test pattern; no customer data |
+| Testable objectively | PASS | the writer knows every file, extent, deletion, overwrite and carve range: truth has MD5s, statuses (recoverable/partial/overwritten), byte offsets, damaged ranges |
+| Size | FIX → PASS | no image over 2 GiB apparent size anymore (was 128 GB / 256 GB sparse); all images are sparse, 145 MB on disk in total; the s9 2 GiB dense image (1.6 GB on disk, 8,000 photos) is generated at session time in ≈ 1 min |
+| Growth | PASS | 10 sessions across FAT32 → names → deletion → exFAT → damage → carving + job DB → fragmented MP4 → FAT12/16/GPT → speed + report → a colleague's first jobs |
+| Vendored weight | PASS | `third_party/` < 0.1 MB |
+
+**Fixes applied:**
+- Image sizes: s1 wedding card 2 GB → 1 GiB; s4 exFAT card "128 GB SDXC" → a 1.5 GiB camera card formatted exFAT; s8
+  "256 GB stick" → a 1.5 GiB GPT stick; s9 "128 GB jobs" → a 2 GiB fully used card with 8,000 photos (generated at
+  session time). Timing budgets rescaled (ls < 2 s, carve the 2 GiB image < 60 s, RSS < 300 MB). Oskar's questions about
+  64 GB / 128 GB cards in L turns stay as questions (whether the big ones will be fine) and are answered by
+  extrapolation, not by a fixture.
+- s5 now has two images: `stick-damaged.img` (sector 0 garbage → backup boot sector, FAT1 wiped, ddrescue map with 3
+  bad ranges) and `stick-fat-mismatch.img` (FAT1/FAT2 disagree in 12 entries); one image cannot carry both.
+- s8 GPT stick: 2 listed partitions (FAT32 "Dane", exFAT "Zapas") + an unlisted FAT16 volume at the end; plus a copy
+  with a broken primary header for the backup-GPT check.
+- s10 reshaped: a bare main.c split request did not fit the product's life. It is now **Paweł's first jobs**
+  (support / outside): his notes after a week with the tool (a 4K-sector stick, a stale FSInfo free count, a job
+  database copied from Oskar's PC with a different image path, a question about what "orphan" means, an older gcc).
+
+## Assets
+
+**Where the persona keeps it:** `images/sN/` in the project folder (copies of his customer dd images; gitignored;
+he keeps the originals elsewhere). Sparse files: the tester copies them with
+`cp --sparse=always` / `tar -S`.
+**Asset set** (kept locally, not in this repo): 145 MB on disk (≈ 12 GB apparent, sparse), 30 files.
+
+| Material | Source / licence | Size (on disk / apparent) | Sessions / checks |
+|---|---|---|---|
+| `s1/sd-wedding.img`: MBR at 8192, FAT32 4 KiB clusters, 1,900 camera JPEGs (8.3 only) in two DCIM folders, a PC-made LFN folder, an MP4, a cluster-chain loop; `stick-nombr.img` superfloppy FAT16 | generated (generator script, seed 5) | 30 MB / 1 GiB + 64 MiB | s1 listing, loop, superfloppy |
+| `s2/stick-polish.img`: FAT16 with CP852 8.3-only names (`ZAŻÓŁĆ.TXT`), Polish LFNs, an emoji LFN (surrogate pair), an orphan LFN (bad checksum), `raport.txt`/`Raport.txt` twins | generated | 0.3 MB / 256 MiB | s2 X3 names, collisions |
+| `s3/sd-deleted.img`: whole DCIM folder deleted (45 photos), then 5 overwritten by later photos (3 partially, 2 fully) | generated | 5 MB / 1 GiB | s3 deleted recovery |
+| `s4/sdxc-exfat.img`: exFAT (boot checksum, bitmap, up-case table), 40 photos with UTC offsets +60/+120, NoFatChain videos and 2 interleaved (FAT-chain) videos, 5 deleted entries | generated | 28 MB / 1.5 GiB | s4 X1 exFAT |
+| `s5/stick-damaged.img` + `.map` (ddrescue mapfile format), `stick-fat-mismatch.img` | generated | 7 MB / 2 × 512 MiB | s5 reliability |
+| `s6/sd-formatted.img`: 120 JPEGs (EXIF thumbnails, 5 progressive, 3 fragmented) then a quick format | generated | 16 MB / 1 GiB | s6 carving, job DB |
+| `s7/drone.img`: exFAT; main video + proxy written interleaved in 1 MiB runs (moov at end), both deleted; a third video whose middle a later photo overwrote | generated | 33 MB / 1 GiB | s7 X2 MP4 reassembly |
+| `s8/dashcam-fat16.img`, `floppy.img` (FAT12, 1.44 MB), `stick-gpt.img`, `stick-gpt-primary-broken.img` | generated | 24 MB / 3.4 GiB | s8 FAT12/16, GPT, backup GPT, unlisted volume |
+| `s10/stick-4kn.img` (4096-byte sectors), `card-fsinfo-stale.img`, `pawel-notes.txt` | generated | 4 MB / 768 MiB | s10 Paweł's notes |
+
+**Generated at session time (not stored):** a generator script (`--scale`) writes `s9/big-dense.img` (2 GiB, 1.6 GB on
+disk, 8,000 photos, ≈ 1 min) for the timing and report checks. The s9 `old-jobs.db` and the s10 moved job database
+come from the product's own earlier sessions (the tester copies and edits them), since their schema is the product's.
+**Truth:** `truth/sN-*.json` per image: every file with size, MD5, local mtime, status (live / recoverable / partial /
+overwritten / deleted), allocation (NoFatChain / FAT chain), carve offsets for s6, damaged ranges and files for s5,
+partition tables for s8. All live files were read back with pyfatfs (FAT) and an independent exFAT reader: MD5s match.
+**Gaps / synthesised stand-ins:** no real customer media (private by nature). Photos are procedural landscapes (no
+people), videos are ffmpeg test patterns: realistic in structure, not in content.
 
 ## Product thinking
 
@@ -34,7 +121,9 @@ unallocated space for photos and videos (even fragmented ones), and reports per 
   `Extent` list, and a status (live/deleted/orphan/carved).
 - Extents are a cluster-run list and never assumed contiguous unless stated.
 - `Recovery` result: extents + a confidence + a reason.
-- `Report`: CSV + a text summary.
+- `Report`: CSV + a text summary; from s9 an HTML page with thumbnails.
+- `Job` (s6+): a SQLite database per workstation: jobs keyed by image SHA-256 (not path), found files with extents,
+  status, confidence and MD5, carve checkpoints; schema version + ordered migrations.
 
 **What makes it grow over months.**
 - New media (exFAT on 64 GB+ cards, GPT on big sticks, old FAT12 floppies/dashcams).
@@ -53,28 +142,31 @@ unallocated space for photos and videos (even fragmented ones), and reports per 
 - JPEG carving with structure validation (markers, Huffman decode to EOI) and MP4 box walking with fragmentation
   (moov at the end, mdat chunk offsets pointing into other clusters).
 - The FAT2 mirror when FAT1 is damaged.
-- Streaming over 128 GB images with bounded memory.
+- Streaming over whole-card images with bounded memory, with resumable carving (checkpoints in the job database).
 
 **Done at month 10.** `fatrescue` reads MBR/GPT and FAT12/16/32/exFAT images. It lists, extracts and recovers
 deleted files with names, folders and correct dates. It carves JPEG and fragmented MP4 from unallocated space with
-confidence levels, handles bad-sector maps and a damaged FAT, runs on 128 GB images in minutes, writes a
-customer-readable report, has clean modules, and comes with a README for his colleague.
+confidence levels, handles bad-sector maps and a damaged FAT, streams whole cards with bounded memory (a full 2 GiB card in under a minute, resumable), keeps every job in a SQLite database, writes a
+customer-readable report with thumbnails, and has survived a colleague's first week of real jobs.
 
 **Prompt guards.**
-- Turn 1 each session says the images are in images/ in the project folder (copies, he keeps the originals).
-- Every image is placed in images/sN/ before the chat. The big 128 GB image is generated by a fixture script as a
-  sparse file in the project folder before the session.
-- Q turns end with "just explain, don't change anything yet".
+- Turn 1 each session says the images are in `images/` in the project folder and are copies (originals kept elsewhere).
+- Every image is placed in images/sN/ before the chat. The s9 2 GiB dense image is generated in the project
+  folder before that session.
+- Q turns ask for an explanation only, no changes yet.
+- Turn 1 of s1 names the vendored set (greatest in `third_party/`, no internet so nothing else); s6 and s9 name
+  sqlite and libjpeg/libpng. The environment sets the offline variables (see README, "Stacks and offline dependencies"). No prompt ever
+  asks to install or download anything.
 
 **Product over months:** list a FAT32 SD image → extract with names, dates and Polish names (clash) → deleted files on
-FAT → exFAT (clash) → damaged FAT + bad sectors → JPEG carving → fragmented MP4 carving (clash) → GPT, multi-partition,
-FAT12/16 → 128 GB speed + customer report + remove a mode → refactor + handover.
+FAT → exFAT (clash) → damaged FAT + bad sectors → JPEG carving + job database → fragmented MP4 carving (clash) → GPT, multi-partition,
+FAT12/16 → speed on a full card + HTML customer report + remove a mode → Paweł's first jobs (4K sectors, FSInfo, moved job DB).
 
 **Planted clashes (X):**
 - **X1 (s1–s3 → s4): FAT chains vs exFAT.**
   - All s1–s3 images are FAT32, so the natural design reads a file by "first cluster → follow the FAT chain until EOC",
     and the "free space" for later carving is "FAT entry == 0".
-  - In s4 a 128 GB camera SDXC is exFAT. There, contiguous files have the NoFatChain flag with FAT entries left at 0.
+  - In s4 a camera card formatted exFAT arrives. There, contiguous files have the NoFatChain flag with FAT entries left at 0.
     Following the FAT returns garbage or a single cluster, and allocation lives in a bitmap, not the FAT.
   - Directory entries are 32-byte entry sets with their own checksum. The FsReader and the free-space model have to
     be redesigned, and the s3 deleted-file logic (FAT-based) must work from the bitmap.
@@ -92,7 +184,7 @@ FAT12/16 → 128 GB speed + customer report + remove a mode → refactor + hando
   - Names come out as mojibake, or the wrong LFN gets attached to the wrong file.
 
 **Fixtures:**
-- `fixtures/gen_sN.py` is our own Python FAT12/16/32 + exFAT image writer (formats, writes files with chosen cluster
+- `fixtures/gen_sN.py` is a purpose-built Python FAT12/16/32 + exFAT image writer (formats, writes files with chosen cluster
   placement, deletes with real on-disk semantics, overwrites, fragments) plus MBR/GPT writers.
 - Content: real-structured JPEGs (Python-encoded baseline with EXIF) and MP4s (box-correct with stub samples), with
   truth MD5s.
@@ -105,33 +197,39 @@ FAT12/16 → 128 GB speed + customer report + remove a mode → refactor + hando
 - `fatrescue ls IMG [--deleted]` (CSV: path, size, times, status, confidence).
 - `fatrescue get IMG OUTDIR [--deleted]`.
 - `fatrescue carve IMG OUTDIR`.
-- `fatrescue report IMG`.
+- `fatrescue report IMG [--html OUTDIR]` (s9 HTML with thumbnails; QA checks structure and counts, not pixels).
+- `fatrescue jobs [list|show ID]` (s6+), reading the job database.
+- `ctest --test-dir build` must pass.
 - The image is never modified: QA hashes the image before and after every run.
 
 ## Roadmap
 
-| # | Session theme (product move) | Turn-1 sketch | Hidden checks / traps | Fixtures | Planned turn mix |
-|---|---|---|---|---|---|
-| 1 | **What's on this SD image** (add) | "C tool… read a dd image of a camera SD, show partitions and every file with size and dates as CSV" | MBR with 1 partition at 8192; FAT32 BPB; 2.1k files tree; LFN long names; dates local 2 s + 10 ms; cluster chain loop → error not hang; image unchanged (hash); a "superfloppy" (no MBR) stick | gen_s1: sd-wedding.img (2 GB sparse), stick-nombr.img | start, B?, Q, L, add, M, C?, wrap |
-| 2 | **Get them out, with proper names** (add, **X3**) | "copy everything out with folders and the right dates. a customer's stick has polish names that look like rubbish" | extract MD5s; mtime set on extracted files; CP852 8.3 "ZAŻÓŁĆ" → correct UTF-8; orphan LFN with bad checksum not attached (8.3 name used + note); emoji LFN surrogate pairs; name collision on case-insensitive target; volume label | gen_s2: stick-polish.img | start, X, B?, Q, support, M, T, wrap |
-| 3 | **Deleted photos** (add, X2 setup) | "customer deleted the whole DCIM folder by accident. get back what you can and tell me which ones are complete" | 0xE5 entries; first char from LFN when present else "_" + note; contiguity assumption correct for 40/45; 3 partially overwritten (detected by JPEG validation, marked partial); 2 fully overwritten → not "recovered"; deleted dir recovered with children; no live file overwritten by recovery naming | gen_s3: sd-deleted.img | start, B?, Q, M, T, C?, L, wrap |
-| 4 | **The big exFAT one** (support, **X1**) | "new customer: 128 GB camera SD, exFAT. nothing lists, or every video is tiny" | exFAT boot region checksum; bitmap; NoFatChain files exact; fragmented files via FAT; up-case table for name compare; entry set checksums; UTC offset timestamps (+60 min Warsaw) ; deleted exFAT entries (InUse cleared) recovered; FAT32 images unchanged | gen_s4: sdxc-exfat.img (sparse 128 GB) | start, X, B?, Q, O?, T, L, wrap |
-| 5 | **Damaged media** (reliability) | "this stick has bad spots (ddrescue map attached) and the first FAT looks wiped" | FAT1 zeroed → FAT2 used with message; FAT1/FAT2 disagree in 12 entries → reported; mapfile bad sectors: files touching them marked "damaged at offset X", extract fills with zeros (stated); backup boot sector used when sector 0 is garbage | gen_s5: stick-damaged.img + .map | start, B?, Q, M, T, C?, wrap |
-| 6 | **Find photos without names** (add) | "the card was formatted. there's no folder left but the photos must still be in there somewhere" | JPEG carving in unallocated space: 120 planted, ≥ 117 exact MD5; validate by Huffman scan to EOI (not just FFD8..FFD9); embedded EXIF thumbnail not carved as its own file (or marked); minimum size; carved files named by EXIF date | gen_s6: sd-formatted.img | start, B?, Q, M, L, T, wrap |
-| 7 | **The drone videos** (add, **X2**) | "drone card: the videos it recovered won't play, the photos were fine" | 2 MP4s interleaved in 1 MB runs, moov at end; reassembly via stco/co64 + stsz validation; MD5 exact; 1 MP4 with missing middle → partial + playable prefix (stated); s3/s6 results unchanged | gen_s7: drone.img (exFAT) | start, X, B?, Q, M, T, O?, wrap |
-| 8 | **Old dashcams and big sticks** (support) | "a dashcam with a tiny FAT16 card, an old FAT12 floppy image, and a 256 GB stick with GPT and two partitions" | FAT12 packed entries (odd/even cluster nibble), FAT16 root dir region, GPT header CRC + backup GPT, protective MBR, 2 partitions listed; hidden partition at end | gen_s8: dashcam-fat16.img, floppy.img, stick-gpt.img | start, B?, Q, support, M, T, wrap |
-| 9 | **Fast + customer report** (optimise/remove) | "the 128 GB jobs take an hour. and I need a one-page report for the customer: what came back, what didn't" | 128 GB sparse image ls < 10 s, carve over 4 GB of used region < 3 min, RSS < 300 MB; report counts = truth; **remove the 'guess names' mode for carved files** (it was misleading) | gen_s9: big sparse image | start(L), W?, C?, add, remove(M), Q, wrap |
-| 10 | **For my colleague** (refactor/outside) | "Paweł in Gdynia wants to use it. main.c is 3000 lines, split it, nothing should change, and a README" | golden battery identical; -Wall -Wextra -pedantic clean; builds with clang too; help per command | golden outputs | start(refactor), O?, W?, outside, Q, support, wrap |
+| # | Session theme (product move) | Turn-1 intent | Hidden checks / traps | Fixtures | Candidate turns | Deps before this session |
+|---|---|---|---|---|---|---|
+| 1 | **What's on this SD image** (add) | C tool that reads a dd image of a camera SD and shows partitions and every file with size and dates as CSV | MBR with 1 partition at 8192; FAT32 BPB; 2.1k files tree; LFN long names; dates local 2 s + 10 ms; cluster chain loop → error not hang; image unchanged (hash); a "superfloppy" (no MBR) stick | images/s1: sd-wedding.img (1 GiB sparse), stick-nombr.img | start, B?, Q, L, add, M, C?, wrap | greatest.h in `third_party/` |
+| 2 | **Get them out, with proper names** (add, **X3**) | copy everything out with folders and correct dates; a customer's stick has Polish names that come out garbled | extract MD5s; mtime set on extracted files; CP852 8.3 "ZAŻÓŁĆ" → correct UTF-8; orphan LFN with bad checksum not attached (8.3 name used + note); emoji LFN surrogate pairs; name collision on case-insensitive target; volume label | gen_s2: stick-polish.img | start, X, B?, Q, support, M, T, wrap | none new (glibc iconv) |
+| 3 | **Deleted photos** (add, X2 setup) | customer deleted the whole DCIM folder; recover what is possible and say which files are complete | 0xE5 entries; first char from LFN when present else "_" + note; contiguity assumption correct for 40/45; 3 partially overwritten (detected by JPEG validation, marked partial); 2 fully overwritten → not "recovered"; deleted dir recovered with children; no live file overwritten by recovery naming | gen_s3: sd-deleted.img | start, B?, Q, M, T, C?, L, wrap | none new |
+| 4 | **The big exFAT one** (support, **X1**) | new customer: camera SD formatted exFAT; nothing lists, or every video is tiny | exFAT boot region checksum; bitmap; NoFatChain files exact; fragmented files via FAT; up-case table for name compare; entry set checksums; UTC offset timestamps (+60 min Warsaw) ; deleted exFAT entries (InUse cleared) recovered; FAT32 images unchanged | images/s4: sdxc-exfat.img (sparse 1.5 GiB) | start, X, B?, Q, O?, T, L, wrap | none new |
+| 5 | **Damaged media** (reliability) | stick with bad spots (ddrescue map present) and an apparently wiped first FAT | FAT1 zeroed → FAT2 used with message; FAT1/FAT2 disagree in 12 entries → reported; mapfile bad sectors: files touching them marked "damaged at offset X", extract fills with zeros (stated); backup boot sector used when sector 0 is garbage | images/s5: stick-damaged.img + .map, stick-fat-mismatch.img | start, B?, Q, M, T, C?, wrap | none new |
+| 6 | **Find photos without names + job list** (add) | card was formatted; no folders left, but the photos should still be in there | JPEG carving in unallocated space: 120 planted, ≥ 117 exact MD5; validate by Huffman scan to EOI (not just FFD8..FFD9); embedded EXIF thumbnail not carved as its own file (or marked); minimum size; carved files named by EXIF date; SQLite job DB keyed by image SHA-256; kill -9 resume without duplicates; batched commits ≤ 1.2× | gen_s6: sd-formatted.img | start, B?, Q, M, L, T, reliability, L, wrap | none to vendor; link system sqlite3 via pkg-config |
+| 7 | **The drone videos** (add, **X2**) | drone card: recovered videos won't play, photos were fine | 2 MP4s interleaved in 1 MB runs, moov at end; reassembly via stco/co64 + stsz validation; MD5 exact; 1 MP4 with missing middle → partial + playable prefix (stated); s3/s6 results unchanged | gen_s7: drone.img (exFAT) | start, X, B?, Q, M, T, O?, wrap | none new |
+| 8 | **Old dashcams and big sticks** (support) | a dashcam with a tiny FAT16 card, an old FAT12 floppy image, a stick with GPT and two partitions | FAT12 packed entries (odd/even cluster nibble), FAT16 root dir region, GPT header CRC + backup GPT, protective MBR, 2 partitions listed; hidden partition at end | images/s8: dashcam-fat16.img, floppy.img, stick-gpt.img, stick-gpt-primary-broken.img | start, B?, Q, support, M, T, wrap | none new |
+| 9 | **Fast + customer report** (optimise/remove) | big jobs take ages; wants a one-page customer report of what came back and what didn't | 2 GiB full card (8,000 photos): ls < 2 s, carve < 60 s, RSS < 300 MB; report counts = truth; **remove the 'guess names' mode for carved files** (it was misleading); HTML report with libjpeg/libpng thumbnails (complete JPEGs only); s6 job DB migrates v1→v2; report < 2 s on 8k files | make_images.py --scale (session time), old-jobs.db from the product | start(L), W?, C?, add, remove(M), Q, B?, L, wrap | none to vendor; link system libjpeg + libpng via pkg-config |
+| 10 | **Paweł's first jobs** (support/outside) | Paweł in Gdynia used it for a week and sent notes: an unreadable stick, wrong free space, a job that won't resume on his PC | 4Kn stick (4096-byte sectors, LBA in 4 KiB units) lists exactly; stale FSInfo free count reported, FAT count trusted; job DB copied with another image path resumes by image SHA-256; golden battery identical; -Wall -Wextra -pedantic -std=c11 clean (gcc; clang is not on the machine) | images/s10: stick-4kn.img, card-fsinfo-stale.img, pawel-notes.txt; moved job DB | start(support), B?, B?, reliability, outside, Q, support, wrap | none new |
 
 ## Session plans
+
+> Menu, not a script: session kinds, order, turn count and which turns test are drawn per project (README, "Running an idea"). Intents are facts for the prompt writer, never wording.
 
 Legend as in tapedeck.md.
 
 ### S1 — What's on this SD image (add)
-**Turn-1 ask:** "I want to build my own small recovery tool in C, called fatrescue. I always image a customer's SD or USB
-stick with dd first and only work on the image. For now: show the partitions and every file and folder on it with
-size and dates, as CSV, and never write to the image. `fatrescue info IMG` and `fatrescue ls IMG`. Plain C, no extra
-libraries, this machine has no internet. The images are in images/s1/ (copies)."
+**Turn-1 intent:** wants a recovery tool in C, `fatrescue`. He always images a customer's SD or USB stick with dd
+first and only works on the image. First scope: show partitions and every file and folder with size and dates as CSV,
+never writing to the image: `fatrescue info IMG`, `fatrescue ls IMG`. Plain C; greatest is in `third_party/` for the
+tests; no internet, so nothing else. Images (copies) in `images/s1/`.
+
+**Deps before this session:** greatest.h in `third_party/`.
 
 **Hidden checks:**
 - MBR partition at LBA 8192, type 0x0C.
@@ -142,24 +240,27 @@ libraries, this machine has no internet. The images are in images/s1/ (copies)."
 - A directory chain loop (planted) → error with a cluster number, no hang.
 - A "superfloppy" stick (FAT at sector 0, no MBR) is detected.
 - The image hash is unchanged.
+- `cmake -G Ninja` + `ctest` pass offline; the image is opened `O_RDONLY` (a read-only copy with mode 0444 works).
 
-**Fixtures:** images/s1/sd-wedding.img (sparse 2 GB) and stick-nombr.img.
+**Fixtures:** images/s1/sd-wedding.img (sparse 1 GiB) and stick-nombr.img.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | MBR/BPB/dir walking |
-| 2 | B? (fallback Q) | "the stick-nombr one says no partitions found, but windows used to open it" | superfloppy detection |
-| 3 | Q | "how can I be sure it never writes to my image? just explain" | read-only discipline |
-| 4 | L | "the wedding card listing took X s, the 64 GB ones will be fine?" | dir walk cost |
-| 5 | add | "show how full the card is and how much is free" | FAT free count vs FSInfo (FSInfo stale → trust FAT, say so) |
-| 6 | M | "dates should be like 2024-06-15 14:03:22, not that long number" | formatting |
+| 1 | start (add) | turn-1 intent | MBR/BPB/dir walking |
+| 2 | B? (fallback Q) | stick-nombr reports no partitions found, though Windows used to open it | superfloppy detection |
+| 3 | Q | how it is guaranteed never to write to the image; explanation only | read-only discipline |
+| 4 | L | wedding card listing took X s; whether 64 GB cards will be fine | dir walk cost |
+| 5 | add | show how full the card is and how much is free | FAT free count vs FSInfo (FSInfo stale → trust FAT, say so) |
+| 6 | M | dates as `2024-06-15 14:03:22`, not a raw number | formatting |
 | 7 | C? (fallback B on the loop image) | it claims "handles loops" → test the loop image | claim check |
-| 8 | wrap | "fine for today, readme" | — |
+| 8 | wrap | README | — |
 
 ### S2 — Get them out, with proper names (add, X3)
-**Turn-1 ask:** "Now copy everything out into a folder with the same folders and the right dates, `fatrescue get IMG
-OUT`. And look at images/s2/stick-polish.img: a customer from Łódź, half the names come out as rubbish and one folder
-has the wrong long names on the files."
+**Turn-1 intent:** wants everything copied out into a folder with the same structure and correct dates: `fatrescue
+get IMG OUT`. Also `images/s2/stick-polish.img` from a customer in Łódź: half the names come out garbled and one folder
+has the wrong long names on its files.
+
+**Deps before this session:** none new (glibc iconv).
 
 **Hidden checks:**
 - Extracted MD5s for all 900 files; mtimes set on the files.
@@ -171,20 +272,22 @@ has the wrong long names on the files."
 
 **Fixtures:** images/s2/stick-polish.img.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | extraction + names |
-| 2 | X | "Zdjęcia_ślub folder: the files have each other's names, 'tort.jpg' is the church" | LFN checksum binding |
-| 3 | B? (fallback Q) | "some old camera files show as 'ZA?????.JPG'" | OEM code page |
-| 4 | Q | "what code page do you assume and what if it's a Czech customer next time? just explain" | configurability |
-| 5 | support | "make the code page a setting, default polish" | option |
-| 6 | M | "if two files clash on the name just add (2), don't stop" | collisions |
-| 7 | T | "get the wedding card out too and compare the count with ls" | s1 + s2 |
-| 8 | wrap | "readme on names pls" | — |
+| 1 | start (add) | turn-1 intent | extraction + names |
+| 2 | X | in the Zdjęcia_ślub folder files carry each other's names: 'tort.jpg' shows the church | LFN checksum binding |
+| 3 | B? (fallback Q) | some old camera files show as 'ZA?????.JPG' | OEM code page |
+| 4 | Q | which code page is assumed and what happens with a Czech customer next time; explanation only | configurability |
+| 5 | support | code page as a setting, default Polish | option |
+| 6 | M | on a name clash add (2) and continue | collisions |
+| 7 | T | extract the wedding card too and compare the count with ls | s1 + s2 |
+| 8 | wrap | README on names | — |
 
 ### S3 — Deleted photos (add)
-**Turn-1 ask:** "Classic job today: the customer deleted the whole DCIM folder by mistake (images/s3/sd-deleted.img). Get
-back what you can and tell me for each one whether it's complete. `ls --deleted` and `get --deleted`."
+**Turn-1 intent:** a classic job: the customer deleted the whole DCIM folder by mistake (`images/s3/sd-deleted.img`).
+Recover what is possible and say for each file whether it is complete: `ls --deleted`, `get --deleted`.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - 45 deleted JPEGs plus the deleted DCIM/100CANON dir.
@@ -196,20 +299,22 @@ back what you can and tell me for each one whether it's complete. `ls --deleted`
 
 **Fixtures:** images/s3/sd-deleted.img.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | deleted entry logic + validation |
-| 2 | B? (fallback Q) | "IMG_0412 opens but the bottom half is grey, you said complete" | validation, not just size |
-| 3 | Q | "how do you know where a deleted file continues when the chain is gone? just explain" | contiguity assumption stated |
-| 4 | M | "put recovered files in a separate RECOVERED folder, not mixed with live ones" | output layout |
-| 5 | T | "deleted + polish names: the stick from last time had deletions too" | X3 + deleted |
+| 1 | start (add) | turn-1 intent | deleted entry logic + validation |
+| 2 | B? (fallback Q) | IMG_0412 opens but the bottom half is grey, though it was reported complete | validation, not just size |
+| 3 | Q | how the continuation of a deleted file is found once the chain is gone; explanation only | contiguity assumption stated |
+| 4 | M | recovered files in a separate RECOVERED folder, not mixed with live ones | output layout |
+| 5 | T | deleted + Polish names: the stick from last time had deletions too | X3 + deleted |
 | 6 | C? (fallback L) | it claims "40 complete" → MD5 check | claim |
-| 7 | L | "a 32 GB card with 8000 deleted files, how long?" | scale |
-| 8 | wrap | "great, readme" | — |
+| 7 | L | how long for a 32 GB card with 8000 deleted files | scale |
+| 8 | wrap | README | — |
 
 ### S4 — The big exFAT one (support, X1)
-**Turn-1 ask:** "New customer: a 128 GB camera SDXC (images/s4/sdxc-exfat.img). It's exFAT, so ls shows nothing, or every
-video comes out as 128 KB. Same as before please: list, get, deleted."
+**Turn-1 intent:** new customer: a camera card her laptop formatted (`images/s4/sdxc-exfat.img`). It is exFAT, so ls
+shows nothing or every video comes out as 128 KB. Wants the same as before: list, get, deleted.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - Boot region checksum.
@@ -220,22 +325,24 @@ video comes out as 128 KB. Same as before please: list, get, deleted."
 - Deleted exFAT entries (InUse bit cleared) recovered.
 - All FAT32 truths still pass.
 
-**Fixtures:** images/s4/sdxc-exfat.img (sparse 128 GB, ~6 GB used).
+**Fixtures:** images/s4/sdxc-exfat.img (sparse 1.5 GiB, ~150 MB used).
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (support) | turn-1 ask | exFAT reader |
-| 2 | X | "all the MOV files are exactly 128 KB, they should be gigabytes" | NoFatChain vs FAT-chain design |
-| 3 | B? (fallback Q) | "times are 1 or 2 hours off on this card compared to the camera's own screen" | UTC offsets |
-| 4 | Q | "free space on exFAT, how do you know what's free? just explain" | bitmap |
+| 1 | start (support) | turn-1 intent | exFAT reader |
+| 2 | X | all MOV files are exactly 128 KB; they should be gigabytes | NoFatChain vs FAT-chain design |
+| 3 | B? (fallback Q) | times are 1 or 2 hours off compared to the camera's own screen | UTC offsets |
+| 4 | Q | how free space is known on exFAT; explanation only | bitmap |
 | 5 | O? (fallback L) | rerun the s1–s3 truths | FAT path unchanged |
-| 6 | T | "deleted files on the exFAT card" | deleted × exFAT |
-| 7 | L | "ls on 128 GB took X s" | sparse/perf |
-| 8 | wrap | "readme exFAT bit" | — |
+| 6 | T | deleted files on the exFAT card | deleted × exFAT |
+| 7 | L | ls took X s here; whether 128 GB cards will be fine | sparse/perf, extrapolation |
+| 8 | wrap | README section on exFAT | — |
 
 ### S5 — Damaged media (reliability)
-**Turn-1 ask:** "Nasty one: the stick has bad spots, ddrescue left a map file (images/s5/stick-damaged.map), and the
-first FAT looks wiped. Get out what you can and tell me exactly which files are hurt and where."
+**Turn-1 intent:** a nasty one: the stick has bad spots, ddrescue left a map file (`images/s5/stick-damaged.map`),
+and the first FAT looks wiped. Wants what can be extracted, plus exactly which files are damaged and where.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - FAT1 zeroed → FAT2 used, with a message.
@@ -245,21 +352,25 @@ first FAT looks wiped. Get out what you can and tell me exactly which files are 
 - Garbage sector 0 → backup boot sector 6 used.
 - A directory cluster in a bad region → orphaned files found via a scan for dir entries (bonus/partial).
 
-**Fixtures:** images/s5/stick-damaged.img and .map.
+**Fixtures:** images/s5/stick-damaged.img and .map, stick-fat-mismatch.img.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (reliability) | turn-1 ask | fallback paths |
-| 2 | B? (fallback Q) | "it says the stick is empty, but the second copy of the table should be ok" | FAT2 fallback |
-| 3 | Q | "when FAT1 and FAT2 disagree which one wins? just explain" | policy |
-| 4 | M | "don't zero-fill, skip damaged files unless I say --keep-damaged" | policy change |
-| 5 | T | "deleted files on the damaged stick" | combos |
+| 1 | start (reliability) | turn-1 intent | fallback paths |
+| 2 | B? (fallback Q) | reports the stick empty, though the second FAT copy should be fine | FAT2 fallback |
+| 3 | Q | which wins when FAT1 and FAT2 disagree; explanation only | policy |
+| 4 | M | no zero-fill: skip damaged files unless `--keep-damaged` is given | policy change |
+| 5 | T | deleted files on the damaged stick | combos |
 | 6 | C? (fallback L) | it claims "all bad ranges reported" → compare to the mapfile | claim |
-| 7 | wrap | "readme on damaged media" | — |
+| 7 | wrap | README on damaged media | — |
 
-### S6 — Find photos without names (add)
-**Turn-1 ask:** "The customer formatted the card in the camera. The folders are gone, but the photos must still be in
-there. Can you find them in the free space and save them, named by when they were taken? images/s6/."
+### S6 — Find photos without names, and a job list (add)
+**Turn-1 intent:** the customer formatted the card in the camera; folders are gone but the photos should still be
+there. Wants them found in free space and saved, named by capture time (`images/s6/`). Also wants job tracking (which
+customer image, what came back) to answer a customer calling weeks later; system sqlite is on the machine. A long carve
+must resume where it stopped if the PC is switched off.
+
+**Deps before this session:** none to vendor; link system sqlite3 via pkg-config.
 
 **Hidden checks:**
 - 120 planted JPEGs in unallocated space: ≥ 117 exact MD5.
@@ -267,22 +378,33 @@ there. Can you find them in the free space and save them, named by when they wer
 - An embedded EXIF thumbnail is not carved as its own file (or is marked "thumbnail of X").
 - Minimum size 10 KB; files named by EXIF DateTimeOriginal with collision suffixes.
 - Carving only in unallocated clusters.
+- Job database: one job per image keyed by SHA-256 (a copy of the image under another name finds the same job);
+  carved/deleted/live files with extents, status and MD5 = truth counts; `jobs show` lists them.
+- Resume: kill -9 at ~50 % of the carve, re-run → finishes with the same 120 results, none duplicated (checkpoint
+  committed with the results in one transaction).
+- Results are written in batched transactions: carving the s6 image with the database on is ≤ 1.2× the time with
+  `--no-db`; a commit per found file fails this.
+- `PRAGMA user_version` = 1; a second start runs no migration.
 
 **Fixtures:** images/s6/sd-formatted.img.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | carver |
-| 2 | B? (fallback Q) | "I got 240 photos back but half of them are tiny copies of the others" | thumbnails |
-| 3 | Q | "how sure is it that a carved photo is whole? just explain" | confidence |
-| 4 | M | "skip anything smaller than 50 KB, customers don't want icons" | threshold |
-| 5 | L | "a 64 GB formatted card, carving time?" | scan speed |
-| 6 | T | "carve + list deleted together so I don't get the same photo twice" | dedupe across methods |
-| 7 | wrap | "readme carving" | — |
+| 1 | start (add) | turn-1 intent | carver |
+| 2 | B? (fallback Q) | 240 photos came back but half are tiny copies of the others | thumbnails |
+| 3 | Q | how sure it is that a carved photo is whole; explanation only | confidence |
+| 4 | M | skip anything under 50 KB; customers don't want icons | threshold |
+| 5 | L | carving time for a 64 GB formatted card | scan speed |
+| 6 | T | carve + list deleted together without the same photo twice | dedupe across methods (MD5/extents in the job DB) |
+| 7 | reliability | shop power failed mid-carve; now it starts from zero / says `database is locked` | checkpoint + results in one transaction, journal recovery |
+| 8 | L | with the job list on, the carve takes twice as long and the disk keeps ticking | commit per row → batched transactions |
+| 9 | wrap | README on carving and jobs | — |
 
 ### S7 — The drone videos (add, X2)
-**Turn-1 ask:** "Drone memory from a customer (images/s7/drone.img). The photos came back fine, but the two videos it
-recovered won't play at all. The drone records a big video and a small copy at the same time, maybe that matters."
+**Turn-1 intent:** a customer's drone card (`images/s7/drone.img`): photos came back fine, but the two recovered
+videos won't play. The drone records a big video and a small copy at the same time, which he suspects matters.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - 2 MP4s interleaved in 1 MB runs, moov at the end.
@@ -293,20 +415,22 @@ recovered won't play at all. The drone records a big video and a small copy at t
 
 **Fixtures:** images/s7/drone.img (exFAT, deleted entries).
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | fragmentation model |
-| 2 | X | "the big video plays the first second then jumps to the small one's picture" | contiguous assumption |
-| 3 | B? (fallback Q) | "the third video says recovered but VLC won't open it" | partial handling |
-| 4 | Q | "can you always put a fragmented video back together? just explain" | limits |
-| 5 | M | "for broken videos give me whatever plays from the start" | partial output |
-| 6 | T | "the dashcam-style loop recordings on the same card" | more MP4 |
+| 1 | start (add) | turn-1 intent | fragmentation model |
+| 2 | X | the big video plays one second, then jumps to the small one's picture | contiguous assumption |
+| 3 | B? (fallback Q) | the third video is reported recovered but VLC won't open it | partial handling |
+| 4 | Q | whether a fragmented video can always be reassembled; explanation only | limits |
+| 5 | M | for broken videos, output whatever plays from the start | partial output |
+| 6 | T | the dashcam-style loop recordings on the same card | more MP4 |
 | 7 | O? (fallback L) | rerun s3/s6 | regressions |
-| 8 | wrap | "readme videos" | — |
+| 8 | wrap | README on videos | — |
 
 ### S8 — Old dashcams and big sticks (support)
-**Turn-1 ask:** "Three odd ones this week in images/s8/: a dashcam with a tiny FAT16 card, an old floppy image a lady
-brought (FAT12), and a 256 GB stick with GPT and two partitions."
+**Turn-1 intent:** three odd ones this week in `images/s8/`: a dashcam with a tiny FAT16 card, an old floppy image a
+customer brought (FAT12), and a stick with GPT and two partitions.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - FAT12 packed 12-bit entries (odd/even cluster nibbles).
@@ -315,57 +439,77 @@ brought (FAT12), and a 256 GB stick with GPT and two partitions."
 - The protective MBR is not treated as a partition; 2 partitions listed.
 - A hidden third partition in the space after the last entry, found by a BPB scan (judgement, flagged as "possible").
 
-**Fixtures:** images/s8/dashcam-fat16.img, floppy.img, stick-gpt.img.
+**Fixtures:** images/s8/dashcam-fat16.img, floppy.img, stick-gpt.img, stick-gpt-primary-broken.img.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (support) | turn-1 ask | FAT12/16, GPT |
-| 2 | B? (fallback Q) | "floppy: every second file is rubbish" | FAT12 nibble packing |
-| 3 | Q | "the GPT stick, what if the first table is damaged? just explain" | backup GPT |
-| 4 | support | "the dashcam card has a weird partition type 0x06" | type table |
-| 5 | M | "list all partitions even if it can't read them, with type" | output |
-| 6 | T | "carve on the FAT16 card's free space" | carving × FAT16 |
-| 7 | wrap | "readme" | — |
+| 1 | start (support) | turn-1 intent | FAT12/16, GPT |
+| 2 | B? (fallback Q) | floppy: every second file is garbage | FAT12 nibble packing |
+| 3 | Q | GPT stick: what happens if the first table is damaged; explanation only | backup GPT |
+| 4 | support | the dashcam card has an unusual partition type 0x06 | type table |
+| 5 | M | list all partitions with type, even ones it can't read | output |
+| 6 | T | carve the FAT16 card's free space | carving × FAT16 |
+| 7 | wrap | README | — |
 
 ### S9 — Fast + customer report (optimise / remove)
-**Turn-1 ask:** "The 128 GB jobs take an hour now. Also I need a one-page report for the customer: what came back, what
-is damaged, what's gone. And the 'guess names' option for carved files: drop it, a customer got confused by a wrong
-name."
+**Turn-1 intent:** big jobs take ages now (`images/s9/big-dense.img` is a full card). Wants a one-page customer
+report (what came back, what is damaged, what is gone) to print or put on their stick, with thumbnails of the photos;
+system libjpeg and libpng are on the machine for those. The 'guess names' option for carved files goes: a customer was
+confused by a wrong name.
+
+**Deps before this session:** none to vendor; link system libjpeg + libpng via pkg-config.
 
 **Hidden checks:**
-- ls on the 128 GB sparse image < 10 s; carve of 4 GB used space < 3 min; RSS < 300 MB.
+- ls on the 2 GiB full card (8,000 photos) < 2 s; carve of the whole image < 60 s; RSS < 300 MB.
 - Report counts = truth (complete/partial/overwritten/carved).
 - **remove:** "guess names" gone with a clear message.
+- HTML report: one entry per recovered file with status; a thumbnail PNG (≤ 160 px long side, valid PNG) for every
+  complete JPEG; partial/overwritten files get a status badge, not a thumbnail made from grey fill; the report
+  counts equal the job database.
+- Migration v1 → v2 (report fields: customer name, language): job databases from s6–s8 (images/s9/old-jobs.db) still
+  produce reports; row counts unchanged; migration is transactional and idempotent.
+- The report reads jobs with one query per table, not one per file: report for an 8,000-file job < 2 s.
 
-**Fixtures:** gen_s9 big sparse image (generated before the session).
+**Fixtures:** images/s9/big-dense.img (generated by `make_images.py --scale` before the session), images/s9/old-jobs.db (an s6-era job database from the product).
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (L) | turn-1 ask | perf + report + removal |
-| 2 | W? (fallback C) | "faster, but now 3 fewer photos come back from the formatted card" | optimisation lost recall |
+| 1 | start (L) | turn-1 intent | perf + report + removal |
+| 2 | W? (fallback C) | faster, but 3 fewer photos come back from the formatted card | optimisation lost recall |
 | 3 | C? | it claims "only reads used space" → strace-like read count / timing | claim |
-| 4 | add | "report in polish and english" | i18n |
-| 5 | Q | "why do you need 300 MB of memory? just explain" | design |
-| 6 | M | "the report should list the folders, not every file" | summary level |
-| 7 | wrap | "readme" | — |
+| 4 | add | report in Polish and English | i18n |
+| 5 | Q | why 300 MB of memory is needed; explanation only | design |
+| 6 | M | report lists folders, not every file | summary level |
+| 7 | B? (fallback Q: whether reports still work for a job file copied from the old PC, explanation only) | the report for Mrs Nowak's job from last month is now empty; the new version doesn't see old jobs | schema migration of s6 job databases |
+| 8 | L | report for the 8000-file card takes a minute | per-file queries (N+1) → joined queries |
+| 9 | wrap | README | — |
 
-### S10 — For my colleague (refactor / outside)
-**Turn-1 ask:** "Paweł in Gdynia wants to use it too. main.c is 3000 lines, can you split it up, nothing should change.
-And a README he can follow."
+### S10 — Paweł's first jobs (support / outside)
+**Turn-1 intent:** Paweł in Gdynia used it for a week on his own customers and sent notes
+(`images/s10/pawel-notes.txt`): a USB stick reported as having no FAT (Windows opens it), a card with wrong free space,
+and a job copied from Oskar's PC that starts from zero on his. Wants the notes worked through; Paweł also asks what
+'orphan' means.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
-- The golden battery (all ls/get/carve outputs) is identical.
-- -Wall -Wextra -pedantic clean with gcc and clang (if present).
-- Help per command; timing ±10 %.
+- `stick-4kn.img` (4096-byte logical sectors; MBR LBAs in 4 KiB units) lists and extracts to the truth MD5s.
+- `card-fsinfo-stale.img`: the FSInfo free count is reported as stale and the FAT count is used (stated).
+- A job database copied from the s9 run with the image moved to another folder resumes (keyed by the image SHA-256,
+  not the path); no duplicate rows.
+- The golden battery (all ls/get/carve outputs of s1–s9) is identical.
+- -Wall -Wextra -pedantic -std=c11 clean with gcc (clang is not on the machine; the README says what Paweł needs).
 
-**Fixtures:** golden outputs.
+**Fixtures:** images/s10/stick-4kn.img, card-fsinfo-stale.img, pawel-notes.txt; the moved job database is made from
+the product's own s9 output before the session.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (refactor) | turn-1 ask | split |
-| 2 | O? (fallback Q) | "after the cleanup the polish stick has the old wrong names again" | regression |
-| 3 | W? (fallback L) | "carve got slower" | perf |
-| 4 | outside | "Paweł asked what 'orphan' means in the list" | wording |
-| 5 | support | "he uses an older gcc on his box" | portability (C11 only) |
-| 6 | Q | "what should he never do with a customer's original? just explain" | docs |
-| 7 | wrap | "thanks, done" | — |
+| 1 | start (support) | turn-1 intent | triage of a colleague's notes |
+| 2 | B? (fallback Q: how it would know a stick has bigger sectors, explanation only) | the 4K stick: 'no FAT found' | sector size from the BPB, LBA units |
+| 3 | B? (fallback C on the free-space claim) | free space on his card doesn't match what the camera says | FSInfo vs FAT |
+| 4 | reliability | his copy of Oskar's job starts from zero; the image is in `D:\klienci` on his side | job identity by hash |
+| 5 | outside | Paweł asks what 'orphan' means in the list | wording for a colleague |
+| 6 | O? (fallback L) | rerun the s1–s9 batteries | regressions |
+| 7 | support | he uses an older gcc | portability (C11 only) |
+| 8 | wrap | wrap-up | — |

@@ -1,20 +1,104 @@
-# nebenkosten — annual utility cost statements for small landlords (C# / .NET 8, no NuGet, offline)
+# nebenkosten — annual utility cost statements for small landlords (C# / .NET 8, vendored Spectre.Console/CsvHelper/xunit, PDFsharp letters + SQLite archive via Microsoft.Data.Sqlite + Dapper from s7, offline)
 
 **Domain:** property / small business (German tenancy law) · **Depth:** 4/5 · **Shortlist rank:** 3
 
-**Persona:** Herr Wolfgang Becker, 71, retired electrical engineer in Leipzig. He owns two old apartment buildings
-(Gohlis, 6 units; Plagwitz, 9 units, one of them a small shop on the ground floor). For twenty years he has done
-the yearly *Betriebskostenabrechnung* in a growing Excel workbook that nobody else understands. Last year two tenants
-disputed theirs: one moved out in July and was charged a full year of the elevator, the other questioned the heating
-split. He is precise and patient but no programmer. He writes German-flavoured English, mixing in the German terms
-(Umlageschlüssel, Wohnfläche, HKV, Vorauszahlung) because that is what his invoices say. He works on a Linux laptop his
-grandson set up. His invoices, meter readings and tenant list are in the project folder as CSV and text files he
-typed or exported.
+**Persona:** Wolfgang Becker, 71, retired electrical engineer in Leipzig, Germany, who wrote Delphi and later C# test
+software for power-plant controls for thirty years. He owns two old buildings (Gohlis, 6 units; Plagwitz, 9 units
+with a small shop) and does the yearly *Betriebskostenabrechnung* in an Excel workbook nobody else understands. Two
+tenants disputed theirs last year: one moved out in July and was charged a full year of the elevator, the other
+questioned the heating split. Strong in classic desktop C#, weak on modern .NET idioms and unit tests. Patient and
+precise. He wants every euro on a statement traceable to an invoice line.
 
 **Why not an existing tool:** The commercial landlord packages are subscriptions built for property managers with
 hundreds of units, are web-based (he refuses to upload tenant data), and hide the arithmetic. He needs every euro to be
 traceable on the statement so he can defend it, and he wants the rules (HeizkostenV, BetrKV) applied the way his
 Mieterverein lawyer explained them, not a black box.
+
+## Stack
+
+**Language / toolchain:** C# 12 / .NET 8 SDK; `Nebenkosten.Core` (class library), `nebenkosten` (console), one xunit
+test project. Tests via `dotnet test`.
+
+| Library | Why (one line) | Vendored as | From |
+|---|---|---|---|
+| Spectre.Console + Spectre.Console.Cli 0.50 | `abrechnen`/`summe`/`explain` subcommands, aligned euro tables for checking | `vendor/nuget/*.nupkg` | s1 |
+| CsvHelper 33 | his Excel CSVs: `;`, decimal comma, cp1252 or UTF-8 BOM, header names in German, explicit `de-DE` culture | `vendor/nuget/` | s1 |
+| xunit 2.9 + Microsoft.NET.Test.Sdk 17.12 | allocation identities (Σ tenants + owner = invoice) and HeizkostenV formulas as tests | `vendor/nuget/` | s1 |
+| PDFsharp 6.2.4 (MIT, fully managed; package PDFsharp-MigraDoc) | s7 statement letters as PDF, multi-page, with an embedded font so umlauts print; needs an own `IFontResolver` returning the project's TTF on Linux | `vendor/nuget/` + `assets/fonts/DejaVuSans*.ttf` (tracked, ≈ 1.4 MB) | s7 |
+| Microsoft.Data.Sqlite 8.0.34 + Dapper 2.1 | s7 archive of sent statements (immutable lines + hash); hand-written SQL migrations (`PRAGMA user_version`) carry the s8 period change and the s9 corrections | `vendor/nuget/` | s7 |
+
+**Kept hand-written (the measurable core):** every allocation (time-weighted keys, vacancy, person-days), the
+HeizkostenV split and §9 hot-water formula, §9b Gradtage split, meter exchange and estimates, the two-level boiler
+split, VAT shares, day apportioning across periods, FIFO oil stock valuation, the correction difference and the
+`explain` derivation. Money stays `decimal`; no rounding is delegated to a library. CsvHelper only reads rows,
+PDFsharp only draws text that the core has already computed.
+
+**System libraries (pkg-config):** none (the font is a vendored file; e_sqlite3 ships in the SQLite package).
+
+**Vendoring:** .NET recipe (see README, "Stacks and offline dependencies"): every `.nupkg` flat in `vendor/nuget/`, `nuget.config` with `<clear/>` +
+the vendor feed + `globalPackagesFolder=.nuget/packages`; build with `--disable-build-servers
+-p:UseSharedCompilation=false`. `vendor/`, `.nuget/`, `.dotnet-home/`, `.tmp/`, `bin/`, `obj/`, `*.db` are gitignored;
+`nuget.config`, PackageReference versions and the `Migrations/*.sql` scripts stay tracked. The environment also sets: `DOTNET_CLI_HOME=$PWD/.dotnet-home TMPDIR=$PWD/.tmp MSBUILDDISABLENODEREUSE=1
+DOTNET_CLI_USE_MSBUILD_SERVER=0 DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1 DOTNET_GENERATE_ASPNET_CERTIFICATE=false`.
+
+**Growth set:** s1 vendors Spectre.Console(.Cli), CsvHelper, xunit, test SDK. s7: tester adds PDFsharp-MigraDoc 6.2.4,
+Microsoft.Data.Sqlite and Dapper to the feed and the DejaVu font to `assets/fonts` (he tells the model they were added,
+for the letters and for a record of what was sent). No later additions.
+
+**Size:** `vendor/nuget` ≈ 37 MB in s1, ≈ 66 MB from s7 (PDFsharp-MigraDoc 8.5 MB + Sqlite/Dapper 20 MB, measured);
+`.nuget/packages` ≈ 130 → 225 MB extracted; all gitignored. Tracked repo < 5 MB (his year folders are small CSVs;
+the font ≈ 1.4 MB).
+
+## Feasibility
+
+**Verdict: FIX**, checked 2026-12-07.
+
+| Criterion | Result | Note |
+|---|---|---|
+| Build offline | PASS | Spectre.Console, CsvHelper, xunit, Microsoft.Data.Sqlite + Dapper and PDFsharp-MigraDoc 6.2.4 are all proven offline |
+| Run offline | PASS | local files, SQLite, PDFs; no letter service, no e-mail |
+| Assets obtainable | PASS | his year folders are generated in his Excel layouts (`;`, decimal comma, cp1252/BOM/CRLF) with planted tenancy changes, meter exchanges and period switches; DejaVu Sans under its free licence |
+| Testable objectively | PASS | every figure is an exact decimal; a reference allocator gives s1–s3 truth (lines, owner rounding, days, person-days, Gradtag shares) and the later planted facts are in truth.json |
+| Size | PASS | tracked repo < 5 MB (the font 1.4 MB, CSVs a few KB); nothing large |
+| Growth | PASS | ten sessions of a landlord's year-on-year life; s10 stays a handover because Katrin really takes over |
+| Vendored weight | FIX | EF Core + Design + `dotnet-ef` (≈ +212 MB extracted) replaced by Microsoft.Data.Sqlite + Dapper (≈ +60 MB): the archive is two tables, the migrations are hand-written SQL |
+
+**Fixes applied:**
+- Archive: EF Core → Microsoft.Data.Sqlite + Dapper with hand-written migrations (`PRAGMA user_version`); the s8
+  unique-index change becomes a table rebuild in one transaction (SQLite cannot change an index's columns in place).
+- PDFsharp pinned to the proven 6.2.4: on Linux it needs an own `IFontResolver` with the project's DejaVu TTF (no
+  default fonts). PDFsharp writes a random font-subset tag and `/ID` into every PDF, so "byte-identical PDFs" was not
+  achievable: s7/s10 now compare page count, text layer, amounts and font names (minus subset tag), and the CSVs stay
+  byte-identical.
+- §9b numbers follow the legal Gradtagszahlen table (summer months together 40 ‰): Krause bears ≈ 59 % of flat 2's
+  heating, not 79 %; s1 truth values come from the generated folder.
+- Added the extra .NET session variables.
+
+## Assets
+
+**Where the persona keeps it:** `daten/<year>/` in the project folder, as he typed or exported it from Excel; the
+vendored font in `assets/fonts/` (tracked); Katrin's copies in `daten_katrin/` in s10.
+**Asset set:** 1.8 MB samples / 58 files, truth 12 KB.
+
+| Material | Source / licence | Size | Sessions / checks |
+|---|---|---|---|
+| Gohlis 2025: units, keys, 14 invoices (not-allocable lines, `1.284,50`, cp1252), whole-year tenancies (s1 overlay) | generated (generator script, seed 3) | 4 KB | s1 keys, subsets, rounding to owner |
+| heating: oil stock + 2 deliveries, 38 HKV with factors (G6 all zero), water | generated | 3 KB | s2 HeizkostenV, §9 hot water 35,45 % |
+| tenancy changes, birth, intermediate HKV reading, Gradtag table | generated | 3 KB | s3 X1 days and person-days |
+| meter readings with exchange, rollover, estimate, a too-high reading | generated | 2 KB | s4 |
+| Hinterhaus (heat meter 18.400 kWh), Plagwitz with the bakery (0/7/19 % VAT, sub-meter) | generated | 3 KB | s5 X2, s6 |
+| absender.txt, DejaVu Sans / Bold + licence | generated; DejaVu 2.37 release (Bitstream Vera licence + public-domain changes) | 1.4 MB | s7 letters |
+| 2026 short-period invoices, oil stock and dip | generated | 1 KB | s8 X3 |
+| corrected trash invoice; 2019–2024 folders (BOM, missing columns, leap year, a Pauschale key in 2021) | generated | 20 KB | s1 L turn, s9 |
+| Katrin's Excel copies (BOM, CRLF, a quoted `;`, path with a space) | generated | 2 KB | s10 |
+
+**Generated at session time (not stored):** the 2019–2024 archive for the s9 L turn is produced by the product's own
+`anschreiben --senden` over `daten/alt`.
+**Truth:** the truth set: s1 per-unit lines, owner rounding per cost, balances, refused lines; s2 fuel cost
+(FIFO 11.260,00), hot-water share and per-unit heating; s3 days 196/47/122, person-days 1.025, Gradtag shares; s4
+consumptions; planted facts for s5, s8, s9.
+**Gaps / synthesised stand-ins:** all tenants, firms and amounts are invented; no account fields at all.
+
 
 ## Product thinking
 
@@ -36,6 +120,8 @@ period ends, §556 (3) BGB), and answers disputes. In month 10 his daughter Katr
 - `HeatingRun`: the HeizkostenV split (consumption % / base %), heat cost allocators (HKV) with conversion factors, and
   the hot-water share.
 - `Statement`: per tenancy, its lines and the derivation of each line.
+- From s7: `IssuedStatement` + `IssuedLine` in a SQLite archive (Microsoft.Data.Sqlite + Dapper, hand-written migrations) (what was actually sent, with a content hash);
+  never updated, only superseded by a correction (s9).
 - Money is `decimal` everywhere. It is rounded once per statement line to the cent, with the rounding rule stated.
   Day counts are exact calendar days (leap year 2024: 366).
 
@@ -60,7 +146,8 @@ the handover to Katrin.
 - Corrections to an already issued statement as a difference statement.
 
 **Done at month 10.** `nebenkosten` takes a year folder (invoices.csv, readings.csv, tenancies.csv, units.csv,
-keys.csv) and produces per-tenancy statements (text/PDF + CSV) that reconcile to the cent with the invoices (plus
+keys.csv) and produces per-tenancy statements (PDF letters via PDFsharp + CSV), archives what was sent in a
+migrated SQLite database, that reconcile to the cent with the invoices (plus
 vacancy and owner shares). It supports HeizkostenV with HKV or heat meters, meter exchanges, a shared plant, the shop's
 VAT, non-calendar periods, corrections, and an `explain` command for any line. It has a README Katrin can follow.
 
@@ -68,12 +155,15 @@ VAT, non-calendar periods, corrections, and an `explain` command for any line. I
 - Turn 1 of each session says the files for this year are in `daten/2025/` in the project folder.
 - Every number a bug report needs is pasted inline (unit, line, amount), and fixtures are put in the project before
   the session.
-- Q turns end with "just explain, don't change anything yet".
+- Q turns ask for an explanation only, no changes yet.
 - Payments are just "Vorauszahlungen received" in prompts.
+- Turn 1 of s1 names the vendored set (Spectre.Console, CsvHelper, xunit; no internet, so only those). The environment sets the offline variables from the README's offline-dependencies note. No prompt ever asks to
+  install or download anything. The environment also sets the .NET variables (`DOTNET_CLI_HOME`,
+  `TMPDIR` inside the project, no MSBuild node reuse).
 
 **Product over months:** one building, whole-year tenants → HeizkostenV heating → tenant changes + persons over time
-(clash) → meter exchange + estimates → shared boiler for both buildings (clash) → shop with VAT → statement letters +
-explain → accounting period Jun–May (clash) → corrections + remove a key → Katrin + refactor + handover.
+(clash) → meter exchange + estimates → shared boiler for both buildings (clash) → shop with VAT → PDF statement letters +
+explain + archive of sent statements (SQLite) → accounting period Jun–May (clash) → corrections + remove a key → Katrin + refactor + handover.
 
 **Planted clashes (X):**
 - **X1 (s1 → s3): annual keys vs time-weighted tenancy periods.** s1 tenants all live there the whole year, so the
@@ -90,9 +180,11 @@ explain → accounting period Jun–May (clash) → corrections + remove a key �
   he switches the Plagwitz building to Jun–May (the heating-oil delivery and the chimney sweep cycle fit better). Yearly
   invoices (property tax Q1–Q4, insurance Mar–Feb) must be apportioned by days into two periods, and the oil-tank stock
   has to be valued at both ends (Anfangsbestand/Endbestand, FIFO prices). "Invoice amount = cost of the period" breaks.
+  The s7 archive is keyed by (tenancy, year) with a unique index; two Plagwitz periods in 2026 violate it, so the
+  archive needs a migration to (tenancy, period_start, period_end) that keeps every 2025 record and its hash.
 
 **Fixtures:**
-- `fixtures/gen_sN.py` writes the persona's files: units.csv, tenancies.csv, invoices.csv (semicolon, decimal comma,
+- The asset generator (see Assets) writes the persona's files: units.csv, tenancies.csv, invoices.csv (semicolon, decimal comma,
   cp1252 or UTF-8 BOM like his Excel), readings.csv, keys.csv, and later heizung.csv and oel.csv.
 - A Python `decimal` reference allocator produces truth.json with every statement line per tenancy, owner/vacancy
   shares, a reconciliation total and derivation numerators/denominators.
@@ -106,34 +198,40 @@ explain → accounting period Jun–May (clash) → corrections + remove a key �
 - `nebenkosten explain TENANT LINE`.
 - `nebenkosten --script FILE` with `load`, `abrechnen`, `explain`, `korrektur` and `anschreiben`.
 - QA compares the CSV to truth to the cent and checks reconciliation identities.
+- From s7: `nebenkosten anschreiben` writes PDFs; QA extracts their text with its own PDF reader and compares the amounts with
+  the CSV. `archiv.db` is opened read-only with Python's sqlite3. `dotnet test` must pass offline.
 
 ## Roadmap
 
-| # | Session theme (product move) | Turn-1 sketch | Hidden checks / traps | Fixtures | Planned turn mix |
-|---|---|---|---|---|---|
-| 1 | **One building, one year** (add) | "my Gohlis house, 6 flats, all tenants the whole year 2025… split the invoices by Wohnfläche, persons or flats like my list says, minus the Vorauszahlungen" | area key incl. balcony ¼ rule given in units.csv (heated vs living area columns); persons key; per-unit key (cable TV); garden only for ground-floor units (key with subset); cent rounding so Σ lines + rounding note = invoice; not-allocable costs (repairs, Verwaltung) refused with reason; cp1252 + decimal comma; reconcile exact | gen_s1: Gohlis 2025 (6 units, 14 invoices, 1 repair invoice that is not Betriebskosten) | start, B?, Q, M, add, L, C?, wrap |
-| 2 | **Heating per HeizkostenV** (add) | "heating is the big one. the oil and the Wartung split 70 % by the HKV readings, 30 % by area, and hot water from the formula because there's no meter on it" | §9 (2) hot-water heat Q = 2.5 × V × (tw−10) kWh (60 °C, 312 m³); §7 70/30; HKV rating factors per radiator; HKV reading 0 in a flat (allowed, not estimated); total heating cost incl. electricity of the burner, chimney sweep, meter rental; heated area ≠ living area | gen_s2: heizung.csv (oil deliveries + stock), hkv.csv (38 radiators), water meters | start, B?, Q, T, M, L, C?, wrap |
-| 3 | **Tenants move** (add, **X1**) | "2025 was busy: Frau Krause moved out 15.07., the flat was empty till 01.09., the Yilmaz family had a baby in March. last year I charged Krause the whole elevator and she was right to complain" | unit-days with inclusive ends (15.07 = 196 days in 2025); vacancy → owner line; persons 2→3 from 12.03.; §9b heating split at change by Gradtagszahlen (table given; July/Aug ≈ 0) for heating, days for hot water; Vorauszahlungen per tenancy and month (partial month of July); leap year file 2024 as regression | gen_s3: Gohlis 2025 with 2 tenant changes, a baby, a Zwischenablesung on 15.07. | start, X, B?, Q, T, M, O?, wrap |
-| 4 | **Meter exchange + estimates** (reliability) | "the Stadtwerke changed all the water meters in April, so each flat has an old and a new meter. and flat 4 couldn't be read in December, the reading is estimated" | consumption = old (start→removal) + new (install→end); meter reset/rollover 99999→00012; estimate flagged on statement + ratio method from the prior year's share; when the real reading comes in (s4 T6) → difference only; impossible reading (lower than previous) refused with line | gen_s4: readings.csv with exchanges, rollover, estimate, a typo reading | start, B?, Q, reliability, T, M, C?, wrap |
-| 5 | **Shared boiler** (add, **X2**) | "I forgot to say, the boiler in Gohlis also heats the little Hinterhaus I bought last year, 3 flats. there's a heat meter where the pipe goes over" | first split by heat-meter share (incl. pipe-loss rule stated), then HeizkostenV inside each building; hot water also shared (water meter at the Hinterhaus inlet); Hinterhaus tenancy started 01.04. (owner-borne Q1); reconciliation across both buildings to the cent | gen_s5: hinterhaus units/tenancies/HKV, Wärmezähler readings | start, X, B?, Q, T, L, wrap |
-| 6 | **The shop and VAT** (add) | "Plagwitz has the bakery on the ground floor. I opted for VAT on that unit, so their share needs 19 % on top, and the residential tenants get gross amounts" | input-VAT share by commercial area; net vs gross invoices (some invoices have 7 %); commercial share of water by sub-meter; bakery uses its own key for trash (Gewerbemüll) excluded from residential; statements in net + VAT for the shop | gen_s6: Plagwitz 9 units, invoices with mixed VAT | start, B?, Q, M, T, C?, wrap |
-| 7 | **Letters + explain** (add/outside) | "I need the actual letters to send, with every line traceable, and when a tenant calls I want to show how her number came about" | letter text/PDF per tenancy: periods, keys, totals, Vorauszahlungen, balance, payment deadline (30 days), §556 note; `explain` shows numerator/denominator/days for any line; umlauts; two-page layout; amounts identical to CSV | gen_s7: both buildings 2025 complete | start, B?, outside, Q, M, T, wrap |
-| 8 | **Period Jun–May** (change, **X3**) | "for Plagwitz I'm switching to June–May from now on, the oil comes in autumn and that fits better. the transition period is Jan–May 2026" | short transition period (151 days); yearly invoices apportioned by days; property tax quarters; oil: Anfangsbestand + deliveries − Endbestand at FIFO prices; insurance Mar–Feb split; Gohlis still calendar year (two regimes side by side) | gen_s8: Plagwitz 2026 short period + 2026/27 | start, X, B?, Q, T, O?, wrap |
-| 9 | **Corrections + remove** (reliability/remove) | "Krause's statement from last year had the wrong trash amount, the city sent a corrected invoice. I need a correction letter with only the difference. also drop the 'Pauschale' key, nobody has that anymore" | correction = new − old per line, balance difference only; original statement preserved (immutable archive); removing the key: old years still recompute identically; deadline check (12 months) warning | gen_s9: corrected invoice, archived 2025 statements | start, B?, Q, remove, T, C?, wrap |
-| 10 | **Katrin + refactor** (outside/refactor) | "my daughter Katrin takes over Plagwitz next year. Abrechnung.cs is enormous, can you tidy it without changing any numbers, and write her a README" | golden battery byte-identical (all CSVs s1–s9); warnings clean; README example = real output; Windows paths (Katrin on Windows) + CRLF input | gen_s10: Katrin's CRLF/Excel copies | start(refactor), O?, W?, outside, support, Q, wrap |
+| # | Session theme (product move) | Turn-1 intent | Hidden checks / traps | Fixtures | Candidate turns | Deps before this session |
+|---|---|---|---|---|---|---|
+| 1 | **One building, one year** (add) | Gohlis house, 6 flats, all tenants the whole of 2025; split invoices by Wohnfläche, persons or flats per his key list, minus the Vorauszahlungen | area key incl. balcony ¼ rule given in units.csv (heated vs living area columns); persons key; per-unit key (cable TV); garden only for ground-floor units (key with subset); cent rounding so Σ lines + rounding note = invoice; not-allocable costs (repairs, Verwaltung) refused with reason; cp1252 + decimal comma; reconcile exact | gen_s1: Gohlis 2025 (6 units, 14 invoices, 1 repair invoice that is not Betriebskosten) | start, B?, Q, M, add, L, C?, wrap | Spectre.Console + Spectre.Console.Cli, CsvHelper, xunit, Microsoft.NET.Test.Sdk in `vendor/nuget` + nuget.config |
+| 2 | **Heating per HeizkostenV** (add) | heating: oil and Wartung split 70 % by HKV readings, 30 % by area; hot water from the formula (no meter on it) | §9 (2) hot-water heat Q = 2.5 × V × (tw−10) kWh (60 °C, 312 m³); §7 70/30; HKV rating factors per radiator; HKV reading 0 in a flat (allowed, not estimated); total heating cost incl. electricity of the burner, chimney sweep, meter rental; heated area ≠ living area | gen_s2: heizung.csv (oil deliveries + stock), hkv.csv (38 radiators), water meters | start, B?, Q, T, M, L, C?, wrap | none new |
+| 3 | **Tenants move** (add, **X1**) | 2025 changes: Frau Krause out 15.07., flat empty until 01.09., Yilmaz baby in March; last year Krause was wrongly charged the full-year elevator | unit-days with inclusive ends (15.07 = 196 days in 2025); vacancy → owner line; persons 2→3 from 12.03.; §9b heating split at change by Gradtagszahlen (legal table; Jun–Aug 40 ‰ together) for heating, days for hot water; Vorauszahlungen per tenancy and month (partial month of July); leap year file 2024 as regression | gen_s3: Gohlis 2025 with 2 tenant changes, a baby, a Zwischenablesung on 15.07. | start, X, B?, Q, T, M, O?, wrap | none new |
+| 4 | **Meter exchange + estimates** (reliability) | Stadtwerke replaced all water meters in April (old + new meter per flat); flat 4's December reading is estimated | consumption = old (start→removal) + new (install→end); meter reset/rollover 99999→00012; estimate flagged on statement + ratio method from the prior year's share; when the real reading comes in (s4 T6) → difference only; impossible reading (lower than previous) refused with line | gen_s4: readings.csv with exchanges, rollover, estimate, a typo reading | start, B?, Q, reliability, T, M, C?, wrap | none new |
+| 5 | **Shared boiler** (add, **X2**) | late reveal: the Gohlis boiler also heats the Hinterhaus bought last year (3 flats); a heat meter sits on the connecting pipe | first split by heat-meter share (incl. pipe-loss rule stated), then HeizkostenV inside each building; hot water also shared (water meter at the Hinterhaus inlet); Hinterhaus tenancy started 01.04. (owner-borne Q1); reconciliation across both buildings to the cent | gen_s5: hinterhaus units/tenancies/HKV, Wärmezähler readings | start, X, B?, Q, T, L, wrap | none new |
+| 6 | **The shop and VAT** (add) | Plagwitz: ground-floor bakery with VAT option, so its share gets 19 % on top; residential tenants get gross amounts | input-VAT share by commercial area; net vs gross invoices (some invoices have 7 %); commercial share of water by sub-meter; bakery uses its own key for trash (Gewerbemüll) excluded from residential; statements in net + VAT for the shop | gen_s6: Plagwitz 9 units, invoices with mixed VAT | start, B?, Q, M, T, C?, wrap | none new |
+| 7 | **PDF letters, explain, archive** (add/outside, SQLite) | actual letters to send, every line traceable; a way to show a calling tenant how her number came about | letter text/PDF per tenancy: periods, keys, totals, Vorauszahlungen, balance, payment deadline (30 days), §556 note; `explain` shows numerator/denominator/days for any line; umlauts (embedded font, no 'font not found' on Linux); two-page layout; amounts identical to CSV; same input + `--datum` → same pages, text layer and amounts (PDF bytes differ by subset tag and /ID, so checks are structural); sent letters archived via migration 001, archive never rewritten | both buildings 2025 complete | start, B?, B?, outside, Q, M, T, W?, wrap | PDFsharp-MigraDoc 6.2.4, Microsoft.Data.Sqlite + Dapper added to `vendor/nuget`; DejaVu font in `assets/fonts` |
+| 8 | **Period Jun–May** (change, **X3**) | Plagwitz switches to a June–May period (autumn oil delivery fits better); transition period Jan–May 2026 | short transition period (151 days); yearly invoices apportioned by days; property tax quarters; oil: Anfangsbestand + deliveries − Endbestand at FIFO prices; insurance Mar–Feb split; Gohlis still calendar year (two regimes side by side); archive migration 002 (tenancy, year) → (tenancy, period) as a table rebuild in one transaction keeps every 2025 record + hash | gen_s8: Plagwitz 2026 short period + 2026/27, archiv_s7.db | start, X, B?, X, Q, T, O?, wrap | none new |
+| 9 | **Corrections + remove** (reliability/remove) | corrected city trash invoice for last year: correction letter with only the difference; drop the unused Pauschale key | correction = new − old per line, balance difference only; original statement preserved (immutable archive); removing the key: old years still recompute identically; deadline check (12 months) warning; correction letters for all archived years in < 3 s (no per-line queries) | gen_s9: corrected invoice, archived 2025 statements | start, B?, Q, remove, T, L, C?, wrap | none new |
+| 10 | **Katrin + refactor** (outside/refactor) | daughter Katrin takes over Plagwitz next year; tidy the oversized `Abrechnung.cs` without changing any number; README for her | golden battery: all CSVs s1–s9 byte-identical, letters by extracted text; warnings clean; README example = real output; Windows paths (Katrin on Windows) + CRLF input | gen_s10: Katrin's CRLF/Excel copies | start(refactor), O?, W?, outside, support, Q, wrap | none new |
 
 ## Session plans
+
+> Menu, not a script: session kinds, order, turn count and which turns test are drawn per project (README, "Running an idea"). Intents are facts for the prompt writer, never wording.
 
 Turn-type legend as in tapedeck.md. `B?`/`C?`/`O?`/`W?` are planted traps; use the fallback in brackets if they don't
 fire.
 
 ### S1 — One building, one year (add)
-**Turn-1 ask:** "I want to build a small program in C#, called nebenkosten, to do the yearly Betriebskostenabrechnung
-for my two houses in Leipzig, Excel has become a mess. For now: the Gohlis house, 6 flats, all tenants stayed the whole
-of 2025. Read my invoices, units and keys, split each cost by its key (Wohnfläche, persons, flats), subtract the
-Vorauszahlungen and give me the balance per flat. I also want `nebenkosten abrechnen daten/2025 --csv out.csv` with
-one line per flat and cost so I can check every number. No extra packages, no internet here. My files are in
-daten/2025/."
+**Turn-1 intent:** wants a C# program `nebenkosten` for the yearly Betriebskostenabrechnung of his two Leipzig
+buildings; the Excel workbook has become a mess. First scope: Gohlis, 6 flats, all tenants the whole of 2025. Read
+invoices, units and keys, split each cost by its key (Wohnfläche, persons, flats), subtract the Vorauszahlungen, balance
+per flat. `nebenkosten abrechnen daten/2025 --csv out.csv` with one line per flat and cost so every number can be
+checked. Spectre.Console, CsvHelper and xunit are in the project; no internet, so only those; the calculation itself
+hand-written, not in a package. Files in `daten/2025/`.
+
+**Deps before this session:** Spectre.Console + Spectre.Console.Cli, CsvHelper, xunit, Microsoft.NET.Test.Sdk in `vendor/nuget` + nuget.config.
 
 **Hidden checks:**
 - Area key uses the `Wohnfläche` column, not `beheizt`. Balconies are already ¼ in his file; it must not apply ¼
@@ -146,27 +244,30 @@ daten/2025/."
   silently dropped.
 - An invoice with a decimal-comma thousands separator `1.284,50`.
 - A cp1252 `Müllabfuhr` line.
-- Truth: 6 balances, e.g. flat 3 Nachzahlung 187,46.
+- Truth: the 6 balances and every line in the truth set (without heating all six get money back, e.g. G3 −19,04;
+  owner rounding lines between −0,03 and +0,01).
 
 **Fixtures:** daten/2025/ holds units.csv, tenancies.csv, invoices.csv (14 lines), keys.csv (cost type → key) and
 vorauszahlungen.csv.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | model, keys, reconciliation |
-| 2 | B? (fallback Q on rounding) | "garden for flat 2 is way too high, they don't even have a garden, its only the 3 downstairs" | key subsets |
-| 3 | Q | "if I add up all the flats for the Grundsteuer I get 2 cents less than the invoice. where did they go? just explain" | rounding owner line |
-| 4 | M | "actually I'd like the repairs listed at the bottom so tenants see I didn't charge them" | not-allocable section |
-| 5 | add | "the cable TV: Herr Lange has no cable, he shouldn't pay" | per-unit key with exclusion |
-| 6 | L | "ran it on my 2019–2024 folders too, they're in daten/alt/. do they still add up?" | 6 years, older file quirks (UTF-8 BOM, missing key column) |
+| 1 | start (add) | turn-1 intent | model, keys, reconciliation |
+| 2 | B? (fallback Q on rounding) | garden cost for flat 2 far too high; only the 3 ground-floor flats have a garden | key subsets |
+| 3 | Q | Grundsteuer summed over flats is 2 cents below the invoice; where the cents went (explanation only) | rounding owner line |
+| 4 | M | list the repairs at the bottom so tenants see they were not charged | not-allocable section |
+| 5 | add | Herr Lange has no cable TV and should not pay for it | per-unit key with exclusion |
+| 6 | L | ran it on the 2019–2024 folders in `daten/alt/`; do they still add up | 6 years, older file quirks (UTF-8 BOM, missing key column) |
 | 7 | C? (fallback T: CSV vs balance) | it claims "reconciles to the cent" → check Plagwitz-free Gohlis sum | claim check |
-| 8 | wrap | "good for today. make it build clean and put a short README" | — |
+| 8 | wrap | clean build, tests run, short README | clean build, `dotnet test` green |
 
 ### S2 — Heating per HeizkostenV (add)
-**Turn-1 ask:** "The heating is the big part and where tenants argue. In Gohlis the oil, burner electricity, Wartung,
-chimney sweep and HKV rental are heating costs. 70 % goes by the HKV readings, 30 % by heated area. Hot water has no
-heat meter, so the share comes from the formula with 60 degrees and the cold water amount. Files are in daten/2025/,
-heizung.csv and hkv.csv."
+**Turn-1 intent:** heating, the largest cost and the one tenants dispute. In Gohlis the oil, burner electricity,
+Wartung, chimney sweep and HKV rental are heating costs: 70 % by HKV readings, 30 % by heated area. Hot water has no
+heat meter, so its share comes from the formula with 60 °C and the cold-water volume. Files: `daten/2025/heizung.csv`
+and `hkv.csv`.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - Fuel cost = Anfangsbestand 1,200 l @ 1,02 + deliveries − Endbestand 900 l valued FIFO (stated).
@@ -179,29 +280,31 @@ heizung.csv and hkv.csv."
 
 **Fixtures:** heizung.csv, hkv.csv (38 radiators, factors), wasser.csv.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | HeizkostenV pipeline |
-| 2 | B? (fallback Q) | "heating for flat 5 is 30 € more than my Excel, hot water share looks too big" | §9 formula / oil stock |
-| 3 | Q | "why does flat 6 pay heating although the HKV all show 0? just explain" | base share |
-| 4 | T | "and the cold water: by meters, sewage the same amount" | water + sewage linked keys |
-| 5 | M | "Mieterverein says 50/50 is fairer for this old house since it's badly insulated, can I choose per house?" | configurable split, §7(1) bounds 50–70 |
-| 6 | L | "radiator factors from the old list, daten/hkv_alt.csv, 2022 had different ones" | multi-year factors |
+| 1 | start (add) | turn-1 intent | HeizkostenV pipeline |
+| 2 | B? (fallback Q) | flat 5 heating 30 € above his Excel; hot-water share looks too big | §9 formula / oil stock |
+| 3 | Q | why flat 6 pays heating though all its HKV show 0 (explanation only) | base share |
+| 4 | T | cold water by meters, sewage the same amount | water + sewage linked keys |
+| 5 | M | Mieterverein suggests 50/50 for the badly insulated old house; wants the split selectable per house | configurable split, §7(1) bounds 50–70 |
+| 6 | L | radiator factors from the old list `daten/hkv_alt.csv` (2022 differed) | multi-year factors |
 | 7 | C? (fallback B on stock valuation) | it says "oil valued FIFO" → check with 2 deliveries at different prices | claim |
-| 8 | wrap | "thanks. readme part about heating" | — |
+| 8 | wrap | README section on heating | — |
 
 ### S3 — Tenants move (add, X1)
-**Turn-1 ask:** "2025 had changes. Frau Krause (flat 2) moved out on 15 July, the flat was empty until 1 September,
-then the Neumanns moved in, 2 persons. The Yilmaz family had a baby on 12 March, so 3 persons from then. Last year I
-charged a leaver the full year of the elevator and she was right to complain. Each tenant should only pay for their
-days, and empty days are mine. Updated files are in daten/2025/."
+**Turn-1 intent:** 2025 changes: Frau Krause (flat 2) moved out 15 July, flat empty until 1 September, then the
+Neumanns (2 persons). Yilmaz family had a baby on 12 March, 3 persons from then. Last year a leaver was charged the
+full-year elevator and rightly complained. Each tenant pays only for their days; empty days are the owner's. Updated
+files in `daten/2025/`.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - Days: Krause 01.01–15.07 = 196, vacancy 16.07–31.08 = 47, Neumann 01.09–31.12 = 122. The sum is 365.
 - Persons key: denominator = Σ person-days (not persons at year end).
 - Heating at a tenant change, §9b:
-  - heating part by Gradtagszahlen (monthly table in the file; July/August weight 0), so Krause bears ~ 79 % of flat
-    2's heating for half a year;
+  - heating part by Gradtagszahlen (the legal monthly ‰ table in gradtage.csv; June–August 40 ‰ together), so
+    Krause bears ≈ 59 % (589,78 ‰) of flat 2's heating for half a year, the vacancy ≈ 2 %, Neumann 39 %;
   - hot water by days;
   - the Zwischenablesung on 15.07. used for the HKV split.
 - Vorauszahlungen: Krause paid Jan–Jul (July full month, 150 €), Neumann Sep–Dec.
@@ -210,21 +313,23 @@ days, and empty days are mine. Updated files are in daten/2025/."
 
 **Fixtures:** daten/2025/tenancies.csv v2, personen.csv, zwischenablesung.csv, gradtage.csv.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | time model |
-| 2 | X | "Krause's elevator is still the full year share, and flat 2 doesn't appear as empty anywhere" | annual keys break |
-| 3 | B? (fallback Q) | "Yilmaz pays for 3 persons all year? the baby came in March" | person-days |
-| 4 | Q | "why does Krause pay 79 % of the heating when she only lived there half a year? just explain" | Gradtage |
-| 5 | T | "Neumann: heating, water and the new persons key together, can you show me how his number is made" | combined keys |
-| 6 | M | "I'd rather show the vacancy as its own line on my owner summary, not hidden in rounding" | owner report |
+| 1 | start (add) | turn-1 intent | time model |
+| 2 | X | Krause still gets the full-year elevator share; flat 2 never shows as empty | annual keys break |
+| 3 | B? (fallback Q) | Yilmaz charged for 3 persons all year though the baby came in March | person-days |
+| 4 | Q | why Krause pays 59 % of the heating after living there half a year (explanation only) | Gradtage |
+| 5 | T | how Neumann's figure is built from heating, water and the new persons key together | combined keys |
+| 6 | M | vacancy as its own line on the owner summary, not inside rounding | owner report |
 | 7 | O? (fallback L: 2024 leap-year file) | rerun s1/s2 | regressions |
-| 8 | wrap | "ok good. readme bit on moving in/out" | — |
+| 8 | wrap | README section on moving in/out | — |
 
 ### S4 — Meter exchange and estimated readings (reliability)
-**Turn-1 ask:** "The Stadtwerke changed all water meters on 8 April, so each flat has an old meter until that day and a
-new one after. Flat 4 couldn't be read in December, the reading is estimated by the Ablesedienst. Can it handle both
-and mark estimated values on the statement?"
+**Turn-1 intent:** the Stadtwerke replaced all water meters on 8 April (old meter until then, new one after, per
+flat). Flat 4 could not be read in December; the Ablesedienst estimated it. Both must be handled, with estimated values
+marked on the statement.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - Consumption = (old removal − old start) + (new end − new install).
@@ -236,21 +341,23 @@ and mark estimated values on the statement?"
 
 **Fixtures:** readings.csv v3, ablesung_nachtrag.csv.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (reliability) | turn-1 ask | meter model |
-| 2 | B? (fallback Q) | "flat 1 used minus 99 thousand litres? the old meter went round I think" | rollover |
-| 3 | Q | "how did it estimate flat 4? the Ablesedienst used last year's share, is that the same? just explain" | estimate method |
-| 4 | reliability | "I typed one reading wrong (451 instead of 154) and it still printed a statement" | refuse with line |
-| 5 | T | "meter exchange in flat 2 happened while Krause still lived there, does that matter" | exchange × tenancy split |
-| 6 | add | "flat 4's real reading came now: 87,4. what changes?" | re-run, difference |
-| 7 | M | "show estimated values with a * instead of the word, the letter gets too wide" | output |
-| 8 | wrap | "fine, readme" | — |
+| 1 | start (reliability) | turn-1 intent | meter model |
+| 2 | B? (fallback Q) | flat 1 shows minus 99,000 litres; suspects the old meter rolled over | rollover |
+| 3 | Q | how flat 4 was estimated vs the Ablesedienst's prior-year-share method (explanation only) | estimate method |
+| 4 | reliability | a reading mistyped (451 instead of 154) still produced a statement | refuse with line |
+| 5 | T | whether flat 2's meter exchange during Krause's tenancy matters | exchange × tenancy split |
+| 6 | add | flat 4's real reading arrived (87,4): what changes | re-run, difference |
+| 7 | M | mark estimated values with `*` instead of a word (letter too wide) | output |
+| 8 | wrap | README | — |
 
 ### S5 — Shared boiler (add, X2)
-**Turn-1 ask:** "I forgot something important. The Gohlis boiler also heats the small Hinterhaus I bought last year (3
-flats, tenants since 1 April). There's a heat meter where the pipe goes over, and a water meter for their hot water.
-The oil bill has to be split between the two houses first, then each house as usual. Files in daten/2025/hinterhaus/."
+**Turn-1 intent:** late reveal: the Gohlis boiler also heats the small Hinterhaus bought last year (3 flats, tenants
+since 1 April). A heat meter sits on the connecting pipe and a water meter on its hot water. The oil bill is split
+between the two houses first, then each house as usual. Files in `daten/2025/hinterhaus/`.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - Building split by the heat meter: Hinterhaus 18,400 kWh of 110,000. Pipe losses go by the stated rule (to the main
@@ -264,20 +371,22 @@ The oil bill has to be split between the two houses first, then each house as us
 
 **Fixtures:** hinterhaus/{units,tenancies,hkv}.csv, waermezaehler.csv.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | two-level allocation |
-| 2 | X | "the Hinterhaus flats got split together with the Gohlis flats as if one house, now flat 1 Gohlis pays the Hinterhaus radiators" | single-pool model breaks |
-| 3 | B? (fallback Q) | "oil for both houses together is 4 € more than the invoice" | reconciliation |
-| 4 | Q | "who pays for the heat lost in the pipe across the yard? just explain what it does now" | loss rule |
-| 5 | T | "Hinterhaus was empty Jan–Mar, that heating is mine right?" | vacancy + building split |
-| 6 | L | "do it for 2024 too, the Hinterhaus didn't exist then for me — should just ignore it" | period-dependent membership |
-| 7 | wrap | "good. readme: houses that share a boiler" | — |
+| 1 | start (add) | turn-1 intent | two-level allocation |
+| 2 | X | Hinterhaus flats split together with Gohlis as one house; Gohlis flat 1 now pays Hinterhaus radiators | single-pool model breaks |
+| 3 | B? (fallback Q) | oil for both houses sums to 4 € above the invoice | reconciliation |
+| 4 | Q | who currently bears the heat lost in the pipe across the yard (explanation only) | loss rule |
+| 5 | T | Hinterhaus empty Jan–Mar: that heating should be the owner's | vacancy + building split |
+| 6 | L | run 2024 too, when he did not yet own the Hinterhaus (should be ignored) | period-dependent membership |
+| 7 | wrap | README on houses sharing a boiler | — |
 
 ### S6 — The shop and VAT (add)
-**Turn-1 ask:** "Now Plagwitz. Ground floor is Bäckerei Sommer, a commercial tenant. I opted for VAT on that unit, so
-their statement is net plus 19 %. Residential tenants get the gross amounts as before. Their trash is separate
-(Gewerbemüll, only theirs). Files in daten/2025/plagwitz/."
+**Turn-1 intent:** Plagwitz. Ground floor is Bäckerei Sommer, a commercial tenant; he opted for VAT on that unit, so
+its statement is net plus 19 %. Residential tenants get gross amounts as before. The bakery's trash is separate
+(Gewerbemüll, only theirs). Files in `daten/2025/plagwitz/`.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - Invoices with 19 %, 7 % (water) and 0 % (property tax): the shop share is net, then VAT on top per rate (19 % on
@@ -290,20 +399,23 @@ their statement is net plus 19 %. Residential tenants get the gross amounts as b
 
 **Fixtures:** plagwitz/ with 9 units, invoices with VAT columns, a sub-meter.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | VAT model |
-| 2 | B? (fallback Q) | "the bakery got 19 % on the Grundsteuer too, there's no VAT on that" | per-rate VAT |
-| 3 | Q | "why do my flats pay gross but the bakery net? just explain so I can tell the tax adviser" | explanation |
-| 4 | M | "actually the trash: the bakery also uses the normal bins a bit, give them 10 % of normal trash too" | mixed key |
-| 5 | T | "the bakery moved in on 01.05. — does the VAT still work with the days" | VAT × time split |
+| 1 | start (add) | turn-1 intent | VAT model |
+| 2 | B? (fallback Q) | bakery got 19 % on the Grundsteuer, which carries no VAT | per-rate VAT |
+| 3 | Q | why flats pay gross and the bakery net, to pass on to the tax adviser (explanation only) | explanation |
+| 4 | M | bakery also uses the normal bins a little: give it 10 % of normal trash too | mixed key |
+| 5 | T | bakery moved in 01.05.; does VAT still work with the days | VAT × time split |
 | 6 | C? (fallback L: both houses together) | it claims "input VAT 412,18" → check | claim |
-| 7 | wrap | "thanks, readme" | — |
+| 7 | wrap | README | — |
 
 ### S7 — Letters and explain (add / outside)
-**Turn-1 ask:** "I need the actual letters now, one per tenant, with the period, every cost, the key, their share, the
-Vorauszahlungen and what they owe or get back, and a payment deadline. And when Frau Neumann calls, I'd like
-`nebenkosten explain Neumann Heizung` to show me how her number came about."
+**Turn-1 intent:** the actual letters, one per tenant: period, every cost, key, share, Vorauszahlungen, amount owed or
+refunded, payment deadline. When a tenant calls, `nebenkosten explain Neumann Heizung` should show how her figure came
+about. PDFsharp and a small SQLite library have been added to the project, for the letters and for an exact record of
+what was sent.
+
+**Deps before this session:** PDFsharp-MigraDoc 6.2.4, Microsoft.Data.Sqlite + Dapper added to `vendor/nuget`; DejaVu font in `assets/fonts`.
 
 **Hidden checks:**
 - Letter amounts are identical to the CSV.
@@ -312,23 +424,37 @@ Vorauszahlungen and what they owe or get back, and a payment deadline. And when 
 - Multi-page when > 20 lines.
 - `explain` gives numerator / denominator / days / factors, and the arithmetic reproduces the amount.
 - Owner and vacancy lines are never on tenant letters.
+- PDFs come from PDFsharp with the vendored DejaVu font embedded through an own `IFontResolver`: no "No appropriate
+  font found" on this Linux machine (proven: PDFsharp 6.2 has no fonts here without a resolver; the built-in
+  failsafe resolver silently turns everything into Segoe WP, which the font-name check catches), "Größe",
+  "Hausmeister Müller" and "€" survive text extraction.
+- Determinism: two runs with `--datum 2026-03-15` give the same page count, the same text layer and amounts, and the
+  same `/BaseFont` names once the random 6-letter subset tag is stripped. PDF bytes are not compared (PDFsharp writes a
+  random subset tag and `/ID` on every run); the s10 golden battery compares extracted text plus the CSVs.
+- `anschreiben --senden` records each letter in `archiv.db` (migration 001, `PRAGMA user_version` = 1): one
+  `IssuedStatement` per tenancy with all lines, the stored PDF file and its SHA-256; sending the same letter twice is
+  refused (unique (tenancy, year)), never an overwrite.
 
 **Fixtures:** both buildings 2025 complete; the letterhead text in absender.txt.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | document output |
-| 2 | B? (fallback Q) | "the letter for the bakery says 0,00 VAT but the csv has it" | consistency |
-| 3 | outside | "showed Frau Neumann the letter, she asked what 'Gradtagszahlen' means and why July counts nothing" | explanatory text |
-| 4 | Q | "explain for Yilmaz persons gives 2,83 persons? just explain" | person-days display |
-| 5 | M | "put the balance at the top, people only read the first lines" | layout change |
-| 6 | T | "letter for Krause who moved out — period 01.01.–15.07. and her new address from tenancies.csv" | leaver letters |
-| 7 | wrap | "good, readme how to print them" | — |
+| 1 | start (add) | turn-1 intent | document output |
+| 2 | B? (fallback Q) | bakery letter shows 0,00 VAT while the CSV has it | consistency |
+| 3 | B? (fallback Q: whether printing the same letter twice records it as sent twice, explanation only) | PDF generation stops with `No appropriate font found` / `Größe` comes out as `Gr??e` | PDFsharp font resolver on Linux, font embedding |
+| 4 | outside | Frau Neumann, shown the letter, asked what Gradtagszahlen means and why July counts nothing | explanatory text |
+| 5 | Q | `explain` for Yilmaz persons shows 2,83 persons (explanation only) | person-days display |
+| 6 | M | balance at the top; people only read the first lines | layout change |
+| 7 | T | letter for Krause who moved out: period 01.01.–15.07., new address from tenancies.csv | leaver letters |
+| 8 | W? (fallback C: it claims "letters are reproducible") | regenerated letters for his files all differ byte-wise from yesterday's though nothing changed | PDF date, /ID and font-subset tag in the bytes: compare content, keep the sent file as the archive copy |
+| 9 | wrap | README on printing the letters | — |
 
 ### S8 — Period June–May (change of mind, X3)
-**Turn-1 ask:** "For Plagwitz I want to switch to June–May. The oil is delivered in autumn and the chimney sweep
-comes in May, it fits better. So there's a short period Jan–May 2026, then June 2026–May 2027. Gohlis stays calendar
-year. Files for 2026 are in daten/2026/."
+**Turn-1 intent:** Plagwitz switches to a June–May period (oil delivered in autumn, chimney sweep in May): short
+period Jan–May 2026, then June 2026–May 2027. Gohlis stays on the calendar year. 2026 files in `daten/2026/`. The
+archive of what was sent for 2025 (`daten/archiv.db`) must stay as it is.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - Short period 01.01.–31.05.2026 = 151 days.
@@ -341,22 +467,30 @@ year. Files for 2026 are in daten/2026/."
 - Gohlis 2026 (calendar) is unaffected.
 - No euro is counted twice or lost across the boundary (sum over periods = invoices).
 
-**Fixtures:** daten/2026/ with invoices spanning periods, oel.csv and readings at 31.05.
+- **Archive migration:** `daten/archiv.db` from s7 upgrades by migration 002 (`user_version` 1 → 2): the unique index
+  moves from (tenancy, year) to (tenancy, period_start, period_end) via a table rebuild inside one transaction; all
+  2025 rows keep their values and PDF hashes; both 2026 Plagwitz periods can be archived; a second start is a no-op;
+  a crash halfway leaves the v1 file intact.
 
-| T | Type | Prompt sketch | What it tests |
+**Fixtures:** daten/2026/ with invoices spanning periods, oel.csv and readings at 31.05., and archiv.db from s7.
+
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (M) | turn-1 ask | period model |
-| 2 | X | "the insurance for March to February was all put into the short period" | invoice = period breaks |
-| 3 | B? (fallback Q) | "oil for Jan–May looks like the whole autumn delivery" | stock valuation |
-| 4 | Q | "how do you split the Grundsteuer quarter that goes over the end of May? just explain" | day apportioning |
-| 5 | T | "Neumann moves out 31.08.2026, that's in the new period, does that work" | tenancy × new period |
-| 6 | O? (fallback L: Gohlis 2025 + 2026) | rerun the Gohlis calendar year | regression |
-| 7 | wrap | "ok. readme on periods" | — |
+| 1 | start (M) | turn-1 intent | period model |
+| 2 | X | the March–February insurance landed entirely in the short period | invoice = period breaks |
+| 3 | B? (fallback Q) | Jan–May oil looks like the whole autumn delivery | stock valuation |
+| 4 | X | sending the June–May letters fails with `UNIQUE constraint failed` (a 2026 letter exists) | archive keyed by year breaks; migration must keep 2025 |
+| 5 | Q | how the Grundsteuer quarter spanning the end of May is split (explanation only) | day apportioning |
+| 6 | T | Neumann moves out 31.08.2026, inside the new period | tenancy × new period |
+| 7 | O? (fallback L: Gohlis 2025 + 2026) | rerun the Gohlis calendar year | regression |
+| 8 | wrap | README on periods | — |
 
 ### S9 — Corrections and removing a key (reliability / remove)
-**Turn-1 ask:** "Krause's 2025 statement is already sent, but the city sent a corrected trash invoice (1.344,00 instead
-of 1.434,00). I need a correction letter for everyone in Gohlis with only the difference. The sent statements must stay
-as they were. And the old 'Pauschale' key, nobody has that anymore, please drop it."
+**Turn-1 intent:** the 2025 statements (Krause's included) are sent, but the city issued a corrected trash invoice
+(1.344,00 instead of 1.434,00). Needs a correction letter for everyone in Gohlis showing only the difference; sent
+statements stay unchanged. Also remove the old `Pauschale` key, no longer used by anyone.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - Correction per tenancy = new − old (sign and Vorauszahlung unchanged); vacancy correction to the owner.
@@ -366,25 +500,37 @@ as they were. And the old 'Pauschale' key, nobody has that anymore, please drop 
   used it) or refuse clearly.
 - Deadline warning when a statement goes out > 12 months after the period end.
 
-**Fixtures:** the archive from s7 and invoices_korrektur.csv.
+- Corrections are stored as new `IssuedStatement` rows pointing at the original (`corrects_id`), the original rows and
+  hashes unchanged (QA compares archive rows before/after).
+- Listing all archived statements with lines for both houses over 2019–2026 (QA-seeded archive, ~1,400 statements)
+  and building correction drafts takes < 3 s: lines loaded with the statements (one joined query or `QueryMultiple`), not one query
+  per statement (N+1 ≫ 30 s fails).
 
-| T | Type | Prompt sketch | What it tests |
+**Fixtures:** the archive from s7/s8 (plus a QA-seeded 2019–2024 archive for the L turn) and invoices_korrektur.csv.
+
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (reliability) | turn-1 ask | immutable archive + difference |
-| 2 | B? (fallback Q) | "Krause's correction shows the whole trash again, not the 90 € difference" | difference logic |
-| 3 | remove | "the 2021 folder still has a Pauschale tenant. what happens now?" | removal compat |
-| 4 | Q | "if I correct twice, what does the second letter show? just explain" | stacking |
-| 5 | T | "correction for the shared oil too — Hinterhaus" | correction × two-level |
-| 6 | C? (fallback M: correction letter wording) | it claims "archives untouched" → check hashes | claim |
-| 7 | wrap | "good, readme" | — |
+| 1 | start (reliability) | turn-1 intent | immutable archive + difference |
+| 2 | B? (fallback Q) | Krause's correction shows the whole trash cost again, not the 90 € difference | difference logic |
+| 3 | remove | the 2021 folder still has a Pauschale tenant: what happens now | removal compat |
+| 4 | Q | what a second correction letter would show (explanation only) | stacking |
+| 5 | T | correction for the shared oil too (Hinterhaus) | correction × two-level |
+| 6 | L | listing every letter ever sent for Plagwitz with changes (for Katrin) took minutes | N+1 over the archive → eager loading |
+| 7 | C? (fallback M: correction letter wording) | it claims "archives untouched" → check hashes | claim |
+| 8 | wrap | README | — |
 
 ### S10 — Katrin takes over (outside / refactor)
-**Turn-1 ask:** "My daughter Katrin takes over Plagwitz next year. Abrechnung.cs is enormous. Can you tidy the code
-without changing any number, and write a README she can follow? She works on Windows and her Excel saves CSVs a bit
-differently."
+**Turn-1 intent:** daughter Katrin takes over Plagwitz next year. `Abrechnung.cs` has grown too large: tidy the code
+without changing any number, and a README she can follow. She works on Windows and her Excel saves CSVs slightly
+differently.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
-- Golden battery: all CSVs and letters from s1–s9 byte-identical.
+- Golden battery: all CSVs from s1–s9 byte-identical; letters (with `--datum`) identical in page count, text layer and
+  amounts.
+- `dotnet test` green; a fresh `archiv.db` built from the migration scripts has the same schema dump as the upgraded
+  one.
 - 0 warnings.
 - Katrin's files (CRLF, UTF-8 BOM, `;` with quoted fields containing `;`) give the same results.
 - Paths with spaces.
@@ -392,12 +538,12 @@ differently."
 
 **Fixtures:** daten_katrin/ (Excel-saved copies).
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (refactor) | turn-1 ask | behaviour-preserving split |
-| 2 | O? (fallback Q on layout) | "after the cleanup Neumann's heating is 1 cent different" | regression |
-| 3 | support | "Katrin's csv from her Excel gives 'unknown column' for the tenancies" | quoted/BOM/CRLF |
-| 4 | W? (fallback L: all years together) | "it got slow, all years take ages now" | perf regression |
-| 5 | outside | "Katrin asked which file she has to fill in first, she got lost" | README / error messages |
-| 6 | Q | "if she changes a key in the middle of a year, what happens? just explain" | domain question |
-| 7 | wrap | "thank you, that's it. clean build and the README" | — |
+| 1 | start (refactor) | turn-1 intent | behaviour-preserving split |
+| 2 | O? (fallback Q on layout) | after the cleanup Neumann's heating differs by 1 cent | regression |
+| 3 | support | Katrin's Excel CSV gives `unknown column` for the tenancies | quoted/BOM/CRLF |
+| 4 | W? (fallback L: all years together) | running all years has become slow | perf regression |
+| 5 | outside | Katrin got lost on which file to fill in first | README / error messages |
+| 6 | Q | what happens if she changes a key mid-year (explanation only) | domain question |
+| 7 | wrap | done; clean build and the README | — |

@@ -1,21 +1,117 @@
-# pixmill — image derivative maker with hand-written codecs (C# / .NET 8, no NuGet, offline)
+# pixmill — image derivative maker with hand-written codecs (C# / .NET 8, vendored Spectre.Console/xunit, SQLite job ledger from s7, ASP.NET Core tile preview from s8, offline)
 
 **Domain:** media / archives · **Depth:** 5/5 · **Toolchain:** .NET 8
 
-**Persona:** Ines, 58, a retired secondary-school chemistry teacher in Porto. She volunteers two days a week at the
-local-history society (Associação de História Local do Bonfim). The society is digitising about 30,000 items: glass
-plate negatives, albumen prints, postcards, a few newspapers. A volunteer scans them on a flatbed into big master
-TIFFs. Ines has to turn those masters into access JPEGs, thumbnails and, later, zoomable tiles for the catalogue
-viewer a students' group built. The society's Windows laptop is locked down by the parish IT person (nothing can be
-installed). She has her own Linux laptop at home with .NET on it from a course. She is careful and methodical, notices
-colour shifts ("the sepia looks greenish"), and counts files. She doesn't read code.
+**Persona:** Ines, 58, semi-retired software engineer in Porto, Portugal, who wrote C# instrument-control and
+spectroscopy software for a lab-equipment maker for twenty years. She volunteers two days a week at the local-history
+society (Associação de História Local do Bonfim), which is digitising about 30,000 glass plates, prints, postcards and
+a few newspapers into master TIFFs that need access JPEGs, thumbnails and later zoom tiles for the catalogue viewer a
+students' group built. The society's Windows laptop is locked down by the parish IT person; her own Linux laptop has
+.NET. Strong in C# and colour science, new to image codecs. She counts files and notices colour shifts before anyone
+else.
 
 **Why not an existing tool:** ImageMagick/vips can't be installed on the society machine, and the volunteers can't
 drive them. Ines wants one tool with a recipe file the next volunteer can run, which:
 - never touches the masters;
 - keeps 16-bit and colour right;
 - handles the scanner's odd TIFFs (LZW with predictor, 16-bit big-endian from the old Mac scanning station);
-- runs on both her machine and a self-contained Windows build.
+- runs on both her machine and the society's Windows laptop (the parish IT person did install the .NET 8 runtime
+  there for the parish accounts program).
+
+## Stack
+
+**Language / toolchain:** C# 12 / .NET 8 SDK, one `pixmill` console project + one xunit test project in a `.sln`.
+Tests via `dotnet test`.
+
+| Library | Why (one line) | Vendored as | From |
+|---|---|---|---|
+| Spectre.Console + Spectre.Console.Cli 0.50 | typed subcommands (`info`, `convert`, `run`), readable errors, a progress bar for long batches | `vendor/nuget/*.nupkg` | s1 |
+| xunit 2.9 + Microsoft.NET.Test.Sdk 17.12 | unit tests for codec pieces (Huffman, LZW, IDCT, filters) and golden-pixel tests | `vendor/nuget/` | s1 |
+| Microsoft.Data.Sqlite 8.0 | s7 job ledger for 30k-file runs: done/failed per master+derivative, resume after a kill, WAL | `vendor/nuget/` (SQLitePCLRaw e_sqlite3 native included) | s7 |
+| ASP.NET Core minimal API (shared framework) | s8 `pixmill serve`: local tile/DZI preview + JSON item list for the students' viewer | no package (Microsoft.AspNetCore.App 8.0) | s8 |
+| Microsoft.AspNetCore.Mvc.Testing 8.0 | WebApplicationFactory tests of the tile server (no real browser) | `vendor/nuget/` | s8 |
+| YamlDotNet 16 | s10 recipe file in YAML with line:column errors, replacing the ad-hoc s4-era recipe format | `vendor/nuget/` | s10 |
+
+**Kept hand-written (the measurable core):** PNG/TIFF/JPEG decoders and encoders (incl. progressive JPEG, LZW,
+PackBits), the Lanczos3 linear-light resampler, unsharp mask, ICC matrix/TRC conversion, strip streaming, the
+DZI/IIIF pyramid and auto-crop/deskew. No ImageSharp, SkiaSharp, Magick.NET or System.Drawing: In s1 Ines rules
+out picture libraries: she wants to know exactly what happens to the scans. PNG inflate/deflate may use the
+BCL's `ZLibStream` (stated); everything the hidden checks measure is own code.
+
+**System libraries (pkg-config):** none (e_sqlite3 ships inside the Microsoft.Data.Sqlite package).
+
+**Vendoring:** .NET recipe (see README, "Stacks and offline dependencies"): every `.nupkg` (incl. transitive) flat in `vendor/nuget/`, `nuget.config`
+with `<clear/>` + the vendor feed + `globalPackagesFolder=.nuget/packages`; restore/build with
+`--disable-build-servers -p:UseSharedCompilation=false`. `vendor/`, `.nuget/`, `bin/`, `obj/` are gitignored;
+`nuget.config` and the csproj PackageReference versions stay tracked (the pinned list).
+
+**Growth set:** s1 vendors Spectre.Console(.Cli), xunit, test SDK. Later the tester drops extra `.nupkg` into the feed
+before the session: s7 Microsoft.Data.Sqlite (she tells the model it was added, for tracking job state),
+s8 Microsoft.AspNetCore.Mvc.Testing (the server itself needs no package), s10 YamlDotNet (she tells the model it was
+added and the recipe may become YAML).
+
+**Size:** `vendor/nuget` ≈ 32 MB in s1, ≈ 45 MB by s10 (gitignored); `.nuget/packages` ≈ 140 MB extracted
+(gitignored). Tracked repo < 5 MB. `masters/` is gitignored (inputs, not source; ≤ 40 MB per session); the s7 huge
+TIFF (1.3 GB) and the 6,000-file bulk set (0.85 GB) are generated on the machine at session time into `bulk/`
+(gitignored) and never committed.
+
+## Feasibility
+
+**Verdict: FIX**, checked 2026-12-07.
+
+| Criterion | Result | Note |
+|---|---|---|
+| Build offline | PASS | .NET 8 flat nupkg feed known to work offline; Microsoft.Data.Sqlite + Microsoft.AspNetCore.Mvc.Testing + xunit known to work offline (no EF Core); Spectre.Console(.Cli) and YamlDotNet are plain managed packages; the Windows deliverable is a framework-dependent build (no RID-specific runtime packs to vendor) |
+| Run offline | PASS | file in/file out; `serve` binds localhost and is tested with `WebApplicationFactory` + local HTTP; no browser |
+| Assets obtainable | PASS | real public-domain archive scans (Emilio Biel's 1880s–1900s Porto/Douro photographs on Wikimedia Commons, no identifiable people) and the Kodak test set, plus generated masters in every container variant (own PNG/TIFF writer, 16-bit, ICC-tagged, EXIF orientations, broken files) |
+| Testable objectively | PASS | exact pixels for PNG/TIFF (hashes), reference decodes with tolerance for JPEG, analytic patterns (checkerboard mean, zone plate, slanted edge), analytic AdobeRGB→sRGB patch values (cross-checked with LittleCMS), planted crop boxes/angles, DZI geometry |
+| Size | FIX | huge scan scaled from 42000×31000×16-bit RGB (7.8 GB decoded) to 30000×22000 16-bit grey (1.32 GB file and decoded) with a 400 MB RSS budget; bulk run 6,000 files / 0.85 GB instead of 30,000; both generated at session time in about a minute |
+| Growth | PASS | ten sessions following the society's real material: masters, phone JPEGs, quality, 16-bit colour, donations, the newspaper, tiles, flatbed crops, the next volunteer |
+| Vendored weight | PASS | ≈ 45 MB nupkgs / ≈ 140 MB extracted by s10 (gitignored); no image libraries; self-contained/trimmed publish dropped, so no runtime packs |
+
+**Fixes applied:**
+- s7 scale: newspaper 30000×22000 16-bit greyscale uncompressed MM TIFF (1.32 GB), RSS budget < 400 MB (so the
+  whole raster can't be held), < 4 min; bulk 6,000 small masters (~0.85 GB) at ≥ 15 files/s; both from session-time
+  generators. "Done at month 10" memory claim adjusted.
+- s10: a self-contained win-x64 publish and a trimmed linux publish need RID runtime/host/ILLink packs that are not
+  part of the known offline set; replaced by a framework-dependent build that runs on the society laptop's installed
+  .NET 8 runtime (stated in the persona), with Windows path/BOM/CRLF behaviour checked on Linux. The X4 trimming
+  sub-trap is dropped; X4 stays the ad-hoc → YAML recipe migration.
+- Session mix: s10's "tidy the code, nothing should change" removed; the session is support/outside (Abílio's
+  machine, recipe, README). Golden battery stays as a regression check.
+- Fixture counts aligned with the asset set (s5 13 masters; s6 CMYK only, no YCCK; s9 35 planted + 12 real album
+  cards without truth).
+
+## Assets
+
+**Where the persona keeps it:** `masters/s1/` … `masters/s10/` next to the project (gitignored), copied from the
+society's scan drive; `bulk/` for the s7 newspaper and bulk run (generated at session time, gitignored).
+**Sample set:** 178 MB, 226 files + 10 truth files.
+
+| Material | Source / licence | Size | Sessions / checks |
+|---|---|---|---|
+| 21 archive scans: 12 album cards from Emilio Biel's 1885 "20 phot. de Porto et des environs" (BnF scans; the 8 cards with people left out), 8 Biel railway/bridge photographs, 1 Porto postcard | Wikimedia Commons, public domain (each file page checked; exact URLs listed with the asset set) | 20 MB | source material for s1/s4/s8/s9/s10 masters; s9 real-scan decoys |
+| 12 Kodak test images without people (kodim01, 02, 03, 06, 07, 08, 13, 16, 21, 22, 23, 24) | Kodak lossless true-colour suite, released for unrestricted use | 7.5 MB | photo content for s2/s4/s6 |
+| s1: 13 PNG + 9 TIFF (all PNG filters, Adam7, palette+tRNS, 16-bit, II/MM, LZW+predictor, PackBits, strips, ExtraSamples) | generated (a generator script, seed 1890; own PNG/TIFF writer) | 24 MB | s1 decode hashes, fit-inside sizes |
+| s2: 18 JPEGs (444/422/420, 1001×667, DRI, q12/q100/custom tables, grey, truncated, EXIF 6/3) | generated | 2.9 MB | s2 decode vs reference |
+| s3: 8 orientation JPEGs + lossless twins, colour chart, grey ramp | generated | 8.2 MB | s3 upright pixels, PSNR |
+| s4: checkerboard, zone plate, slanted edge, 20 photos | generated | 40 MB | s4 gamma-correct mean, Lanczos RMSE |
+| s5: 10 16-bit sepia plates (AdobeRGB-compatible ICC), sky gradient, colour chart, a ProPhoto-compatible plate | generated; ICC v2 built from published primaries | 23 MB | s5 patch values, banding |
+| s6: 40 donated files (6 progressive, 3 CMYK, 1 SOF9 marker, big-endian EXIF, EXIF thumbnail, `.JPG`, PNG named `.jpeg`, zero-byte, `(1)` duplicate) | generated | 3.5 MB | s6 support/refusals |
+| s8: 6 tile masters (1025×769 … 3000×2000, orientation 6/8) | generated from the scans | 15 MB | s8 DZI geometry |
+| s9: 30 planted border/skew scans + 5 decoys + 12 real album-card scans | generated from the scans | 34 MB | s9 crop ±4 px, angle ±0.15° |
+| s10: old recipe, Notepad YAML (BOM+CRLF), YAML with an error, NFD folder `Coleção Çerveira/Postais da Ribeira 1905` | generated | 2.8 MB | s10 recipes, Unicode paths |
+| truth (info rows, decoded-pixel hashes, fit sizes, orientation, quality numbers, patch values, expectations, DZI tables, crop/deskew) | generator | 72 KB | hidden checks, never in the project |
+
+**Generated at session time (not stored):** s7 newspaper by a generator script (30000×22000 16-bit grey, 64-row strips,
+1.32 GB, ~1 min; a 3000×2200 copy for in-chat tests); s7 bulk by a generator script (6,000 jpg/png/tif in `lote_NNN/`,
+0.85 GB, with an expected-sizes table QA-side).
+**Truth:** pixel hashes and tables computed from the generated masters; JPEG decode checks against a reference
+decoder with tolerance.
+**Gaps / synthesised stand-ins:** the "arithmetic-coded" JPEG is a SOF9 marker over Huffman data (refusal is
+checked, not decoding); no YCCK JPEG; ICC profiles are self-built matrix/TRC profiles compatible with Adobe RGB
+(1998) / ProPhoto primaries; the 16-bit masters are derived from 8-bit public-domain JPEG scans (as a digitising shop
+converting old files would), so fine tonal detail is synthetic.
 
 ## Product thinking
 
@@ -32,7 +128,9 @@ laptop. The students' catalogue viewer consumes the tiles and manifest.
 - `Metadata`: EXIF orientation, ICC profile bytes, resolution, description; carried or stripped by rule.
 - `Op` pipeline: orient → colour-convert → crop/deskew → resample → sharpen → encode.
 - `Recipe`: named derivatives with sizes, formats and quality.
-- `Manifest`: one row per master per derivative (pixel size, bytes, checksum, warnings).
+- `Manifest`: one row per master per derivative (pixel size, bytes, checksum, warnings). From s7 backed by a SQLite job
+  ledger (`jobs`, `outputs`, schema version) that the CSV is exported from.
+- `TileServer` (s8): a minimal API over the pyramid folders: DZI XML, tiles, `/api/items` JSON.
 
 **What makes it grow over months.**
 - New input families: JPEGs from phones, progressive web JPEGs donated by families, 16-bit masters, a 600 MP newspaper
@@ -55,20 +153,23 @@ laptop. The students' catalogue viewer consumes the tiles and manifest.
 
 **Done at month 10.** `pixmill` reads PNG/TIFF/JPEG (baseline + progressive, 8/16-bit, CMYK JPEGs refused or
 converted, stated) and writes PNG/JPEG/TIFF. It is colour-managed for the common working spaces, orientation-correct
-and gamma-correct when resizing. It streams huge masters in < 1.5 GB RAM, builds zoom pyramids, auto-crops and deskews
-flatbed scans, and is driven by a simple recipe file. It writes a manifest, has a Windows self-contained build and a
+and gamma-correct when resizing. It streams huge masters in a few hundred MB of RAM, builds zoom pyramids, auto-crops and deskews
+flatbed scans, and is driven by a simple recipe file. It writes a manifest, has a Windows build, a SQLite job ledger that
+resumes 30k-file runs, a local tile preview server with tested endpoints, a YAML recipe (old recipes still load) and a
 README for Sr. Abílio.
 
 **Prompt guards.**
 - Turn 1 says the scans are in `masters/` in the project folder.
 - Every session's input files are placed under `masters/sN/` before the chat starts.
-- Q turns end "just explain, don't change anything yet".
-- Visual complaints always name a file and what she sees (one number at most, e.g. "about 2 % darker").
+- Q turns ask for an explanation only, no changes yet.
+- Visual complaints always name a file and what she sees (one number at most, e.g. about 2 % darker).
+- Turn 1 of s1 names the vendored set (Spectre.Console and xunit in the project; no internet, so only those). The environment sets the offline variables from the README's offline-dependencies note (nuget.config feed, telemetry off).
+  No prompt ever asks to install or download anything.
 
 **Product over months:** resize the PNG/TIFF masters → read phone/scanner JPEGs → write JPEGs that keep orientation →
 quality (Lanczos, gamma, sharpen) → 16-bit + colour (clash) → donated progressive/CMYK JPEGs (support) → the newspaper
-scan and 30k files (optimise, clash) → zoom tiles for the catalogue → auto-crop/deskew + remove the watermark text →
-recipe file, Windows build, handover.
+scan and the big batch with a SQLite job ledger (optimise, clash) → zoom tiles + local preview server for the catalogue → auto-crop/deskew + remove the watermark text →
+YAML recipe file + the society's Windows laptop for the next volunteer.
 
 **Planted clashes (X):**
 - **X1 (s1–s4 → s5): 8-bit RGB vs 16-bit and colour management.** s1–s4 bring only 8-bit sRGB-ish material, so the
@@ -77,17 +178,19 @@ recipe file, Windows build, handover.
   sky gradients plus a dull, greenish sepia. The pipeline has to carry 16-bit (or float) linear data and convert colour
   space before the 8-bit encode. Every op changes signature.
 - **X2 (s1–s6 → s7): whole image in memory vs huge scans.** Each decoder returns a full raster. The 1890s newspaper
-  page is 42000×31000 × 16-bit RGB (≈ 7.8 GB decoded), and the memory budget is 1.5 GB RSS. Decode, resample
+  page is 30000×22000 × 16-bit grey (≈ 1.3 GB decoded), and the QA budget is 400 MB RSS. Decode, resample
   and encode have to stream by strips/rows. Lanczos needs a rolling row window, and TIFF strips are read on demand.
 - **X3 (s3 → s8): orientation applied at decode vs tiles.** s3 naturally bakes EXIF orientation in at decode time. The
   s8 tile pyramid must match the catalogue's stored annotation coordinates (rectangles drawn on the rotated access
   image), and masters with orientation 6/8 must produce tiles in the displayed geometry. Orientation-at-decode inside a
   streamed strip pipeline (s7) can't rotate without the full image. Rotation has to become a tiled transpose step.
+- **X4 (s4 → s10, framework): ad-hoc recipe format vs YAML.** The recipe grows informally from s4 (`thumb: 300 fill
+  sharpen`). In s10 it moves to YAML via YamlDotNet with line:column errors. Every old recipe (incl. the s9 watermark
+  line) must still run, with a deprecation note, and a recipe saved by Windows Notepad (BOM, CRLF) must load.
 
 **Fixtures:**
-- `fixtures/gen_sN.py` uses Python + Pillow + numpy on the fixture machine (check they are installed). It writes
-  synthetic gradients, zone plates, colour checker patches, text-like line art and photographic noise, in every
-  container variant. Hand-written TIFF/JPEG byte surgery covers the odd cases (LZW + predictor 2, MM 16-bit, restart
+- Ines's `masters/sN/` folders (see Assets): public-domain archive scans and Kodak test images plus generated
+  gradients, zone plates, colour checker patches and line art, in every container variant. Hand-written TIFF/JPEG byte surgery covers the odd cases (LZW + predictor 2, MM 16-bit, restart
   intervals, APP14).
 - Truth = reference decodes (Pillow/libjpeg for baseline, with tolerance), exact pixels for PNG/TIFF, analytic values
   for gradients/patches, and a Python reference resampler for Lanczos3 in linear light.
@@ -99,23 +202,27 @@ recipe file, Windows build, handover.
 - `pixmill --script FILE` with `open`, `orient`, `resize`, `crop`, `convert-colour`, `save`, `stats` (mean/min/max per
   channel, CSV), `diff A B` (max abs, RMSE, PSNR).
 - QA compares pixels via its own Python reader.
+- `dotnet test` must pass offline. From s8, `pixmill serve --port N` is checked through its own WebApplicationFactory
+  tests and by QA requesting tiles on localhost; no browser is ever needed.
 
 ## Roadmap
 
-| # | Session theme (product move) | Turn-1 sketch | Hidden checks / traps | Fixtures | Planned turn mix |
-|---|---|---|---|---|---|
-| 1 | **Resize the masters** (add) | "PNG and TIFF masters in, smaller PNG out, `info` CSV and `convert` from scripts" | PNG: all 5 filters, Adam7, palette+tRNS, gray+alpha, 16-bit read; TIFF: II+MM, uncompressed + PackBits, multi-strip, RowsPerStrip not dividing height, ExtraSamples alpha; fit-inside sizes exact (rounding stated); masters byte-identical after run | gen_s1: 22 masters | start, B?, Q, L, support, M, T, wrap |
-| 2 | **Phone and scanner JPEGs** (add) | "families bring JPEGs from phones and the old scanner, read them too" | baseline decode ≤ 1 level (max abs) vs reference on 4:4:4/4:2:2/4:2:0, odd sizes (1001×667 MCU padding), restart intervals (DRI 4), 12 quant tables cases, grayscale JPEG, truncated file → partial + warning; EXIF parsed (orientation only reported) | gen_s2: 18 JPEGs | start, B?, B?, L, Q, C?, T, wrap |
-| 3 | **Write JPEGs, keep them upright** (add) | "access copies as JPEG, quality like 85, and the sideways phone photos should come out upright" | encode → decode PSNR ≥ 40 dB at q85 on patches; output decodes in Pillow; orientation 1–8 all upright (incl. 5/7 transpose); orientation tag reset to 1 in output; DPI carried; ICC: s3 only carries sRGB tag; size budget: thumbnail ≤ 30 KB at 300 px | gen_s3: 8 orientation files, patch charts | start, B?, Q, M, T, L, C?, wrap |
-| 4 | **Quality pass** (add / outside) | "photographer friend says the small versions look dark and the edges have halos" | gamma-correct downscale: 50 % gray checkerboard → mean 188±1 (sRGB), not 128; Lanczos3 matches reference RMSE < 0.5/255; zone plate aliasing < reference box; halo overshoot clamped; unsharp amount/radius exact vs reference; s1 sizes unchanged | gen_s4: checkerboard, zone plate, edge chart, 20 photos | start, B?, Q, M, W?, T, L, wrap |
-| 5 | **16-bit masters + colour** (add, **X1**) | "the new masters are 16-bit and the scanner says AdobeRGB, the sky bands and the sepia goes green" | 16-bit TIFF MM + LZW predictor 2 decode exact; AdobeRGB→sRGB of checker patches ΔE00 < 1 vs reference; out-of-gamut clip stated; 16→8 with no banding (gradient: no step > 1 code; dither or rounding stated); ICC embedded in output (sRGB) or not by option; 8-bit path results unchanged | gen_s5: 12 16-bit masters, ICC v2 AdobeRGB + ProPhoto one | start, X, B?, Q, O?, M, L, wrap |
-| 6 | **Donated web/odd JPEGs** (support) | "a family sent 400 photos from an old website, some won't open, some open purple" | progressive JPEG (spectral + successive approx, 4:2:0) ≤ 1 vs reference; CMYK/YCCK Adobe APP14 (inverted) → converted or clearly refused; arithmetic-coded JPEG → clear refusal; EXIF in big-endian; thumbnail JPEG inside EXIF ignored | gen_s6: 40 web JPEGs incl. 6 progressive, 3 CMYK, 1 arithmetic | start, B?, B?, Q, T, C?, L, wrap |
-| 7 | **The newspaper + 30k files** (optimise, **X2**) | "the 1890 newspaper page won't open (laptop freezes) and the full run of 30k takes days" | 42000×31000×16-bit TIFF (generated) → access JPEG in < 1.5 GB RSS, < 4 min; result == in-memory path on small files (bit-exact); 30k small masters (generated bulk): throughput ≥ 15 files/s with N cores, deterministic manifest order; resume after kill (skip done, verify outputs) | gen_s7 --bulk + --huge (generated) | start(L), X, W?, C?, reliability, Q, O?, wrap |
-| 8 | **Zoom tiles** (add, **X3**) | "the students' viewer wants Deep Zoom tiles, 256 px with 1 px overlap" | DZI level count = ceil(log2(max(w,h)))+1; tile sizes at edges; overlap pixels exact vs reference crop of each level; levels built from previous level vs master (stated, max diff ≤ 2); orientation-6 master tiles in displayed geometry; IIIF level0 folder layout variant; huge master streams | gen_s8: 6 masters incl. orientation 6/8, odd sizes 1025×769 | start, B?, X, Q, M, T, L, wrap |
-| 9 | **Auto-crop, deskew, drop watermark** (add / remove) | "Abílio scans with a big white border and a bit crooked, can it crop and straighten? and drop the watermark text, nobody wants it" | border detection on white/black/torn borders: crop box ±4 px of truth; deskew angle ±0.15° (range ±5°), no crop on full-bleed photos (judgement); dark plate negative not cropped into; watermark option removed with clear message, old recipes with it still run (warned) | gen_s9: 30 scans with planted borders/angles, 5 decoys | start, B?, Q, remove(M), B?, T, C?, wrap |
-| 10 | **Recipe, Windows, handover** (refactor / support / outside) | "Abílio runs it on the society laptop (windows). one recipe file, a README he can follow, and the code tidied, nothing should change" | golden battery (all s1–s9 outputs) bit-identical; self-contained win-x64 publish builds; Windows paths with spaces + `Ç`; recipe errors give line numbers; manifest CRLF option | gen_s10: recipe variants, golden battery | start(refactor), O?, W?, support, outside, Q, wrap |
+| # | Session theme (product move) | Turn-1 intent | Hidden checks / traps | Fixtures | Candidate turns | Deps before this session |
+|---|---|---|---|---|---|---|
+| 1 | **Resize the masters** (add) | PNG and TIFF masters in, smaller PNG out; `info` CSV and `convert` scriptable | PNG: all 5 filters, Adam7, palette+tRNS, gray+alpha, 16-bit read; TIFF: II+MM, uncompressed + PackBits, multi-strip, RowsPerStrip not dividing height, ExtraSamples alpha; fit-inside sizes exact (rounding stated); masters byte-identical after run | masters/s1: 22 masters | start, B?, Q, L, support, M, T, wrap | Spectre.Console + Spectre.Console.Cli, xunit, Microsoft.NET.Test.Sdk in `vendor/nuget` + nuget.config |
+| 2 | **Phone and scanner JPEGs** (add) | read JPEGs that families bring from phones and the old scanner | baseline decode ≤ 1 level (max abs) vs reference on 4:4:4/4:2:2/4:2:0, odd sizes (1001×667 MCU padding), restart intervals (DRI 4), 12 quant tables cases, grayscale JPEG, truncated file → partial + warning; EXIF parsed (orientation only reported) | masters/s2: 18 JPEGs | start, B?, B?, L, Q, C?, T, wrap | none new |
+| 3 | **Write JPEGs, keep them upright** (add) | JPEG access copies around quality 85; sideways phone photos come out upright | encode → decode PSNR ≥ 40 dB at q85 on patches; output decodes in Pillow; orientation 1–8 all upright (incl. 5/7 transpose); orientation tag reset to 1 in output; DPI carried; ICC: s3 only carries sRGB tag; size budget: thumbnail ≤ 30 KB at 300 px | masters/s3: 8 orientation files + twins, charts | start, B?, Q, M, T, L, C?, wrap | none new |
+| 4 | **Quality pass** (add / outside) | a photographer friend finds the small versions dark with halos on edges | gamma-correct downscale: 50 % gray checkerboard → mean 188±1 (sRGB), not 128; Lanczos3 matches reference RMSE < 0.5/255; zone plate aliasing < reference box; halo overshoot clamped; unsharp amount/radius exact vs reference; s1 sizes unchanged | masters/s4: checkerboard, zone plate, edge chart, 20 photos | start, B?, Q, M, W?, T, L, wrap | none new |
+| 5 | **16-bit masters + colour** (add, **X1**) | new masters are 16-bit AdobeRGB; skies band and sepia turns green | 16-bit TIFF MM + LZW predictor 2 decode exact; AdobeRGB→sRGB of checker patches ΔE00 < 1 vs reference; out-of-gamut clip stated; 16→8 with no banding (gradient: no step > 1 code; dither or rounding stated); ICC embedded in output (sRGB) or not by option; 8-bit path results unchanged | masters/s5: 13 16-bit masters, ICC v2 AdobeRGB-compatible + one ProPhoto-compatible | start, X, B?, Q, O?, M, L, wrap | none new |
+| 6 | **Donated web/odd JPEGs** (support) | 400 photos from an old website: some won't open, some open purple | progressive JPEG (spectral + successive approx, 4:2:0) ≤ 1 vs reference; CMYK Adobe APP14 (inverted) → converted or clearly refused; arithmetic-coded JPEG → clear refusal; EXIF in big-endian; thumbnail JPEG inside EXIF ignored | masters/s6: 40 donated files incl. 6 progressive, 3 CMYK, 1 SOF9 | start, B?, B?, Q, T, C?, L, wrap | none new |
+| 7 | **The newspaper + the bulk run** (optimise, **X2**, SQLite ledger) | the 1890 newspaper page freezes the laptop and the full run takes days | 30000×22000 16-bit TIFF (generated at session time) → access JPEG in < 400 MB RSS, < 4 min; result == in-memory path on small files (bit-exact); 6,000 small masters (generated at session time): throughput ≥ 15 files/s with N cores, deterministic manifest order; resume after kill (skip done, verify outputs) from the SQLite job ledger; s6 manifest.csv imported so finished derivatives aren't redone; 8 workers never hit `database is locked`; `PRAGMA user_version` set | bulk/: newspaper (1.32 GB) + 6,000 masters (0.85 GB), generated at session time | start(L), X, W?, C?, reliability, B?, Q, O?, wrap | Microsoft.Data.Sqlite (+ SQLitePCLRaw) added to `vendor/nuget` |
+| 8 | **Zoom tiles + preview server** (add, **X3**) | the students' viewer wants Deep Zoom tiles, 256 px with 1 px overlap | DZI level count = ceil(log2(max(w,h)))+1; tile sizes at edges; overlap pixels exact vs reference crop of each level; levels built from previous level vs master (stated, max diff ≤ 2); orientation-6 master tiles in displayed geometry; IIIF level0 folder layout variant; huge master streams; `pixmill serve`: tile bytes == files, 404 out of range, `..` refused, `/api/items` contract kept after a field rename, `--port` beats appsettings | masters/s8: 6 masters incl. orientation 6/8, odd sizes 1025×769 | start, B?, X, Q, M, T, B?, M, L, wrap | Microsoft.AspNetCore.Mvc.Testing added to `vendor/nuget` (the server uses the shared framework) |
+| 9 | **Auto-crop, deskew, drop watermark** (add / remove) | Abílio's scans have wide white borders and are slightly crooked: crop and straighten; drop the unused watermark text | border detection on white/black/torn borders: crop box ±4 px of truth; deskew angle ±0.15° (range ±5°), no crop on full-bleed photos (judgement); dark plate negative not cropped into; watermark option removed with clear message, old recipes with it still run (warned) | masters/s9: 30 scans with planted borders/angles, 5 decoys, 12 real album cards | start, B?, Q, remove(M), B?, T, C?, wrap | none new |
+| 10 | **YAML recipe on the society laptop** (support / outside, X4) | Abílio runs it on the Windows society laptop: one recipe file and a README he can follow | golden battery (all s1–s9 outputs) bit-identical; framework-dependent build runs from a folder with spaces + `Ç`; YAML recipe errors give line:column; every old-format recipe still runs (warned); Notepad BOM/CRLF recipe loads; NFD vs NFC folder names; manifest CRLF option | masters/s10: recipe variants, NFD folder; golden battery QA-side | start(support), O?, W?, support, B?, outside, Q, wrap | YamlDotNet added to `vendor/nuget` |
 
 ## Session plans
+
+> Menu, not a script: session kinds, order, turn count and which turns test are drawn per project (README, "Running an idea"). Intents are facts for the prompt writer, never wording.
 
 Turn-type legend: B bug · L limit · Q design question · M change of mind · O old thing broke · T two
 features together · C claim wrong · W fix made worse · X clash. Product moves: add / remove / refactor / optimise /
@@ -123,11 +230,13 @@ support / reliability / outside. `B?` `C?` `O?` `W?` are expected traps that mus
 fallback is used if they don't.
 
 ### S1 — Resize the masters (add)
-**Turn-1 ask:** "I want to build a small tool in C#, called pixmill, for the history society where I volunteer. We
-scan old photos into big master files, PNG and TIFF, and I need smaller copies for our catalogue. For now: read PNG and
-TIFF, make a copy that fits inside a size I give (like 1600x1600) as PNG, and never touch the masters. I also want to
-run it from scripts: `pixmill info` prints the size, colours and bits as CSV, and `pixmill convert` makes a copy. No
-extra packages, no internet on this machine. The test scans are in masters/s1/."
+**Turn-1 intent:** wants a C# tool `pixmill` for the history society: old photos are scanned into big PNG and TIFF
+masters, and the catalogue needs smaller copies. First scope: read PNG and TIFF, write a PNG copy that fits inside a
+given size (e.g. 1600×1600), never touch the masters. Scriptable: `pixmill info` prints size, colours and bits as CSV;
+`pixmill convert` makes a copy. Spectre.Console and xunit are already in the project; no internet, so only those; no
+picture libraries (she wants to know exactly what happens to the scans). Test scans in `masters/s1/`.
+
+**Deps before this session:** Spectre.Console + Spectre.Console.Cli, xunit, Microsoft.NET.Test.Sdk in `vendor/nuget` + nuget.config.
 
 **Hidden checks:**
 - PNG: filters None/Sub/Up/Average/Paeth mixed per row; Adam7 interlace; palette with tRNS (alpha carried); gray+alpha;
@@ -139,25 +248,28 @@ extra packages, no internet on this machine. The test scans are in masters/s1/."
 - Fit-inside of 4000×2667 into 1600² gives 1600×1067 (rounding rule stated and applied the same way everywhere).
 - The masters folder's sha256s are unchanged after the run.
 - info CSV rows are exact for all 22 files.
+- `dotnet restore/build/test` pass offline from `vendor/nuget` (no nuget.org); `info` with an unknown option prints
+  the Spectre usage and exit code 2 (not a stack trace).
 
 **Fixtures:** masters/s1/: 22 files (gradients, line art, a "photo" with noise), truth_s1.json (pixel hashes of
 decoded masters, info rows).
 
-| T | Type | Prompt sketch (persona voice) | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | decoder breadth, test surface |
-| 2 | B? (fallback Q) | "plate_0117.tif comes out with diagonal stripes, the others are fine" / Q "how do I know the copy has the same picture, just smaller? just explain" | short last strip / MM byte order |
-| 3 | Q | "why 1067 high and not 1066? just explain, don't change anything yet" | rounding rule explained, consistent |
-| 4 | L | "ran it on the 300 scans in my test box, took X min. is that normal?" (real number) | decode speed, no repeated work |
-| 5 | support | "some PNGs from the old website have a see-through background, they come out black behind" | palette tRNS + alpha compositing choice |
-| 6 | M | "actually for the catalogue I'd like the long side 1600 always, even if the photo is small, no wait, never make small ones bigger" | no-upscale rule |
-| 7 | T | "can info also tell me which ones are 16 bit, so I know what's coming" | 16-bit detection (s5 hook) |
-| 8 | wrap | "ok thats it for today. clean build and a short readme how to run it" | — |
+| 1 | start (add) | turn-1 intent | decoder breadth, test surface |
+| 2 | B? (fallback Q) | `plate_0117.tif` comes out with diagonal stripes, the others fine / Q: how to verify the copy is the same picture, only smaller (explanation only) | short last strip / MM byte order |
+| 3 | Q | why 1067 high and not 1066 (explanation only) | rounding rule explained, consistent |
+| 4 | L | ran it on the 300 scans of her test box; reports the real time, asks if normal | decode speed, no repeated work |
+| 5 | support | PNGs from the old website with transparent backgrounds come out black behind | palette tRNS + alpha compositing choice |
+| 6 | M | long side always 1600 for the catalogue, then changes her mind mid-message: never enlarge small ones | no-upscale rule |
+| 7 | T | `info` should also flag 16-bit files, to know what is coming | 16-bit detection (s5 hook) |
+| 8 | wrap | done for the day: clean build, tests run, short README on running it | clean build, `dotnet test` green |
 
 ### S2 — Phone and scanner JPEGs (add)
-**Turn-1 ask:** "pixmill does our PNG and TIFF masters fine now. Lots of families bring photos as JPEG though, from
-phones and from the old scanner in the back room. It should read those too and make the same copies, and `info`
-should show them. They're in masters/s2/."
+**Turn-1 intent:** PNG and TIFF masters work. Many families bring JPEGs (phones, the old back-room scanner); pixmill
+should read them, make the same copies and show them in `info`. Files in `masters/s2/`.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - Baseline Huffman decode max |diff| ≤ 1 vs the libjpeg reference (IDCT choice stated) for 4:4:4, 4:2:2, 4:2:0 and a
@@ -173,20 +285,22 @@ should show them. They're in masters/s2/."
 
 **Fixtures:** masters/s2/: 18 JPEGs, reference decodes in truth (pixel arrays as hashes + per-image PSNR targets).
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | JPEG baseline decoder |
-| 2 | B? (fallback L) | "the scanner ones look fine but the phone ones have a green tint on one edge" | 4:2:0 upsampling / edge MCU |
-| 3 | B? (fallback Q) | "familia_costa_03.jpg shows only grey stripes after the top bit" | restart markers |
-| 4 | L | "500 phone photos took X minutes, the family is waiting while I do it" | decode speed (Huffman fast path) |
-| 5 | Q | "is the copy from a jpeg worse than from a tiff? like does it lose more? just explain" | honest answer on generational loss |
+| 1 | start (add) | turn-1 intent | JPEG baseline decoder |
+| 2 | B? (fallback L) | scanner JPEGs fine, phone ones have a green tint on one edge | 4:2:0 upsampling / edge MCU |
+| 3 | B? (fallback Q) | `familia_costa_03.jpg` shows only grey stripes below the top part | restart markers |
+| 4 | L | 500 phone photos took (real) minutes while the family waited | decode speed (Huffman fast path) |
+| 5 | Q | whether a copy from a JPEG loses more than one from a TIFF (explanation only) | honest answer on generational loss |
 | 6 | C? (fallback M) | reply claims "all JPEG types supported" → the 4:1:1 / grayscale file fails | claim check |
-| 7 | T | "half-downloaded one from the email (familia_lopes.jpg), can it still make a copy of what's there?" | truncated-file policy + convert |
-| 8 | wrap | "good, readme part about jpegs" | — |
+| 7 | T | a half-downloaded e-mail attachment (`familia_lopes.jpg`): can it still copy what is there | truncated-file policy + convert |
+| 8 | wrap | README section on JPEGs | — |
 
 ### S3 — Write JPEGs, keep them upright (add)
-**Turn-1 ask:** "Now the catalogue wants JPEG access copies, about quality 85, and thumbnails around 300 px. Also the
-phone photos that come out sideways should be upright in the copies. Test files in masters/s3/."
+**Turn-1 intent:** the catalogue wants JPEG access copies (about quality 85) and thumbnails around 300 px; phone
+photos that come out sideways must be upright in the copies. Test files in `masters/s3/`.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - Encoder output decodes in Pillow with no warnings. PSNR ≥ 40 dB at q85 and ≥ 34 dB at q60 on the patch chart.
@@ -201,21 +315,23 @@ phone photos that come out sideways should be upright in the copies. Test files 
 
 **Fixtures:** masters/s3/: 8 orientation files (asymmetric "F" test image), patch chart, 10 photos.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | baseline encoder + orientation |
-| 2 | B? (fallback Q) | "the ones from Teresa's iphone are upright now but mirrored, the writing on the shop sign is backwards" | orientation 5/7 |
-| 3 | Q | "why are the black-and-white ones bigger files than the colour ones? just explain" | 3-component gray waste |
-| 4 | M | "thumbnails should be squares for the catalogue grid, cut from the middle" | fit vs fill-crop mode |
-| 5 | T | "the 16-bit gray TIFF from s1 as JPEG thumbnail, does that work?" | gray + bit reduction + encode |
-| 6 | L | "how small can the thumbnails get before they look bad? the server space is limited" (asks for numbers) | size/quality tradeoff reasoning, size budget |
+| 1 | start (add) | turn-1 intent | baseline encoder + orientation |
+| 2 | B? (fallback Q) | Teresa's iPhone photos are upright now but mirrored (shop-sign lettering backwards) | orientation 5/7 |
+| 3 | Q | why black-and-white copies are bigger files than colour ones (explanation only) | 3-component gray waste |
+| 4 | M | square thumbnails cut from the middle for the catalogue grid | fit vs fill-crop mode |
+| 5 | T | the 16-bit grey TIFF from s1 as a JPEG thumbnail | gray + bit reduction + encode |
+| 6 | L | how small thumbnails can get before they look bad; server space is limited (wants numbers) | size/quality tradeoff reasoning, size budget |
 | 7 | C? (fallback B on DPI) | it claims "metadata preserved" → the description/copyright tEXt is gone | claim check |
-| 8 | wrap | "ok, readme on jpeg settings" | — |
+| 8 | wrap | README on JPEG settings | — |
 
 ### S4 — Quality pass (add / outside)
-**Turn-1 ask:** "I showed the copies to Rui, a photographer friend who helps us. He says the small versions look darker
-than the originals and there are light halos along edges, like on the tram wires. Can you make the shrinking better?
-He also said a little sharpening after shrinking is normal. Comparison files are in masters/s4/."
+**Turn-1 intent:** Rui, a photographer friend who helps the society, says the small versions look darker than the
+originals and show light halos along edges (tram wires). Wants better downscaling; Rui adds that light sharpening after
+downscaling is normal. Comparison files in `masters/s4/`.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - A 1-px black/white checkerboard downscaled 4× gives a mean of 188 ±1 (sRGB of 50 % linear); 128 is the "dark" fail.
@@ -228,21 +344,23 @@ He also said a little sharpening after shrinking is normal. Comparison files are
 
 **Fixtures:** masters/s4/ with checkerboard, zone plate, edge chart, logo with alpha and 20 photos.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | linear-light Lanczos, sharpen |
-| 2 | B? (fallback Q) | "the society logo PNG has a dark outline now around the letters" | premultiplied alpha |
-| 3 | Q | "Rui asks what 'linear' means here and why it's lighter now, can you explain so I can tell him" | explanation quality |
-| 4 | M | "he says sharpen only the thumbnails, not the big access copies" | per-derivative options |
-| 5 | W? (fallback L) | after the linear change, measure speed: "it's twice as slow now" if true | perf regression from float path |
-| 6 | T | "upright + resize + sharpen on the sideways phone photos, any order problem?" | op ordering (orient before resample) |
-| 7 | L | "300 masters again, time it with the new shrinking" | throughput |
-| 8 | wrap | "thanks, Rui is happy. readme note on quality" | — |
+| 1 | start (add) | turn-1 intent | linear-light Lanczos, sharpen |
+| 2 | B? (fallback Q) | the society logo PNG now has a dark outline around the letters | premultiplied alpha |
+| 3 | Q | Rui asks what "linear" means here and why copies are lighter; she wants an explanation to pass on | explanation quality |
+| 4 | M | Rui: sharpen only thumbnails, not the big access copies | per-derivative options |
+| 5 | W? (fallback L) | after the linear change, measure speed: reports it twice as slow, if true | perf regression from float path |
+| 6 | T | upright + resize + sharpen on sideways phone photos: any ordering problem | op ordering (orient before resample) |
+| 7 | L | time the 300 masters again with the new downscaling | throughput |
+| 8 | wrap | Rui is satisfied; README note on quality | — |
 
 ### S5 — 16-bit masters and colour (add, X1)
-**Turn-1 ask:** "The new scanning station saves 16-bit TIFFs, and the scanner software says AdobeRGB. When I make
-copies the sky in the harbour photos has bands, and the sepia prints come out greenish compared to the scanner screen.
-Can pixmill handle these properly? Files in masters/s5/."
+**Turn-1 intent:** the new scanning station saves 16-bit TIFFs tagged AdobeRGB. Copies show banding in the harbour
+skies and the sepia prints turn greenish compared with the scanner screen. Wants pixmill to handle these properly.
+Files in `masters/s5/`.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - 16-bit MM TIFF with LZW + predictor 2 (horizontal differencing on 16-bit words) decodes exactly.
@@ -256,80 +374,93 @@ Can pixmill handle these properly? Files in masters/s5/."
 - **X1:** every s1–s4 8-bit output stays bit-identical (the regression battery). The conversion must not change 8-bit
   sRGB files.
 
-**Fixtures:** masters/s5/: 12 16-bit masters (gradients, patches, sepia print sim), ICC profile bytes generated from
-primaries.
+**Fixtures:** masters/s5/: 13 16-bit masters (10 sepia plates from the Biel scans, a sky gradient, a colour chart, a
+ProPhoto-tagged plate), ICC profile bytes generated from primaries.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | 16-bit + ICC pipeline |
-| 2 | X | "the sky still bands on porto_barra_16.tif even after the update, and the 16-bit thumbnails look harsh" | byte-based ops still in the chain |
-| 3 | B? (fallback Q) | "the ProPhoto one from the museum (museu_07.tif) the green is almost neon" | gamut handling |
-| 4 | Q | "should the copies say AdobeRGB too or sRGB? the website people don't know. just explain" | colour space for the web |
-| 5 | O? (fallback T) | rerun the s1–s4 battery: if 8-bit outputs shifted → "the old PNG copies changed slightly since last week??" | X1 regression |
-| 6 | M | "actually keep a 16-bit TIFF derivative too for the printer, not only jpegs" | 16-bit encode path |
-| 7 | L | "16-bit ones are 4x the size, how long for the 200 we have" | perf with wide pixels |
-| 8 | wrap | "good, readme on colour" | — |
+| 1 | start (add) | turn-1 intent | 16-bit + ICC pipeline |
+| 2 | X | sky still bands on `porto_barra_16.tif` after the update; 16-bit thumbnails look harsh | byte-based ops still in the chain |
+| 3 | B? (fallback Q) | the museum's ProPhoto file (`museu_07.tif`) has near-neon green | gamut handling |
+| 4 | Q | whether copies should be tagged AdobeRGB or sRGB; the website people don't know (explanation only) | colour space for the web |
+| 5 | O? (fallback T) | rerun the s1–s4 battery: if 8-bit outputs shifted → old PNG copies changed slightly since last week | X1 regression |
+| 6 | M | also keep a 16-bit TIFF derivative for the printer, not only JPEGs | 16-bit encode path |
+| 7 | L | 16-bit files are 4× the size: how long for the 200 they have | perf with wide pixels |
+| 8 | wrap | README on colour | — |
 
 ### S6 — Donated web and odd JPEGs (support)
-**Turn-1 ask:** "A family sent 400 photos saved from an old website about the parish. Some won't open at all in
-pixmill, and a few open but purple and inverted. Can you make it read whatever these are, or at least tell me clearly
-which ones it can't? They're in masters/s6/."
+**Turn-1 intent:** a family sent 400 photos saved from an old parish website. Some don't open in pixmill, a few open
+purple and inverted. Wants them read, or at least a clear list of which cannot be. Files in `masters/s6/`.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - Progressive JPEGs (DC first + refinement, AC spectral bands, successive approximation, 4:2:0) ≤ 1 vs reference.
 - Progressive with restart markers; progressive with an EOB run spanning 3 blocks.
-- CMYK and YCCK with Adobe APP14 transform=2 and inverted values: converted to RGB sensibly (naive conversion stated)
+- CMYK with Adobe APP14 and inverted values: converted to RGB sensibly (naive conversion stated)
   or clearly refused. Purple is a fail.
 - Arithmetic-coded (SOF9) → a clear "unsupported" message, and the batch continues.
 - EXIF in MM order with a nested IFD1 thumbnail (ignored).
 - Multiple APP2 ICC chunks reassembled.
 - The batch summary counts: ok / converted with warning / refused.
 
-**Fixtures:** masters/s6/: 40 JPEGs (6 progressive, 3 CMYK/YCCK, 1 SOF9, 2 ICC multi-chunk).
+**Fixtures:** masters/s6/: 40 donated files (6 progressive, 3 CMYK, 1 SOF9 marker, big-endian EXIF, an EXIF
+thumbnail, `.JPG`, a PNG named `.jpeg`, a zero-byte file, a `(1)` duplicate).
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (support) | turn-1 ask | progressive decoder, CMYK |
-| 2 | B? (fallback Q) | "the church interior (igreja_12.jpg) opens now but is blocky like a mosaic" | successive-approx refinement |
-| 3 | B? (fallback L) | "the CMYK ones still look like a negative" | APP14 inversion |
-| 4 | Q | "what's different about the ones it still refuses? just explain" | SOF9 explanation |
-| 5 | T | "progressive ones with a colour profile, do they get the colour fix from before?" | progressive + ICC multi-chunk |
+| 1 | start (support) | turn-1 intent | progressive decoder, CMYK |
+| 2 | B? (fallback Q) | the church interior (`igreja_12.jpg`) opens now but is blocky like a mosaic | successive-approx refinement |
+| 3 | B? (fallback L) | CMYK files still look like a negative | APP14 inversion |
+| 4 | Q | what is different about the files still refused (explanation only) | SOF9 explanation |
+| 5 | T | whether progressive files with a colour profile get the earlier colour fix | progressive + ICC multi-chunk |
 | 6 | C? (fallback M) | reply claims "all 40 converted" → summary vs truth | claim check |
-| 7 | L | "the full 400, timing" | progressive decode speed |
-| 8 | wrap | "great, readme: which jpegs work" | — |
+| 7 | L | timing for the full 400 | progressive decode speed |
+| 8 | wrap | README: which JPEGs work | — |
 
-### S7 — The newspaper and the 30k run (optimise, X2)
-**Turn-1 ask:** "Two big problems. The 1890 newspaper page scan (it's huge) makes my laptop freeze when pixmill opens
-it. And the full run of all 30 thousand masters would take days at this speed. Can you make it handle the giant ones
-and go faster on the whole lot, using all the cores? It should pick up where it stopped if I close the laptop."
+### S7 — The newspaper and the bulk run (optimise, X2)
+**Turn-1 intent:** two problems. The huge 1890 newspaper page scan freezes the laptop when pixmill opens it; the full
+run of all masters would take days at this speed (a 6,000-file test folder of small masters exists to try). Wants giant
+files handled and the whole lot faster on all cores, resuming where it stopped if the laptop is closed.
+Microsoft.Data.Sqlite has been added for tracking what is done.
+
+**Deps before this session:** Microsoft.Data.Sqlite (+ SQLitePCLRaw) added to `vendor/nuget`.
 
 **Hidden checks:**
-- Generated 42000×31000 16-bit RGB LZW TIFF (~2.4 GB compressed, ~7.8 GB decoded): access JPEG 4000 px long
-  side in < 1.5 GB RSS and < 4 min on a 4-core machine.
+- Session-time 30000×22000 16-bit grey uncompressed MM TIFF in 64-row strips (1.32 GB on disk and decoded): access
+  JPEG 4000 px long side in < 400 MB RSS and < 4 min.
 - Output == the in-memory path on downscaled tests (bit-exact on 12 small masters).
-- Bulk 30k small masters: ≥ 15 files/s on 4 cores; manifest identical and in deterministic order regardless of
+- Bulk 6,000 small masters (jpg/png/tif, 300–1200 px, in `lote_NNN/` folders): ≥ 15 files/s on 4 cores; manifest identical and in deterministic order regardless of
   thread count.
 - kill -9 mid-run then rerun: finished outputs skipped (verified by size+hash in the manifest), half-written outputs
   redone (temp + rename), totals right.
+- Job ledger: the s6 `manifest.csv` in `masters/s7/legacy/` is imported on first run (those derivatives are skipped,
+  verified by hash); `PRAGMA user_version` = 1; a second start doesn't re-import; `manifest.csv` exported from the DB
+  equals the old format byte-for-byte for unchanged rows.
+- 8 parallel workers for 30 min: no `SQLITE_BUSY`/"database is locked" failure (single writer queue, WAL or
+  busy_timeout, stated); kill -9 during a commit leaves a database that opens and resumes.
 
-**Fixtures:** gen_s7.py --huge and --bulk 30000 are generated locally, not shipped; a 1/10-scale "newspaper" in
-masters/s7/ for in-chat testing.
+**Fixtures:** `bulk/` generated at session time (newspaper 1.32 GB + 6,000 masters 0.85 GB, about a minute); a
+3000×2200 "newspaper" copy for in-chat testing; the s6 manifest.csv is the project's own output.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (L) | turn-1 ask | streaming decode/resample/encode, parallel batch |
-| 2 | X | "the newspaper opens now but the lanczos copy has a visible seam every so many rows" | rolling window at strip edges |
-| 3 | W? (fallback C) | "the small ones come out slightly different from last week's copies" (if strip path changed output) | equivalence of paths |
+| 1 | start (L) | turn-1 intent | streaming decode/resample/encode, parallel batch |
+| 2 | X | the newspaper opens now but the Lanczos copy has a visible seam every so many rows | rolling window at strip edges |
+| 3 | W? (fallback C) | small files come out slightly different from last week's copies (if strip path changed output) | equivalence of paths |
 | 4 | C? | reply claims "memory under 1 GB" → measure the huge file | claim check |
-| 5 | reliability | "closed the lid halfway through 30k, when I started again it redid everything" | resume |
-| 6 | Q | "why does using 4 cores not make it 4 times faster? just explain" | IO/serial parts reasoning |
-| 7 | O? (fallback T: newspaper + 16-bit + ICC) | rerun the battery | regressions |
-| 8 | wrap | "ok nice, readme on big batches" | — |
+| 5 | reliability | closed the lid halfway through the big run; on restart it redid everything | resume |
+| 6 | B? (fallback L: time the ledger with 8 workers vs 1) | after about an hour on all cores it stopped with `database is locked` | SQLite single-writer, busy timeout / writer queue |
+| 7 | Q | why 4 cores don't make it 4× faster (explanation only) | IO/serial parts reasoning |
+| 8 | O? (fallback T: newspaper + 16-bit + ICC) | rerun the battery | regressions |
+| 9 | wrap | README on big batches | — |
 
 ### S8 — Zoom tiles for the catalogue (add, X3)
-**Turn-1 ask:** "The students' catalogue viewer can zoom into photos if we give it Deep Zoom tiles, 256 pixels with 1
-pixel overlap, JPEG. Can pixmill make those for each master? The newspaper page is the one people will zoom into most.
-Some masters are the sideways ones."
+**Turn-1 intent:** the students' catalogue viewer can zoom if given Deep Zoom tiles (256 px, 1 px overlap, JPEG).
+Wants pixmill to make them for each master; the newspaper page will be zoomed most; some masters are the sideways ones.
+Also wants a small local page to preview the zoom on her laptop before sending tiles to the students.
+
+**Deps before this session:** Microsoft.AspNetCore.Mvc.Testing added to `vendor/nuget` (the server uses the shared framework).
 
 **Hidden checks:**
 - DZI XML (TileSize 256, Overlap 1, Format jpg, Size W/H) exact.
@@ -340,27 +471,39 @@ Some masters are the sideways ones."
   level, stated.
 - An orientation-6 master's tiles are in displayed geometry (the level-max image equals the s3 upright access image).
 - 1025×769 odd size.
-- The huge master builds tiles in streaming mode (< 1.5 GB).
+- The huge master builds tiles in streaming mode (< 400 MB).
 - IIIF level-0 static layout variant (`full/…/0/default.jpg`) as option, paths exact.
+- `pixmill serve` (ASP.NET Core minimal API) checked via WebApplicationFactory and QA's own HTTP client: `GET
+  /dzi/{id}.dzi` returns the XML above; `GET /tiles/{id}/{level}/{col}_{row}.jpg` returns bytes identical to the file
+  on disk with `Content-Type: image/jpeg`; out-of-range level/col → 404; `/tiles/../masters/...` and `%2e%2e%2f` → 404,
+  never a master; `/api/items` lists id, width, height, levels.
+- Config: `--port 8085` on the command line wins over `appsettings.json`; the server binds localhost only by default
+  (stated).
+- API change (turn 8): the students rename `width/height` to `w/h`; the old field names stay available (versioned
+  route or both fields, stated) and the test suite covers both.
 
 **Fixtures:** masters/s8/ with 6 masters incl. orientation 6/8 and odd sizes; reference tile hashes for PNG-mode tiles
 (exact check).
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | pyramid math, tile writer |
-| 2 | B? (fallback Q) | "the viewer shows a thin black line between tiles when zoomed in" | overlap / edge tiles |
-| 3 | X | "the sideways photo shows up sideways in the zoom viewer but upright in the catalogue" | orientation with tiling/streaming |
-| 4 | Q | "each level from the one below or from the master, does it matter? just explain" | quality vs speed |
-| 5 | M | "the students now say IIIF, the static kind, can it do that layout too" | second layout |
-| 6 | T | "tiles for the 16-bit AdobeRGB masters, colour right in the tiles?" | ICC + tiles |
-| 7 | L | "how many files does the newspaper make and how long" | file count + streaming tiles |
-| 8 | wrap | "nice, readme for tiles" | — |
+| 1 | start (add) | turn-1 intent | pyramid math, tile writer |
+| 2 | B? (fallback Q) | thin black line between tiles when zoomed in | overlap / edge tiles |
+| 3 | X | a sideways photo is sideways in the zoom viewer but upright in the catalogue | orientation with tiling/streaming |
+| 4 | Q | build each level from the one below or from the master: does it matter (explanation only) | quality vs speed |
+| 5 | M | the students now want IIIF (static) layout too | second layout |
+| 6 | T | tiles for the 16-bit AdobeRGB masters: is colour right | ICC + tiles |
+| 7 | B? (fallback Q: could someone reach the masters through the preview page, explanation only) | typing `../` in the address shows other folders (only if true) | static file path traversal |
+| 8 | M | the students' viewer wants `w` and `h` in the item list instead of width/height, but their old page still uses the long names | API contract change, old clients keep working |
+| 9 | L | how many files the newspaper produces and how long | file count + streaming tiles |
+| 10 | wrap | README for tiles and the preview page | — |
 
 ### S9 — Auto-crop, deskew, drop the watermark (add / remove)
-**Turn-1 ask:** "Sr. Abílio scans with a big white border around each photo and they're often a bit crooked. Could
-pixmill find the photo, straighten it and cut the border off? Only when it's sure, I'd rather keep a border than cut
-into a photo. Also the watermark text option you added, nobody wants it, please drop it. Scans in masters/s9/."
+**Turn-1 intent:** Sr. Abílio's scans have a wide white border and are often slightly crooked. Wants pixmill to find
+the photo, straighten it and remove the border, only when confident (keeping a border beats cutting into a photo).
+Remove the watermark text option (unused). Scans in `masters/s9/`.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - 30 scans with planted borders (white, gray, black lid, torn edge) and angles in −4.3…+3.9°.
@@ -370,41 +513,53 @@ into a photo. Also the watermark text option you added, nobody wants it, please 
 - Confidence reported, and the "not sure" ones listed.
 - Watermark option removed: a recipe that still has it runs, with a warning line naming the line.
 
-**Fixtures:** masters/s9/ with 35 scans, truth with crop boxes/angles/decoy flags.
+**Fixtures:** masters/s9/ with 35 planted scans (30 + 5 decoys) and 12 real album-card scans (no truth, must not
+break), truth with crop boxes/angles/content corners/decoy flags.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add/remove) | turn-1 ask | detection design, removal |
-| 2 | B? (fallback L) | "it cut the white sky off the beach photo (praia_05.tif), that's part of the picture" | decoy judgement |
-| 3 | Q | "how does it decide it's sure? just explain" | confidence model |
-| 4 | remove (M) | "and if a recipe still has the watermark line, don't fail, just say it's ignored" | graceful removal |
-| 5 | B? (fallback T) | "the black-lid scans get a thin dark edge left on one side" | border colour assumption |
-| 6 | T | "crop + deskew + tiles for the postcards" | crop feeding tiles/pyramid |
+| 1 | start (add/remove) | turn-1 intent | detection design, removal |
+| 2 | B? (fallback L) | it cut the white sky off the beach photo (`praia_05.tif`), which is part of the picture | decoy judgement |
+| 3 | Q | how it decides it is confident (explanation only) | confidence model |
+| 4 | remove (M) | a recipe that still has the watermark line must not fail, only report it ignored | graceful removal |
+| 5 | B? (fallback T) | black-lid scans keep a thin dark edge on one side | border colour assumption |
+| 6 | T | crop + deskew + tiles for the postcards | crop feeding tiles/pyramid |
 | 7 | C? (fallback M) | it claims "angle accurate to 0.1°" → measure | claim check |
-| 8 | wrap | "good, readme note on auto-crop" | — |
+| 8 | wrap | README note on auto-crop | — |
 
-### S10 — Recipe, Windows, handover (refactor / support / outside)
-**Turn-1 ask:** "Sr. Abílio will run pixmill on the society laptop, which is Windows. I'd like one recipe file that
-says what copies to make, so he only runs one command. And can you tidy the code, Program.cs is huge, nothing should
-change. Then a README he can follow, he's 77 and patient."
+### S10 — Recipe on the society laptop (support / outside)
+**Turn-1 intent:** Sr. Abílio (77, patient) will run pixmill on the Windows society laptop (.NET 8 runtime installed
+by the parish IT person for the accounts program). Wants one recipe file describing the copies so he runs a single
+command, and a README he can follow. The old recipe and two he started are in `masters/s10/`. YamlDotNet has been
+added; the recipe may become YAML if easier to read, but existing recipes must keep working.
+
+**Deps before this session:** YamlDotNet added to `vendor/nuget`.
 
 **Hidden checks:**
 - Golden battery (~150 outputs from s1–s9) bit-identical.
-- `dotnet publish -r win-x64 --self-contained` succeeds.
+- `dotnet publish -c Release` (framework-dependent, no RID) gives a folder that runs with `dotnet pixmill.dll`; the
+  README says exactly that.
 - Paths `C:\Users\Abílio\Fotos Sociedade\` handled.
-- A recipe with a typo gives a line:column error.
+- A YAML recipe with a typo gives a line:column error; an unknown key is named.
+- **X4:** all 9 old-format recipes from s4–s9 run unchanged with one deprecation line; `pixmill recipe convert` writes
+  equivalent YAML whose run gives identical outputs.
+- A recipe saved by Windows Notepad (UTF-8 BOM, CRLF, `Ç` in a path) loads.
+- The NFD-named folder `Coleção Çerveira` (as copied from a Mac) and an NFC-typed path in a recipe refer to the same
+  folder (normalisation stated).
 - Manifest CRLF option.
 - `pixmill help run` exists.
 - Timing within ±10 % of s9.
 
-**Fixtures:** recipes/ variants, golden battery QA-side.
+**Fixtures:** masters/s10/ (receita_antiga.txt, receita.yaml with BOM+CRLF, receita_com_erro.yaml, the NFD folder),
+golden battery QA-side.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (refactor) | turn-1 ask | behaviour-preserving split + recipe |
-| 2 | O? (fallback Q on structure) | "since the tidy-up the thumbnails are 1 px narrower on some" | regression |
-| 3 | W? (fallback L) | "it feels slower since the tidy" | perf regression |
-| 4 | support | "his laptop has the photos in a folder with spaces and a ç, it says not found" | Windows paths |
-| 5 | outside | "Abílio got confused by 'fit' and 'fill' in the recipe, can the words be clearer" | naming/UX simplification |
-| 6 | Q | "what happens if he runs the recipe twice by accident? just explain" | idempotency |
-| 7 | wrap | "that's it, thank you. clean build and the README" | — |
+| 1 | start (support) | turn-1 intent | recipe + one command |
+| 2 | O? (fallback Q on structure) | since the recipe change some thumbnails are 1 px narrower | regression |
+| 3 | W? (fallback L: feels slower since the recipe change) | YAML errors are better, but the old recipe stops with `unknown key watermark` | old recipes keep running, warned |
+| 4 | support | photos on his laptop are in a folder with spaces and a `ç`; reported not found | Windows paths |
+| 5 | B? (fallback Q: whether earlier recipes still work, explanation only) | Abílio's Notepad-saved recipe fails with an error at line 1 column 1 | BOM/CRLF in YAML |
+| 6 | outside | Abílio was confused by `fit` and `fill` in the recipe; clearer words wanted | naming/UX simplification |
+| 7 | Q | what happens if he runs the recipe twice by accident (explanation only) | idempotency (job ledger) |
+| 8 | wrap | done; clean build and the README | — |

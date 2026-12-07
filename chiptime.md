@@ -1,17 +1,103 @@
-# chiptime — race timing results engine (C# / .NET 8, no NuGet, offline)
+# chiptime — race timing results engine (C# / .NET 8, vendored Spectre.Console/CsvHelper/xunit, SQLite league DB via Microsoft.Data.Sqlite + Dapper from s6, ASP.NET Core live screen from s9, offline)
 
 **Domain:** sports events / small business ops · **Depth:** 4/5 · **Score:** 24/25
 
-**Persona:** Yusuf, 41, runs a two-person race timing business in Leeds with his sister Amira. They time about 40
-local events a year: parkrun-style 5ks, a 10k, a canal half-marathon, cross-country relays and a summer track
-league. Kit: UHF RFID mats at start, split and finish, two readers (a main and a backup). The readers write plain text
-logs. The vendor's Windows results software is from 2011, crashes on big fields and can't do relays or series points.
-He is fast with spreadsheets, knows the UK Athletics (UKA) rules well and is ruthless about wrong results because
-runners complain on Facebook the same evening.
+**Persona:** Yusuf, 41, senior .NET developer who spent twelve years on insurance back-office systems in Leeds, UK,
+and now contracts three days a week. The rest of the time he runs a two-person race timing business with his sister
+Amira: about 40 local events a year, RFID mats and two readers whose text logs feed a 2011 Windows results program
+that can't do relays or series points. Strong in C# and SQL Server, rusty on web front-ends. He knows the UKA rules
+well and is ruthless about wrong results, because runners complain on Facebook the same evening.
 
 **Why not an existing tool:** The commercial packages are subscription and online-first, and he times in fields with
-no signal. The open-source ones are tied to specific hardware. He wants an offline engine fed by the reader's text
-logs and his entries spreadsheet, producing results he can defend line by line.
+no signal. The open-source ones are tied to specific hardware. The events are parkrun-style 5ks, a 10k, a canal half-marathon,
+cross-country relays and a summer track league, timed with UHF RFID mats at start, split and finish and a main plus a
+backup reader. He wants an offline engine of his own, fed by the readers' text logs and the entries spreadsheet,
+producing results he can defend line by line.
+
+## Stack
+
+**Language / toolchain:** C# 12 / .NET 8 SDK; `Chiptime.Core` (class library), `chiptime` (console), from s9
+`Chiptime.Live` (ASP.NET Core), plus one xunit test project. Tests via `dotnet test`.
+
+| Library | Why (one line) | Vendored as | From |
+|---|---|---|---|
+| Spectre.Console + Spectre.Console.Cli 0.50 | `results`/`splits`/`teams`/`explain` subcommands, readable tables in the van | `vendor/nuget/*.nupkg` | s1 |
+| CsvHelper 33 | Excel-saved entries CSVs (cp1252, BOM, `;`, header mapping for the online form in s1 t4) and the results CSV | `vendor/nuget/` | s1 |
+| xunit 2.9 + Microsoft.NET.Test.Sdk 17.12 | rounding, dedupe and tie rules as unit tests | `vendor/nuget/` | s1 |
+| Microsoft.Data.Sqlite 8.0.34 + Dapper 2.1 | s6 league database: people, races, results, points; hand-written versioned SQL migrations (`PRAGMA user_version`) carry the s8 identity change | `vendor/nuget/` | s6 |
+| ASP.NET Core minimal API + BackgroundService (shared framework) | s9 live results page on the finish laptop: a hosted service tails the logs every 30 s, `/live` HTML + `/api/results` JSON | no package (Microsoft.AspNetCore.App 8.0) | s9 |
+| Microsoft.AspNetCore.Mvc.Testing 8.0 | WebApplicationFactory tests of the live endpoints against the batch results | `vendor/nuget/` | s9 |
+
+**Kept hand-written (the measurable core):** read dedupe and lap detection, reader clock offset/drift estimation,
+UKA rounding, ties, split estimation vs cut detection, categories, team and series scoring, relay handover, time-bounded
+chip assignment, the corrections replay, incremental recompute and the SQL migrations themselves. SQLite only stores
+league data; it never computes points (points are computed in memory and written, so the DB can be checked against the CSV).
+
+**System libraries (pkg-config):** none (e_sqlite3 ships in SQLitePCLRaw.bundle_e_sqlite3).
+
+**Vendoring:** .NET recipe (see README, "Stacks and offline dependencies"): every `.nupkg` flat in `vendor/nuget/`, `nuget.config` with `<clear/>` +
+the vendor feed + `globalPackagesFolder=.nuget/packages`; build with `--disable-build-servers
+-p:UseSharedCompilation=false`. `vendor/`, `.nuget/`, `.dotnet-home/`, `.tmp/`, `bin/`, `obj/`, `*.db` are gitignored;
+`nuget.config`, PackageReference versions and the `Migrations/*.sql` scripts stay tracked. The environment also sets: `DOTNET_CLI_HOME=$PWD/.dotnet-home TMPDIR=$PWD/.tmp MSBUILDDISABLENODEREUSE=1
+DOTNET_CLI_USE_MSBUILD_SERVER=0 DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1 DOTNET_GENERATE_ASPNET_CERTIFICATE=false`.
+
+**Growth set:** s1 vendors Spectre.Console(.Cli), CsvHelper, xunit, test SDK. s6: tester adds Microsoft.Data.Sqlite and
+Dapper to the feed (Yusuf tells the model they were added and wants the league kept in a database). s9: tester
+adds Microsoft.AspNetCore.Mvc.Testing (the web server itself needs no package).
+
+**Size:** `vendor/nuget` ≈ 37 MB in s1, ≈ 57 MB from s6 (Microsoft.Data.Sqlite + Dapper ≈ 20 MB, mostly e_sqlite3
+natives), ≈ 60 MB from s9; `.nuget/packages` ≈ 130 → 190 MB extracted; all gitignored. Tracked repo < 10 MB: race
+folders are 0.4–3 MB of text logs; the city half (9,200 runners, 15 MB) is generated QA-side and gitignored.
+
+## Feasibility
+
+**Verdict: FIX**, checked 2026-12-07.
+
+| Criterion | Result | Note |
+|---|---|---|
+| Build offline | PASS | Spectre.Console, CsvHelper, xunit, Microsoft.Data.Sqlite + Dapper (hand-written `PRAGMA user_version` migrations) and Mvc.Testing/WebApplicationFactory are all proven offline; the server is the ASP.NET Core shared framework |
+| Run offline | PASS | reads local reader logs; the live page binds 127.0.0.1 and is checked with WebApplicationFactory; no timing service or upload |
+| Assets obtainable | PASS | every race is simulated in two reader export layouts (pipe-free text and a CSV with 2-digit years and comma decimals), Excel-saved entries in cp1252/BOM/CRLF; no proprietary decoder needed |
+| Testable objectively | PASS | the simulator knows every true crossing; truth tables hold first-read-of-last-pass times, UKA rounding, places with ties, both age rules, the backup clock model and every planted fault |
+| Size | PASS | race folders 0.4–3 MB; samples 9.7 MB in all; the 9,200-runner city half (15 MB) and the 1,500-runner league (6 MB) are generated at session time and gitignored |
+| Growth | PASS | season-shaped growth (teams, splits, corrections, kit failure, league, relays, chip reuse, live screen); s10 reshaped around a real end-of-season request |
+| Vendored weight | FIX | EF Core + Design + `dotnet-ef` (≈ +56 MB nupkg / +212 MB extracted) replaced by Microsoft.Data.Sqlite + Dapper (≈ +20 MB / +60 MB): the league store has four tables and two migrations, so EF added weight, not product |
+
+**Fixes applied:**
+- League store: EF Core → Microsoft.Data.Sqlite + Dapper with hand-written, versioned SQL migrations
+  (`PRAGMA user_version`, each migration in a transaction). s6/s8/s10 checks rewritten accordingly; the EF-specific
+  TimeSpan `ORDER BY` trap is replaced by the proven Dapper trap (SQLite INTEGER comes back as Int64, so
+  `record Runner(int Bib, …)` cannot be materialised) and a times-stored-as-text sort trap.
+- Numbers aligned with the generated races: 188 runners only on the backup, the backup clock modelled as +2.8 s at a
+  06:00 sync plus 40 ms/h (≈ +2.98 s at the gap), the 10k-mat outage count taken from truth, tie groups from truth.
+- Added the extra .NET session variables.
+- s10 reshaped: runners' privacy requests (remove/anonymise in published results without changing anyone else's
+  place) + the dropped prize option + Ellie's README, instead of a stock refactor/handover.
+
+## Assets
+
+**Where the persona keeps it:** `events/<race>/` folders in the project, exactly as copied off the readers and the
+entries laptop (gitignored except a few small ones used in tests); the league under `events/league/`.
+**Asset set:** 9.7 MB samples / 66 files, truth 1.6 MB / 9 files.
+
+| Material | Source / licence | Size | Sessions / checks |
+|---|---|---|---|
+| canal5k (412) + last year's canal half (1,800) | generated (generator script, seed 11) | 2.1 MB | s1 dedupe, pen ghosts, lingering bib 217, no-start-read, DNS/DNF, marshal chip, cp1252 names, online-form CSV |
+| roundhay10k (690) + empty alias file | generated | 1.4 MB | s2 age rules, 29 Feb DOB, missing DOB, club variants, 2nd claim, incomplete team |
+| canal half (1,840, 5 readers) + corrections.txt | generated | 2.7 MB | s3 dead 10k mat, 4 cutters, post-finish read; s4 corrections replay |
+| leeds10k (2,950, main + backup in another format) + short-overlap variant | generated | 3.6 MB | s5 clock offset/drift, 188 backup-only runners, refuse case |
+| league r1–r6 (+ 2 empty cancelled folders), league.ini, assignments.csv, merge.txt | generated | 1.4 MB | s6 series, guest winner; s8 chip reuse, bib swap, name variants, overlap error |
+| xc-relay (88 teams), field10k (140, 4 laps) | generated | 0.6 MB | s7 relays and laps |
+| privacy.txt (3 requests + 1 unknown person) | hand-written | <1 KB | s10 privacy layer |
+
+**Generated at session time (not stored):** city half 9,200 runners / 5 readers (generator script, 15 MB, 4 s) for
+s9 with the QA log-replay harness; a 1,500-runner league (generator script, 6 MB) for the s6 N+1 turn.
+**Truth:** per-race JSON: per-bib status, raw and UKA-rounded gun/chip times, places with ties, categories under both
+age rules, clubs, and the planted facts (outage window and count, cutters, backup clock and gap, correction line
+numbers, league identities). Team, series and relay rankings are derived from these by the QA reference.
+**Gaps / synthesised stand-ins:** reader formats are modelled on typical UHF reader text exports, not on one
+manufacturer's spec. Names are random common names; club names are plain strings.
+
 
 ## Product thinking
 
@@ -32,6 +118,8 @@ secretary who receives the series tables; later a second timer Yusuf trains.
 - `Result` (status FIN/DNF/DNS/DQ, gun, chip, splits, flags).
 - `Category` rules (age on race day vs age on 31 Dec, V35/V40…).
 - `TeamRule`, `Series`, `Correction` (audited, re-applicable).
+- From s6: a league database (SQLite via Microsoft.Data.Sqlite + Dapper) with `Person`, `Race`, `Result`,
+  `SeriesPoints`; schema changes only via numbered SQL migrations (`PRAGMA user_version`). From s8: `ChipAssignment(person, chip, valid_from, valid_to)` replaces the chip column on `Person`.
 
 **What makes it grow over months.**
 - Every event type brings new rules: waves, team scoring, relays, laps, series.
@@ -56,18 +144,24 @@ secretary who receives the series tables; later a second timer Yusuf trains.
 
 **Done at month 10.** `chiptime` takes reader logs + entries + an event config and produces results/splits/teams/
 series as CSV and printable text. It handles backup readers with clock drift, relays and multi-lap races, chip
-reassignments, an audited corrections file and a 30-second live results loop for 10k runners. It has a clean codebase,
-a README for the second timer, and one removed scoring option.
+reassignments, an audited corrections file, a league database with migrations, and a 30-second live results page
+(ASP.NET Core hosted service + server-rendered page) for 10k runners. It honours runners' privacy requests in
+published results, has a README for the second timer, and one removed scoring option.
 
 **Prompt guards.**
 - Turn 1 of each session says the logs and entries are in `events/<race>/` in the project.
 - Every race folder is placed in the project before the chat.
 - Bug prompts paste the bib, the shown time and the expected time inline.
-- Q turns end with "just explain, don't change anything yet".
+- Q turns ask for an explanation only, no changes yet.
+- Turn 1 of s1 names the vendored set (Spectre.Console, CsvHelper and xunit are in the project; no internet, so
+  nothing else). The environment sets the offline variables from the README's offline-dependencies note. No prompt
+  ever asks to install or download anything. The environment also sets the .NET variables
+  (`DOTNET_CLI_HOME`, `TMPDIR` inside the project, no MSBuild node reuse).
 
 **Product over months:** finish results → categories + club teams → splits, missing mats, course cuts → corrections
-workflow → backup reader with a drifting clock (clash) → series/league → relays + multi-lap (clash) → chip swaps over
-the season (clash) → live results + 10k field speed → remove a scoring option + refactor + handover.
+workflow → backup reader with a drifting clock (clash) → series/league in a database (SQLite + hand-written migrations) → relays + multi-lap (clash) → chip swaps over
+the season (clash) → live results page (hosted service) + 10k field speed → privacy requests, a removed prize option and
+Ellie's README.
 
 **Planted clashes (X):**
 - **X1 (s1 → s5): one read stream, one clock.** s1–s4 have one finish reader, so a read's timestamp *is* the time. In
@@ -82,10 +176,12 @@ the season (clash) → live results + 10k field speed → remove a scoring optio
 - **X3 (s1 → s8): bib = chip = person, fixed.** The entries map bib → chip for the whole file. In s8 the summer
   league reuses chips: chip 4471 is Jo Smith at races 1–3 and Sam Ali from race 4, and two runners swapped bibs on
   race day (a correction with a time window). Series points keyed by chip or bib give points to the wrong person. A
-  stable person id and time-bounded assignments are needed.
+  stable person id and time-bounded assignments are needed. Since s6 the league lives in a SQLite database whose
+  `Person` row carries the chip, so this is also a real hand-written migration (002): chip moves into a `ChipAssignment` table, every
+  stored result is re-linked by (race date, chip), and a database left by s6/s7 must upgrade with no lost race.
 
 **Fixtures:**
-- `fixtures/gen_sN.py` simulates a race: course, mats, runner pace distributions, wave starts, chip read bursts (3–12
+- The asset generator (see Assets) simulates a race: course, mats, runner pace distributions, wave starts, chip read bursts (3–12
   reads per pass, RSSI shape), missed reads (2 %), ghost reads (chips in the start pen before the gun, spectators'
   bibs near the finish), reader clocks (offset/drift) and a few misbehaving runners (course cut, DNF, early
   starter).
@@ -97,31 +193,38 @@ the season (clash) → live results + 10k field speed → remove a scoring optio
 - `chiptime results EVENTDIR [--out results.csv]`, `chiptime splits`, `chiptime teams`, `chiptime series SERIESDIR`,
   `chiptime explain BIB` (why this time: which reads, which reader, which rules).
 - `chiptime --script FILE` with `load`, `correct`, `results`, `export`, `live` steps; all print CSV.
+- From s6 `chiptime league update|table` reads/writes `league.db`; QA opens it with Python's sqlite3 read-only.
+- From s9 `chiptime live EVENTDIR --port N` serves `/live` (HTML) and `/api/results` (JSON); QA uses its own HTTP client
+  plus the project's WebApplicationFactory tests. No browser needed. `dotnet test` must pass offline.
 
 ## Roadmap
 
-| # | Session theme (product move) | Turn-1 sketch | Hidden checks / traps | Fixtures | Planned turn mix |
-|---|---|---|---|---|---|
-| 1 | **Finish results** (add) | "reader log + entries → results with gun and chip time, places, CSV" | dedupe bursts (keep first read per pass, min gap 30 s); pre-gun reads in start pen ignored; start-mat read = chip start; no start read → chip = gun (flagged); UKA round up (59:59.01 → 60:00); ties share place; DNS (no reads) vs DNF (start only); unknown chip reported; cp1252 names | canal5k (412 runners) | start, B?, Q, support, B?, M, L, wrap |
-| 2 | **Categories + club teams** (add) | "age groups and the club team prize, first 4 runners count, mixed team any gender" | age on race day vs 31 Dec rule per event config; DOB 29 Feb; missing DOB → "Senior" + flag; V35..V70 boundaries; team: first 4 finishers per club, incomplete team not ranked, a runner counts for one team only; "unattached" variants (U/A, n/a, blank) | canal5k + xc-relay-free 10k (690) | start, B?, Q, M, T, C?, wrap |
-| 3 | **Splits, missing mats, cuts** (add) | "half marathon has 5k, 10k, 15k mats. show splits, and flag people who cut the course" | missing split estimated only when the surrounding pace is plausible (flag "est."); impossible pace between mats (< 2:30/km) = cut flag, not auto-DQ; split mat dead 9:14–9:21 → 63 estimated, not cuts; chip time to each split; negative split column | canal-half (1,840) | start, B?, Q, M, T, L, wrap |
-| 4 | **Corrections next day** (reliability) | "Amira does the fixes next day: wrong bib, DQ, manual time from the stopwatch, someone in the wrong race" | corrections file replayed deterministically; every correction audited; manual time with source; moving a runner between 10k and 5k; re-running gives identical results; a bad correction line → line no. | canal-half + corrections.txt | start, B?, Q, M, reliability, T, wrap |
-| 5 | **Backup reader** (support, **X1**) | "main finish reader froze for 6 minutes at the 10k, backup was running. its clock is a bit off" | offset estimated from overlap (+2.8 s, drift 40 ms/h) to ±0.1 s; merged finishes, no doubles; per-result "source reader"; rounding after correction; runners only on the backup placed correctly; refuse when overlap < 20 runners | leeds10k (2,950), 2 readers, 2 vendor formats | start, X, B?, Q, C?, L, wrap |
-| 6 | **Summer league series** (add) | "summer league: 6 races, best 4 count, points 100,99,98… per gender" | best-4-of-6; ties in a race share points; tie in series broken by head-to-head then last race (config); missed races; guest runners don't take points; age category for the series = first race | league/r1..r6 | start, B?, Q, M, T, L, wrap |
-| 7 | **Relays + laps** (add, **X2**) | "XC relay: teams of 3, each runs a lap. and the track 10k is 4 laps of the field, mat at the finish only" | handover detected by next leg's chip at the change mat; leg times; team total; a leg runner missing reads → leg estimated + flag; lap race: crossing count = laps, early leaver = DNF with laps done; lapped runners; bell lap ignore | xc-relay (88 teams), field10k-laps (140) | start, X, B?, Q, M, T, wrap |
-| 8 | **Chips over a season** (support, **X3**) | "we reuse chips. Jo had 4471 in races 1–3, it's Sam's since race 4. and two lads swapped bibs" | time-bounded chip assignments; bib swap correction with a window; series points move to the right person; person id stable across name spelling ("Jon"/"Jonathan" same DOB + club) — judgement: merge only with confirmation file | league r1..r6 + assignments.csv | start, X, B?, Q, M, C?, wrap |
-| 9 | **Live results + big field** (optimise) | "the city half has 9k runners. I want results on a screen at the finish, updating every 30 s" | incremental: tail logs, recompute < 1 s per tick for 9k; final == batch results byte-identical; RSS < 300 MB; partial last line in a growing log; reader restarts mid-race (log reset) | city-half (9,200), growing log replay | start(L), W?, C?, B?, Q, O?, wrap |
-| 10 | **Simplify + handover** (remove / refactor / outside) | "nobody uses the 'net time only' prize option, drop it. Program.cs is huge, split it. README for the new timer" | golden battery byte-identical; removed option → clear message, old event configs still load; README; build clean | all earlier events | start(remove), O?, refactor, outside, Q, W?, wrap |
+| # | Session theme (product move) | Turn-1 intent | Hidden checks / traps | Fixtures | Candidate turns | Deps before this session |
+|---|---|---|---|---|---|---|
+| 1 | **Finish results** (add) | reader log + entries → results with gun and chip time, places, CSV | dedupe bursts (keep first read of the last pass, min gap 30 s); 41 pre-gun reads in start pen ignored; start-mat read = chip start; no start read → chip = gun (flagged); UKA round up (59:59.01 → 60:00); ties share place; DNS (no reads) vs DNF (start only); unknown chip reported; cp1252 names | canal5k (412 runners) | start, B?, Q, support, B?, M, L, wrap | Spectre.Console + Spectre.Console.Cli, CsvHelper, xunit, Microsoft.NET.Test.Sdk in `vendor/nuget` + nuget.config |
+| 2 | **Categories + club teams** (add) | age groups and the club team prize; first 4 runners count, mixed teams of any gender | age on race day vs 31 Dec rule per event config; DOB 29 Feb; missing DOB → "Senior" + flag; V35..V70 boundaries; team: first 4 finishers per club, incomplete team not ranked, a runner counts for one team only; "unattached" variants (U/A, n/a, blank) | canal5k + xc-relay-free 10k (690) | start, B?, Q, M, T, C?, wrap | none new |
+| 3 | **Splits, missing mats, cuts** (add) | half marathon with 5k, 10k, 15k mats: splits, plus a flag for likely course cutters | missing split estimated only when the surrounding pace is plausible (flag "est."); impossible pace relative to the runner's own splits = cut flag, not auto-DQ; split mat dead 9:14–9:21 → ≈ 385 estimated (count in truth), not cuts; chip time to each split; negative split column | canal-half (1,840) | start, B?, Q, M, T, L, wrap | none new |
+| 4 | **Corrections next day** (reliability) | next-day fixes by Amira: wrong bib, DQ, manual stopwatch time, runner in the wrong race | corrections file replayed deterministically; every correction audited; manual time with source; moving a runner between 10k and 5k; re-running gives identical results; a bad correction line → line no. | canal-half + corrections.txt | start, B?, Q, M, reliability, T, wrap | none new |
+| 5 | **Backup reader** (support, **X1**) | main finish reader froze for 6 minutes at the 10k; the backup ran throughout with a clock that is off | offset estimated from overlap (≈ +2.98 s at the gap: +2.8 s at the 06:00 sync, drift 40 ms/h) to ±0.1 s; 188 runners only on the backup; merged finishes, no doubles; per-result "source reader"; rounding after correction; runners only on the backup placed correctly; refuse when overlap < 20 runners | leeds10k (2,950), 2 readers, 2 vendor formats | start, X, B?, Q, C?, L, wrap | none new |
+| 6 | **Summer league series** (add, SQLite DB) | summer league: 6 races, best 4 count, points 100, 99, 98… per gender | best-4-of-6; ties in a race share points; tie in series broken by head-to-head then last race (config); missed races; guest runners don't take points; age category for the series = first race; league.db via hand-written migration 001 (`user_version` 1, in a transaction, re-run idempotent); table query ≤ 1 s for 1,500 runners (no per-person query loop); Dapper Int64 → int mapping; times stored as integers, not text | league/r1..r6 | start, B?, Q, M, B?, T, L, L, wrap | Microsoft.Data.Sqlite + Dapper added to `vendor/nuget` |
+| 7 | **Relays + laps** (add, **X2**) | XC relay (teams of 3, one lap each) and a track 10k of 4 laps with a finish mat only | handover detected by next leg's chip at the change mat; leg times; team total; a leg runner missing reads → leg estimated + flag; lap race: crossing count = laps, early leaver = DNF with laps done; lapped runners; bell lap ignore | xc-relay (88 teams), field10k-laps (140) | start, X, B?, Q, M, T, wrap | none new |
+| 8 | **Chips over a season** (support, **X3**, DB migration) | chips are reused (4471: Jo in races 1–3, Sam from race 4) and two runners swapped bibs | time-bounded chip assignments; bib swap correction with a window; series points move to the right person; person id stable across name spelling ("Jon"/"Jonathan" same DOB + club) — judgement: merge only with confirmation file; migration 002 Person.Chip → ChipAssignment (table rebuild in one transaction) keeps every stored result; s7 league.db upgrades; migration re-run is a no-op | league r1..r6 + assignments.csv + league_s7.db | start, X, B?, B?, Q, M, C?, wrap | none new |
+| 9 | **Live results page + big field** (optimise, web) | city half with 9k runners: results on a TV page at the finish, updated every 30 s | incremental: tail logs, recompute < 1 s per tick for 9k; final == batch results byte-identical; RSS < 300 MB; partial last line in a growing log; reader restarts mid-race (log reset); `/api/results` == batch; hosted-service tick never kills the host; `/api/results?since=` contract; config precedence (appsettings < env < `--interval`) | city-half (9,200), growing log replay | start(L), W?, C?, B?, M, Q, O?, wrap | Microsoft.AspNetCore.Mvc.Testing added to `vendor/nuget`; the server uses the shared framework |
+| 10 | **Privacy requests + end of season** (reliability / remove / outside) | three runners asked to be off the public results (one as "Anonymous"); the unused net-time-only prize option goes; README for Ellie | public results/series hide or anonymise exactly the listed people (by person id, across all races and the league) while every other place, time and point is unchanged; the private copy keeps them; requests file replayed like corrections; removed option → clear message, old event configs still load; golden battery otherwise byte-identical | all earlier events + privacy.txt | start, B?, Q, remove, O?, outside, W?, wrap | none new |
 
 ## Session plans
+
+> Menu, not a script: session kinds, order, turn count and which turns test are drawn per project (README, "Running an idea"). Intents are facts for the prompt writer, never wording.
 
 Turn types: `B?`/`C?`/`O?`/`W?` are expected traps; use the bracketed fallback if they don't fire.
 
 ### S1 — Finish results (add)
-**Turn-1 ask:** "I want to build my own race results program in C#, called chiptime. I time local running races with
-RFID mats. For now: read the reader log and my entries spreadsheet (saved as CSV), and give me results with gun time,
-chip time and place, as a table and as CSV. The canal 5k from last Sunday is in events/canal5k/. No extra
-packages, this machine has no internet."
+**Turn-1 intent:** wants a C# race results program `chiptime` for local races timed with RFID mats. First scope:
+read the reader log and the entries spreadsheet (saved as CSV), output results with gun time, chip time and place as
+a table and as CSV. Last Sunday's canal 5k is in `events/canal5k/`. Spectre.Console, CsvHelper and xunit are already
+in the project; no internet, so nothing else.
+
+**Deps before this session:** Spectre.Console + Spectre.Console.Cli, CsvHelper, xunit, Microsoft.NET.Test.Sdk in `vendor/nuget` + nuget.config.
 
 **Hidden checks:**
 - Reads come in bursts of 3–12 per pass within ~2 s. One finish per runner is kept: the first read of the last pass.
@@ -129,7 +232,7 @@ packages, this machine has no internet."
 - 41 chips read in the start pen 2–6 minutes before the gun are not starts. The start pass is the read after the gun.
 - Chip time = finish − own start-mat pass. 6 runners have no start read: chip = gun, flagged.
 - UKA rounding: 19:59.01 → 20:00, also for chip time; places follow the rounded gun time, and runners on the same
-  rounded time share the place (3 ties).
+  rounded time share the place (dozens of tie groups at 1-s resolution; truth lists them).
 - DNS: no reads at all. DNF: a start read only. One runner finished without a start read and has a finish: FIN.
 - Unknown chip 9999 (a marshal) is listed separately, not dropped silently.
 - Names in cp1252 ("Zoë", "Ó Briain") come out right.
@@ -138,21 +241,23 @@ packages, this machine has no internet."
 **Fixtures:** events/canal5k/ holds reader-finish.txt, reader-start.txt, entries.csv (cp1252, BOM, 412 rows) and
 event.ini (gun 09:00:00).
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | read model, dedupe, rounding |
-| 2 | B? (fallback Q) | "bib 217 shows 28:40 but she was well under 25, she says she stood chatting on the mat after" | last pass vs lingering reads |
-| 3 | Q | "how do you decide which read is the finish when there are like 10 of them? just explain" | dedupe rule clarity |
-| 4 | support | "the entries from the online form come as a different csv, columns in another order with Forename/Surname split" (entries-form.csv in folder) | header mapping |
-| 5 | B? (fallback T) | "two lads both on 20:00, it says 14th and 15th" | ties after rounding |
-| 6 | M | "actually place them on chip time for the age group prizes, gun time stays for overall" | two rankings |
-| 7 | L | "the half marathon last year had 1800, how long would that take" (events/canal-half-2025/) | speed, ~1 s |
-| 8 | wrap | "great, clean build and a README on how I run it on the day" | — |
+| 1 | start (add) | turn-1 intent | read model, dedupe, rounding |
+| 2 | B? (fallback Q) | bib 217 shows 28:40 but she ran well under 25; she stood chatting on the mat after finishing | last pass vs lingering reads |
+| 3 | Q | how the finish read is chosen among ~10 reads; explanation only | dedupe rule clarity |
+| 4 | support | online-form entries come as a different CSV: other column order, Forename/Surname split (entries-form.csv in folder) | header mapping |
+| 5 | B? (fallback T) | two runners both on 20:00 are placed 14th and 15th | ties after rounding |
+| 6 | M | age-group prizes should rank on chip time; overall stays on gun time | two rankings |
+| 7 | L | how long last year's 1,800-runner half would take (events/canal-half-2025/) | speed, ~1 s |
+| 8 | wrap | clean build, tests passing, README on running it on race day | clean build, `dotnet test` green |
 
 ### S2 — Categories + club teams (add)
-**Turn-1 ask:** "Results are spot on. Next: age categories and the club team prize. Categories are like V40 for 40–44.
-The 5k series uses age on the day, the 10k uses age on 31 December, that's in the event file. Teams: first 4 from a
-club count, lowest total of places wins, any gender. events/ has both races now."
+**Turn-1 intent:** s1 results are right; next are age categories (V40 = 40–44) and the club team prize. The 5k
+series uses age on the day, the 10k age on 31 December (set in the event file). Teams: first 4 per club count, lowest
+total of places wins, any gender. Both races are in `events/`.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - Category boundaries: a runner turning 40 on race day is V40 under the day rule and V35 under the 31-Dec rule if born
@@ -167,24 +272,26 @@ club count, lowest total of places wins, any gender. events/ has both races now.
 
 **Fixtures:** events/canal5k, events/roundhay10k (690 runners), clubs-aliases.txt (empty at first).
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | category rules, team scoring |
-| 2 | B? (fallback Q) | "Kirkstall have 2 teams in the list, Kirkstall Harriers and Kirkstall H." | aliases, no blind merging |
-| 3 | Q | "why is Dave V35 in the 10k but V40 in the 5k? just explain" | rule per event |
-| 4 | M | "the 10k wants separate men's and women's teams after all, 3 to count" | team rule config |
-| 5 | T | "age group winners shouldn't also take the overall prize money, top 3 overall come out of the age groups" | prize exclusion across lists |
+| 1 | start (add) | turn-1 intent | category rules, team scoring |
+| 2 | B? (fallback Q) | Kirkstall appears as two teams, "Kirkstall Harriers" and "Kirkstall H." | aliases, no blind merging |
+| 3 | Q | why Dave is V35 in the 10k but V40 in the 5k; explanation only | rule per event |
+| 4 | M | the 10k now wants separate men's and women's teams, 3 to count | team rule config |
+| 5 | T | top 3 overall are removed from the age-group prize lists (no double prize money) | prize exclusion across lists |
 | 6 | C? (fallback L) | it claims "teams handle 2nd claim" → check the 2nd-claim runner | claim check |
-| 7 | wrap | "ok, readme part for categories and teams" | — |
+| 7 | wrap | README part for categories and teams | — |
 
 ### S3 — Splits, missing mats, course cuts (add)
-**Turn-1 ask:** "The canal half has mats at 5k, 10k and 15k. I want splits per runner, and a list of people who look
-like they cut the course. Careful though, the 10k mat had a power cut for a few minutes, so missing a split isn't
-cheating by itself."
+**Turn-1 intent:** the canal half has mats at 5k, 10k and 15k; wants splits per runner and a list of likely course
+cutters. The 10k mat lost power for a few minutes, so a missing split alone is not cheating. Data in
+`events/canal-half/`.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
-- The 10k mat is dead 9:14:10–9:21:40. 63 runners have no 10k split there: estimated (pace-interpolated, flagged
-  "est."), not cut.
+- The 10k mat is dead 9:14:10–9:21:40. ≈ 385 runners (exact count in truth) have no 10k split there: estimated
+  (pace-interpolated, flagged "est."), not cut.
 - 4 planted cutters: 5k→15k at a pace that would be a 2:58/km over 10 km for a 1:55 runner, or a 15k split missing
   while in a ±2 min window the mat was fine. They are flagged with the reason; no auto-DQ (status unchanged unless
   corrected).
@@ -195,21 +302,23 @@ cheating by itself."
 
 **Fixtures:** events/canal-half/ (1,840 runners, 5 mats).
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | split model, outage handling |
-| 2 | B? (fallback Q) | "it flagged the lad who won as a cheat lol" | relative pace judgement |
-| 3 | Q | "how does it guess a missing 10k time? just explain" | estimation method |
-| 4 | M | "don't show estimated splits on the public results, just a dash. keep them in my copy" | public vs internal output |
-| 5 | T | "age group 10k split leaders for the club newsletter" | splits + categories |
-| 6 | B? (fallback L) | "bib 1022 has a 15k split after her finish time??" | post-finish reads |
-| 7 | L | "do the cut check across all four races this year, takes long?" | multi-event |
-| 8 | wrap | "good stuff, readme bit on splits and the cut list" | — |
+| 1 | start (add) | turn-1 intent | split model, outage handling |
+| 2 | B? (fallback Q) | the race winner is flagged as a cutter | relative pace judgement |
+| 3 | Q | how a missing 10k time is estimated; explanation only | estimation method |
+| 4 | M | public results show a dash for estimated splits; his own copy keeps them | public vs internal output |
+| 5 | T | age-group 10k split leaders for the club newsletter | splits + categories |
+| 6 | B? (fallback L) | bib 1022 has a 15k split later than her finish time | post-finish reads |
+| 7 | L | cut check across all four races this year, and how long it takes | multi-event |
+| 8 | wrap | README section on splits and the cut list | — |
 
 ### S4 — Corrections next day (reliability)
-**Turn-1 ask:** "Amira does the fixes the day after: someone ran with the wrong bib, a DQ, a manual time from my
-stopwatch when a chip didn't read, a runner entered in the 10k who ran the 5k. I want a corrections file she can edit
-and that gets applied every time I re-run, so nothing gets lost when the logs are re-read."
+**Turn-1 intent:** Amira does next-day fixes (wrong bib, a DQ, a manual stopwatch time for a chip that didn't read,
+a 10k entrant who ran the 5k). Wants a corrections file she can edit that is applied on every re-run, so nothing is
+lost when logs are re-read. `corrections.txt` is in `events/canal-half/`.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - corrections.txt is replayed in order and is deterministic. Re-running gives byte-identical results.
@@ -223,46 +332,51 @@ and that gets applied every time I re-run, so nothing gets lost when the logs ar
 
 **Fixtures:** canal-half + corrections.txt (9 lines incl. 2 bad ones).
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (reliability) | turn-1 ask | corrections design |
-| 2 | B? (fallback Q) | "the manual time for bib 88 went in but he's still last, he was 1:41" | manual time placement |
-| 3 | Q | "if I re-read the logs after she's made changes, does anything get lost? just explain" | replay design |
-| 4 | M | "she'd rather type 'dq 455 cut course' than the long form" | simpler syntax, old form still read |
-| 5 | reliability | "she saved the file from excel and now it says line 1 is broken" (BOM + CRLF + ; separators) | tolerant reading |
-| 6 | T | "a corrected DQ should knock that club down in the team table too" | corrections + teams |
-| 7 | wrap | "thx, readme section for Amira" | — |
+| 1 | start (reliability) | turn-1 intent | corrections design |
+| 2 | B? (fallback Q) | bib 88's manual time went in but he is still last; he ran 1:41 | manual time placement |
+| 3 | Q | whether re-reading logs after Amira's edits loses anything; explanation only | replay design |
+| 4 | M | Amira wants a short form like `dq 455 cut course` instead of the long syntax | simpler syntax, old form still read |
+| 5 | reliability | Amira saved the file from Excel and now line 1 is reported broken (BOM + CRLF + ; separators) | tolerant reading |
+| 6 | T | a corrected DQ should also drop that club in the team table | corrections + teams |
+| 7 | wrap | README section for Amira | — |
 
 ### S5 — Backup reader (support, X1)
-**Turn-1 ask:** "Bad one at the Leeds 10k: the main finish reader froze for about 6 minutes, luckily the backup reader
-was running the whole time. Its clock is a bit off though, I never sync it properly. Both logs are in
-events/leeds10k/, the backup writes its own format. Can it fill the gap from the backup?"
+**Turn-1 intent:** at the Leeds 10k the main finish reader froze for about 6 minutes; the backup reader ran the
+whole time but its clock is never synced properly. Wants the gap filled from the backup. Both logs are in
+`events/leeds10k/`; the backup writes its own format.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
-- The offset is estimated from runners seen by both readers: +2.80 s with 40 ms/h drift (fit), accuracy ±0.1 s on
-  gap runners.
-- 186 runners are only in the backup: placed correctly; no runner counted twice.
+- The offset is estimated from runners seen by both readers: +2.8 s at the 06:00 sync plus 40 ms/h drift (≈ +2.98 s
+  at the gap; a linear fit), accuracy ±0.1 s on gap runners.
+- 188 runners are only in the backup: placed correctly; no runner counted twice (the backup reads each pass twice).
 - Each result has source reader + an "adjusted" flag.
-- Rounding happens after adjustment (a runner at 41:59.95 raw backup → 41:57.15 → 41:58).
+- Rounding happens after adjustment (e.g. 41:59.95 raw backup − 2.98 s → 41:56.97 → 41:57).
 - The backup format has local time with a 2-digit year and comma decimal.
-- If there were fewer than 20 shared runners: refuse with a clear message (variant fixture).
+- If there were fewer than 20 shared runners: refuse with a clear message (variant `leeds10k-short-overlap`: 5 shared).
 
 **Fixtures:** events/leeds10k/ holds main.txt (gap), backup.csv (other vendor) and entries (2,950).
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (support) | turn-1 ask | merge design |
-| 2 | X | "the gap runners are all about 3 seconds too slow compared with their watches" | offset/drift (single-clock design breaks) |
-| 3 | B? (fallback Q) | "bib 3012 is in twice, 44th and 46th" | dedupe across readers |
-| 4 | Q | "how sure is the clock fix? could it be off by a second for someone? just explain" | estimation uncertainty |
-| 5 | C? (fallback M: "use the backup for everyone, not just the gap, it's closer to the line") | it claims "drift corrected" → check late-race runners | claim check |
-| 6 | L | "the backup log is 3x bigger since it reads everything twice, any slower?" | speed |
-| 7 | wrap | "phew. readme note on backup readers" | — |
+| 1 | start (support) | turn-1 intent | merge design |
+| 2 | X | runners in the gap are all about 3 s slower than their watches | offset/drift (single-clock design breaks) |
+| 3 | B? (fallback Q) | bib 3012 appears twice, 44th and 46th | dedupe across readers |
+| 4 | Q | how accurate the clock fix is, could someone be off by a second; explanation only | estimation uncertainty |
+| 5 | C? (fallback M: use the backup for everyone, not just the gap, as it sits closer to the line) | it claims "drift corrected" → check late-race runners | claim check |
+| 6 | L | backup log is 3x bigger (reads everything twice); is it slower | speed |
+| 7 | wrap | README note on backup readers | — |
 
 ### S6 — Summer league series (add)
-**Turn-1 ask:** "The summer league is 6 races on Tuesday evenings. Best 4 count, points 100, 99, 98 and so on in each
-race, men and women separate. I'd like the league table after each race, as CSV for the club secretary. Races 1–6 are
-in events/league/."
+**Turn-1 intent:** summer league of 6 Tuesday-evening races: best 4 count, points 100, 99, 98… per race, men and
+women separate. Wants the league table after each race as CSV for the club secretary. Races 1–6 are in
+`events/league/`. Microsoft.Data.Sqlite and Dapper were added to the project; the league should live in a database
+so races aren't re-read every time.
+
+**Deps before this session:** Microsoft.Data.Sqlite + Dapper added to `vendor/nuget`.
 
 **Hidden checks:**
 - Best 4 of 6; a runner with 3 races is ranked below all full runners or by total (config: "min races to qualify 4").
@@ -271,23 +385,34 @@ in events/league/."
 - Series tie broken by head-to-head races, then the best single result (config order).
 - Series category = the category at race 1.
 - A table "after race N" equals truth for each N.
+- `league.db` is created by migration 001 (`PRAGMA user_version` = 1, applied in one transaction, a second start is a
+  no-op); running `league update` twice for the same race doesn't duplicate rows (unique race+person); the CSV table
+  equals a fresh compute.
+- Table for 1,500 synthetic league runners (QA-generated r1..r6) in ≤ 1 s: one query with `Include`/projection, not a
+  query per person (N+1 takes ≫ 10 s and fails).
+- Times are stored as integer milliseconds (or the sort is numeric): a table sorted by time never puts 1:02:10 before
+  59:58; bibs/points read back from SQLite (Int64) map into the model without a Dapper materialisation error.
 
 **Fixtures:** events/league/r1..r6 (≈350 each), league.ini.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | series model |
-| 2 | B? (fallback Q) | "a guest from Harrogate won race 2 so nobody got 100 that night, that's wrong" | guests don't score |
-| 3 | Q | "why is Priya 3rd, she has more points than Laura? just explain" | qualifying rule |
-| 4 | M | "committee changed it: best 4 but you must do at least one of the last two" | rule change |
-| 5 | T | "club team points in the league too, same 4-to-count" | series + teams |
-| 6 | L | "all 6 races + the 2 cancelled ones that are empty folders" | empty event handling |
-| 7 | wrap | "readme bit for the secretary" | — |
+| 1 | start (add) | turn-1 intent | series model |
+| 2 | B? (fallback Q) | a Harrogate guest won race 2, so nobody got 100 that night (wrong) | guests don't score |
+| 3 | Q | why Priya is 3rd with more points than Laura; explanation only | qualifying rule |
+| 4 | M | committee rule change: best 4, but at least one of the last two races required | rule change |
+| 5 | B? (fallback Q: what is in the database file and could the secretary open it; explanation only) | the table command stops with "A parameterless default constructor or one matching signature (System.Int64 Bib, …) is required" / sorted by time, 1:02:10 comes before 59:58 | Dapper Int64 vs `int` record; text-sorted times |
+| 6 | T | club team points in the league too, same 4 to count | series + teams |
+| 7 | L | all 6 races plus 2 cancelled ones that are empty folders | empty event handling |
+| 8 | L | the secretary's test with last year's 1,500-runner league takes very long to build the table | N+1 queries → one query with Include/projection |
+| 9 | wrap | README section for the secretary | — |
 
 ### S7 — Relays and lap races (add, X2)
-**Turn-1 ask:** "Two new kinds of race. The cross-country relay: teams of three, each runs one lap, the chip of the next
-runner crosses the change mat. Team time and each leg's time please. And a track 10k, 4 laps of the field with only the
-finish mat, so they cross it four times. Both are in events/."
+**Turn-1 intent:** two new race kinds. Cross-country relay: teams of three, one lap each, the next runner's chip
+crosses the change mat; wants team time and each leg's time. Track 10k: 4 laps of the field with only a finish mat,
+crossed four times. Both are in `events/`.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - Relay leg i = handover(i) − handover(i−1). Leg 1 starts at the gun.
@@ -301,45 +426,56 @@ finish mat, so they cross it four times. Both are in events/."
 
 **Fixtures:** events/xc-relay (88 teams, teams.csv), events/field10k (140).
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | multi-leg / multi-pass model |
-| 2 | X | "the 10k: everyone finished after one lap, 2:30 for 10k lol" | one-finish design breaks |
-| 3 | B? (fallback Q) | "team Valley B have leg 2 as 0:00" | missed handover read |
-| 4 | Q | "what if two runners from the same team cross together at the change? just explain" | handover ambiguity |
-| 5 | M | "show the relay as one row per team with 3 leg columns, not 3 rows" | output reshaping |
-| 6 | T | "fastest leg prizes by category" | relay + categories |
-| 7 | wrap | "great, readme on relays and laps" | — |
+| 1 | start (add) | turn-1 intent | multi-leg / multi-pass model |
+| 2 | X | in the track 10k everyone finishes after one lap (2:30 for 10k) | one-finish design breaks |
+| 3 | B? (fallback Q) | team Valley B shows leg 2 as 0:00 | missed handover read |
+| 4 | Q | what happens if two runners from one team cross the change mat together; explanation only | handover ambiguity |
+| 5 | M | relay output as one row per team with 3 leg columns, not 3 rows | output reshaping |
+| 6 | T | fastest-leg prizes by category | relay + categories |
+| 7 | wrap | README on relays and laps | — |
 
 ### S8 — Chips over a season (support, X3)
-**Turn-1 ask:** "We reuse chips over the summer. Jo Smith had chip 4471 for races 1–3, then she left and Sam Ali got
-it from race 4. And at race 5 two lads swapped bibs without telling us. The league table gives points to the wrong
-people now. assignments.csv in events/league/ has who had which chip when."
+**Turn-1 intent:** chips are reused over the summer: Jo Smith had 4471 for races 1–3, Sam Ali from race 4; at race
+5 two runners swapped bibs unannounced. The league table now gives points to the wrong people.
+`events/league/assignments.csv` lists who had which chip when.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
-- Chip→person is time-bounded. Races 1–3 points go to Jo, races 4+ to Sam.
+- Chip→person is time-bounded. Races 1–3 points go to Jo, races 4+ to Sam (r4 is 2026-06-02).
 - A bib swap correction with a window applies at race 5 only.
 - A person id is stable across "Jon Pratt"/"Jonathan Pratt" only when DOB+club match *and* listed in merge.txt; the
   rest are suggested, never auto-merged.
-- An assignment overlap (two people on one chip on the same date) → error with line.
+- An assignment overlap (two people on one chip on the same date) → error with line (assignments.csv line 6).
 - Series recomputed equals truth.
+- **Migration:** `events/league/league_s7.db` (left by s7) upgrades via migration 002 (`user_version` 1 → 2, one
+  transaction; SQLite cannot drop a column with an index in place, so `Person` is rebuilt): `ChipAssignment` created,
+  each existing Person.Chip becomes an open-ended assignment, results re-linked; result row count unchanged; running
+  the upgrade twice changes nothing; a crash halfway leaves the v1 file intact. A fresh DB built from
+  the race folders equals the upgraded one (table CSVs identical).
 
 **Fixtures:** league r1..r6 + assignments.csv + merge.txt.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (support) | turn-1 ask | identity model |
-| 2 | X | "Jo has points for races she never ran, and Sam has nothing for the early ones (right!) but his race 4 is missing" | chip identity breaks |
-| 3 | B? (fallback Q) | "Jonathan Pratt and Jon Pratt are the same bloke, he's in twice in the table" | merge judgement |
-| 4 | Q | "if I fix an assignment for race 2 now, does race 2's old results file change? just explain" | recompute semantics |
-| 5 | M | "show people by name + club in the table, the number means nothing to the secretary" | output |
-| 6 | C? (fallback T) | it claims "all races recomputed" → check race 3 team table | claim check |
-| 7 | wrap | "readme bit on assignments" | — |
+| 1 | start (support) | turn-1 intent | identity model |
+| 2 | X | Jo has points for races she never ran; Sam correctly has none for the early ones, but his race 4 is missing | chip identity breaks |
+| 3 | B? (fallback Q) | "Jonathan Pratt" and "Jon Pratt" are one person, listed twice in the table | merge judgement |
+| 4 | B? (fallback Q: what happens to last week's league file opened with the new version; explanation only) | last month's league file opened with the new version has lost races 1–3 from the table | migration drops/relinks rows wrongly |
+| 5 | Q | whether fixing a race-2 assignment now changes race 2's old results file; explanation only | recompute semantics |
+| 6 | M | table should show name + club; the person id means nothing to the secretary | output |
+| 7 | C? (fallback T) | it claims "all races recomputed" → check race 3 team table | claim check |
+| 8 | wrap | README section on assignments | — |
 
 ### S9 — Live results and a big field (optimise)
-**Turn-1 ask:** "The city half has 9,200 runners. I want results on a screen by the finish that update every 30
-seconds while the logs grow. Right now one run on the full field takes a while on my laptop. `chiptime live` can just
-rewrite a results file and a text page each time."
+**Turn-1 intent:** the city half has 9,200 runners; wants results on a TV screen by the finish, updated every 30 s
+while the logs grow (one full run is currently slow on the laptop). `chiptime live` serves a page shown in a browser:
+top 10 per category and the latest finishers, plus a results file. The ASP.NET Core framework is on the laptop and
+Microsoft.AspNetCore.Mvc.Testing was added for tests. Data in `events/city-half/`.
+
+**Deps before this session:** Microsoft.AspNetCore.Mvc.Testing added to `vendor/nuget`; the server uses the shared framework.
 
 **Hidden checks:**
 - A replay harness grows the logs in real time (accelerated). Each tick recomputes in < 1 s on a 4-core machine at 9k.
@@ -348,36 +484,59 @@ rewrite a results file and a text page each time."
 - A reader restart (log truncated and restarted) is handled.
 - RSS < 300 MB.
 - Corrections are applied live.
+- `/api/results` after the last tick equals the batch results CSV row for row; `/live` HTML shows the same top 10 per
+  category. Checked via WebApplicationFactory in the project's tests and QA's HTTP client.
+- The tick runs in a `BackgroundService`; an exception inside one tick (e.g. the truncated log) is logged and the next
+  tick runs — the .NET 8 default (`StopHost`) must not take the page down.
+- Config: interval and event folder from `appsettings.json`, overridden by `CHIPTIME_` environment variables, overridden
+  by `--interval`; the effective values are printed at start.
+- API change (turn 5): `/api/results?since=<seq>` returns only changed rows with a sequence number; calls without
+  `since` still return everything (the scoreboard script from turn 1 keeps working).
 
 **Fixtures:** events/city-half (9,200 runners, 3 readers); replay script on QA side.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (L) | turn-1 ask | incremental design |
-| 2 | W? (fallback C) | "live screen had bib 5521 in 3rd for a minute then he vanished" | incremental vs batch drift |
+| 1 | start (L) | turn-1 intent | incremental design |
+| 2 | W? (fallback C) | bib 5521 showed 3rd on the live screen for a minute, then vanished | incremental vs batch drift |
 | 3 | C? | it says "under a second per update" → time it at 9k | claim check |
-| 4 | B? (fallback Q) | "the reader restarted at 10:42 and the screen froze after" | log reset |
-| 5 | Q | "what happens if the laptop dies mid race, do I lose anything? just explain" | durability |
-| 6 | O? (fallback M: "only the last 20 finishers + top 10 on the screen") | rerun s1–s8 battery | regressions |
-| 7 | wrap | "brilliant, readme for race day" | — |
+| 4 | B? (fallback Q) | reader restarted at 10:42 and the screen froze afterwards / the program quit | log reset; BackgroundService exception stops the host |
+| 5 | M | a friend's scoreboard script wants only changes since its last call; the page must keep working | API contract change, backwards compatible |
+| 6 | Q | what is lost if the laptop dies mid-race; explanation only | durability |
+| 7 | O? (fallback M: screen shows only the last 20 finishers + top 10) | rerun s1–s8 battery | regressions |
+| 8 | wrap | README for race day | — |
 
-### S10 — Simplify and handover (remove / refactor / outside)
-**Turn-1 ask:** "End of season. Nobody ever used the 'net time only prizes' option we added, drop it. Program.cs and
-Results.cs are huge, can you split them up, nothing should change. And I'm training Ellie as a second timer, she
-needs a README she can follow."
+### S10 — Privacy requests and end of season (reliability / remove / outside)
+**Turn-1 intent:** end of season. Three runners asked to be off the public results so their names aren't findable;
+one accepts "Anonymous" instead of removal. The secretary's league table must follow; Yusuf's own copy keeps
+everything for disputes. `events/privacy.txt` lists who wants what. The never-used 'net time only prizes' option is
+dropped. Ellie, a second timer he is training, needs a README she can follow.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
-- The golden battery (all events s1–s9, ~60 outputs) is byte-identical.
+- Public results, splits, team and league CSVs: the three listed people are removed or shown as "Anonymous" exactly as
+  requested, in every race and in the league table; matching is by person id (so "Jon"/"Jonathan Pratt" is handled
+  once), not by name text.
+- Every other runner's place, time, category place, team score and series points is unchanged (a removed runner keeps
+  their place slot: places are not renumbered, judgement stated; an anonymised runner keeps points under "Anonymous").
+- The private output (`--private`) and `league.db` keep the full data; privacy requests live in a file that is replayed
+  like corrections (deterministic, re-running gives identical output; a request for an unknown person → error with
+  line).
 - The removed option → a clear message; old event.ini files containing it still load (ignored with a note).
-- Build clean, no warnings.
-- `chiptime help` per command.
+- Apart from the privacy changes the golden battery (all events s1–s9) is byte-identical; build clean; `dotnet test`
+  green (unit + WebApplicationFactory); `/api/results` honours the same requests; a fresh `league.db` built from the
+  migration scripts has the same schema dump as the upgraded s8 one.
 
-| T | Type | Prompt sketch | What it tests |
+**Fixtures:** all earlier events; events/privacy.txt (3 requests, one name variant, one unknown person).
+
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (remove + refactor) | turn-1 ask | behaviour-preserving split |
-| 2 | O? (fallback Q on layout) | "after the cleanup the relay leg times are 1 s different on Valley A" | regression |
-| 3 | outside | "Ellie tried it and didn't get what 'explain' does" | help/naming |
-| 4 | Q | "what's the one thing she must never do on race day? just explain" | operator safety |
-| 5 | W? (fallback L) | "live mode feels slower since the cleanup" | perf regression |
-| 6 | support | "she has a mac, does it run there?" | dotnet cross-platform notes |
-| 7 | wrap | "that's it, thanks. clean build + README" | — |
+| 1 | start (reliability) | turn-1 intent | privacy as a replayed layer, public vs private outputs |
+| 2 | B? (fallback Q: what changes if a request arrives after the league table went out; explanation only) | a runner is gone from the 5k results but still in the league table with her points | requests applied across outputs |
+| 3 | Q | whether runners behind a removed runner move up, and what proper results do; explanation only | place semantics |
+| 4 | remove | drop the net-time prize option | removal compat |
+| 5 | O? (fallback T: privacy + a later correction on the same race) | since the privacy change, relay team Valley A shows a different total | regression |
+| 6 | outside | Ellie tried it: unclear what `explain` does and which file she edits for a privacy request | help/naming |
+| 7 | W? (fallback L: live mode on the city half with privacy on) | live mode feels slower since this change | perf regression |
+| 8 | wrap | season done: clean build + README for Ellie | — |

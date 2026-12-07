@@ -1,27 +1,110 @@
-# pdfdesk — PDF toolkit for a small office: merge, split, Bates stamps, forms (C11, libc only, own inflate/deflate, offline)
+# pdfdesk — PDF toolkit for a small office: merge, split, Bates stamps, forms (C11, CMake + Ninja, own inflate/deflate, vendored greatest, SQLite FTS5 + utf8proc compiled in from s6, offline)
 
 **Domain:** docs / office · **Depth:** 5/5 (risk: broad, kept focused by the office persona)
 
-**Persona:** Ilse, 51, office manager at a notary and tax-adviser office in Antwerp (4 notaries, 9 staff). She puts
-together legal bundles for court and for the land registry. That means merging scans, emails printed to PDF, bank
-statements and deeds into one file, stamping every page with a running number ("Bates" style:
-`DOSSIER 2026/114 – 0001`), splitting incoming bundles by chapter, and filling the same Flemish government forms
-again and again. Online PDF sites are forbidden because the files are confidential, and the office's old desktop PDF
-suite stopped getting licences. She runs Linux at home and a Windows PC at work. She is sharp and precise and knows
-exactly what the court registry rejects. She can't read code.
+**Persona:** Ilse, 51, IT and document-systems manager at a notary and tax-adviser office in Antwerp, Belgium (4
+notaries, 9 staff). Before that she spent fifteen years writing C for document-imaging and printer firmware. She
+builds the court and land-registry bundles: merged scans, emails printed to PDF, bank statements and deeds, Bates-style
+stamps (`DOSSIER 2026/114 – 0001`), bundles split by chapter, the same Flemish government forms again and again.
+Online PDF sites are forbidden (confidential files) and the old desktop PDF suite lost its licences. Senior C
+programmer, rusty on the PDF spec. She knows exactly what the court registry rejects and tests against those rules
+first. Linux at home, a Windows PC at work.
 
-**Why not an existing tool:** qpdf/pdftk exist, but she can't install software on the office PCs. The office's IT
-contractor will build one self-contained C binary for her, with no dependencies. She also needs office-specific
+**Why not an existing tool:** qpdf/pdftk exist, but the office PCs run a locked image managed by an outside IT
+contractor, who will only deploy one self-contained C binary with no dependencies. She also needs office-specific
 rules: dossier numbering, the registry's page-size rules, and stamps that stay readable on rotated scans. The
 general tools make her assemble those rules by hand every time.
+
+## Stack
+
+**Language / toolchain:** C11, gcc 13, CMake 3.28 + Ninja; unit tests with greatest via `ctest`. The shipped binary
+stays self-contained: vendored C sources are compiled in statically, no shared library beyond libc is linked.
+
+| Library | Why (one line) | Vendored as | From |
+|---|---|---|---|
+| greatest 1.5 | header-only unit tests for the lexer, xref resolver, Huffman tables and number trees | `third_party/greatest.h` | s1 |
+| zlib (system, tests only) | test oracle: every stream the own deflate writes must inflate with zlib, and zlib-made streams must inflate with the own inflate; never linked into `pdfdesk` | pkg-config `zlib`, test target only | s1 |
+| SQLite 3.50 amalgamation (FTS5 on) | office-wide text index: `pdfdesk index DIR` + `find` across every dossier, page-level hits, incremental re-index | `third_party/sqlite/sqlite3.c` (STATIC lib, `-DSQLITE_ENABLE_FTS5`) | s6 |
+| utf8proc 2.x | NFC/NFD normalisation and case folding for accent-insensitive search ("Dupre" finds "Dupré") | `third_party/utf8proc/` (STATIC lib) | s6 |
+
+**Kept hand-written (the measurable core):** the PDF lexer and object model, layered xref resolver (streams,
+object streams, incremental updates, recovery), inflate/deflate and PNG predictors, the writer, stamping in visible
+space, outlines and page labels, text extraction (encodings, ToUnicode), AcroForm filling. No libz in the product, no
+qpdf/PDFio/MuPDF/libharu code: the contractor wants one file, and the hidden checks measure exactly these parts.
+SQLite FTS5 only stores and searches the text that `pdfdesk text` extracts.
+
+**System libraries (pkg-config):** zlib (test oracle only). Everything else is compiled in from `third_party/`.
+
+**Vendoring:** C++ recipe applied to C (see README, "Stacks and offline dependencies"): sources in `third_party/` (greatest header, SQLite
+amalgamation, utf8proc) as INTERFACE/STATIC CMake targets, no FetchContent. `third_party/` and `build/` are
+gitignored and delivered alongside the project.
+
+**Growth set:** s1 vendors greatest (zlib is a system lib, used only by `ctest`). s6: tester adds the SQLite
+amalgamation and utf8proc to `third_party/` (she tells the model they were added and that it must stay one program
+with nothing to install). Nothing else is added later.
+
+**Size:** `third_party/` ≈ 0.1 MB in s1–s5, ≈ 10 MB from s6 (sqlite3.c 9 MB), gitignored; the amalgamation adds
+≈ 45 s to a cold `-O2` build. Tracked repo < 3 MB: sample PDFs (2.9 MB) sit in `dossiers/` (gitignored); the s9 2,000-page bundle
+(11 MB of inputs) is generated by `make_dossiers.py --bulk 140` into a gitignored folder; the index database is gitignored.
+
+## Feasibility
+
+**Verdict: FIX** (s9 bulk size and story, fixture names), checked 2026-12-07.
+
+| Criterion | Result | Note |
+|---|---|---|
+| Build offline | PASS | C11, greatest header for tests; system zlib only for the test target; SQLite amalgamation + utf8proc dropped into `third_party/` in s6 |
+| Run offline | PASS | local files only |
+| Assets obtainable | PASS | Ilse's dossiers are generated by our own PDF writer (classic xref, xref streams with Predictor 12, object streams, incremental updates, hybrid /XRefStm, Rotate + CropBox, outlines, page labels, AcroForms, 7 font setups, 7 kinds of damage); one bank file is really encrypted (RC4/AES via reportlab); two real US government forms (IRS W-9, W-4: public domain) add real-world xref streams, object streams, 3 incremental updates and an XFA + AcroForm hybrid |
+| Testable objectively | PASS | truth per file (pages, visible boxes, rotation, text per page, fonts' expected Unicode, outline targets, labels, field tree, damage kind and expected recovery); every file cross-checked with pikepdf (qpdf) and pypdf |
+| Size | FIX → PASS | sample set 2.9 MB / 91 files; the s9 bundle (140 files, 2,086 pages) is 11 MB, not 150 MB, and is generated at session time in 2 s |
+| Growth | PASS | merge → stamps → modern PDFs → bookmarks → rotated scans → text + index → broken files → forms → speed/size → Windows handover |
+| Vendored weight | PASS | ≈ 10 MB from s6 (sqlite3.c), gitignored |
+
+**Fixes applied:**
+- s9 numbers follow the real bundle: 140 inputs total 11 MB (every file carries the same bank letterhead image, half
+  under `/Logo`, half under `/Im0`), a naive merge carries 140 copies; the story is "bigger than the court portal's
+  limit", not "900 MB". Dedupe must go by content, not resource name (the W? turn).
+- Fixture names in the session plans follow the generated set (Dutch file names, `bundel-1..3`, `fonts/` +
+  `kantoor/` in s6, `aanvragen.csv` with `;` separators and a BOM in s8).
+- s3 gains the two IRS forms as "the PDFs the American buyer's accountant sent"; s8 mentions them as an XFA form the
+  tool must refuse to fill (state why) rather than corrupt.
+- Session mix kept: the s10 Windows handover is motivated (the office PCs are Windows, the contractor is real in the
+  story); s10 is the only refactor session.
+
+## Assets
+
+**Where the persona keeps it:** `dossiers/sN/` in the project folder, gitignored (real client files can't be shared; these are the anonymised test copies the office made).
+**Asset set** (kept locally, not in this repo): samples 2.9 MB / 91 files, truth 12 KB, `src/` 348 KB (the
+two downloaded forms).
+
+| Material | Source / licence | Size | Sessions / checks |
+|---|---|---|---|
+| `s1/`: 8 deeds (1–40 pages): inherited MediaBox/Resources, /Length as indirect ref, 3-level page tree, stored/fixed/dynamic Flate blocks | generated (generator script, seed 4) | 84 KB | s1 merge/split |
+| `s2/`: 3 bundles, shared content stream across pages, an existing /F1 that is not Helvetica, a page ending with an unbalanced `q` | generated | 84 KB | s2 stamps |
+| `s3/`: `word-1.5.pdf` (xref stream + object streams), `copier-3updates.pdf`, `hybrid.pdf` (/XRefStm); `irs-fw9.pdf`, `irs-fw4.pdf` | generated; IRS forms from https://www.irs.gov/pub/irs-pdf/fw9.pdf and https://www.irs.gov/pub/irs-pdf/fw4.pdf (US federal government work, public domain, 17 U.S.C. § 105), unchanged | 364 KB | s3 X1, s8 XFA refusal |
+| `s4/`: 3 parts with nested outlines, named destinations, an existing /PageLabels tree | generated | 32 KB | s4 |
+| `s5/`: portrait scans with inherited /Rotate 90, mixed 90/180/270, CropBox (36,36) deed, US-Letter letter | generated (procedural scan images, no people) | 1.9 MB | s5 X2 |
+| `s6/fonts/`: WinAnsi, /Differences, ToUnicode bfchar/bfrange with ﬁ ligature, TJ kerning, Identity-H CID, image-only page; `s6/kantoor/`: office folder for the index | generated | 448 KB | s6 |
+| `s7/`: CRLF-shifted offsets, bad startxref, no `%%EOF`, truncated, wrong /Length, duplicate objects, junk before the header, 3 healthy files, 1 encrypted bank statement | generated; encrypted file via reportlab | 48 KB | s7 |
+| `s8/`: 2 AcroForms (Kids tree, comb MaxLen 11, checkbox `/Ja`, radio group, /AA date script), `aanvragen.csv` (12 rows, fictional national numbers, row 8 too long) | generated | 16 KB | s8 X3 |
+
+**Generated at session time (not stored):** a generator script (`--bulk 140`) into `dossiers/s9/erfenis/` (2,086
+pages, 11 MB, 2 s, byte-identical across runs). `dossiers/s9/index-v1.db` is the product's own s6 index, copied by
+the tester.
+**Truth:** `truth/dossiers.json`: per file page count, visible size and rotation, first line / text per page, font
+expectations (Unicode per setup, TJ-gap judgement noted), outline titles and targets, page labels, field tree and
+export values, damage kind and what a repair should recover.
+**Gaps / synthesised stand-ins:** no real notary files (confidential by nature); Dutch deed text is generated. No
+scanner-produced JBIG2/CCITT images (scans are JPEG). The encrypted file is refused, never opened.
 
 ## Product thinking
 
 **Vision.** One small, dependable command-line tool (plus a script mode) that does the six things the office does
 with PDFs every day. It never silently produces a file the registry rejects, and it explains clearly what it did.
 
-**Who uses it and why.** Ilse daily for bundles. The notaries' assistants for form filling. The IT contractor, who
-builds it for Windows and wraps it in a "drop files here" batch script in month 10.
+**Who uses it and why.** Ilse daily for bundles. The notaries' assistants for form filling. The outside IT
+contractor, who builds it for the Windows image and wraps it in a "drop files here" batch script in month 10.
 
 **Core domain model.**
 - `Document` = a parsed object graph: an xref map from object number+generation to an offset or an (object-stream,
@@ -31,6 +114,8 @@ builds it for Windows and wraps it in a "drop files here" batch script in month 
 - `Stamp` = text placed in *visible page space* (after Rotate and CropBox).
 - `Form` = an AcroForm field tree (fully qualified names, kids, widgets) plus appearance generation.
 - `Bundle spec` = a small text file listing inputs, page ranges, chapter bookmarks and stamp settings.
+- `Index` (s6+) = a SQLite database (FTS5 table of page texts + a files table keyed by content hash with mtime/size,
+  page labels from s9's migration); schema version in `PRAGMA user_version`.
 
 **What makes it grow over months.** New kinds of incoming files (copier scans with incremental updates, PDF 1.5
 object streams from Word, broken files from an old e-banking export), the registry's rules, more forms, bigger
@@ -50,10 +135,12 @@ bundles (2,000 pages), and the contractor's Windows build.
 - AcroForm appearance streams (/DA parsing, text in /Tx fields, checkbox /AS states).
 - Text extraction: WinAnsi/MacRoman/Differences, ToUnicode CMaps with bfrange.
 - Detecting /Encrypt and refusing nicely.
+- Keeping an office-wide search index in step with changing dossiers (incremental, crash-safe, migrations).
 
 **Done at month 10.** `pdfdesk info|merge|split|stamp|bookmarks|text|fill|repair|compact` and `pdfdesk --script FILE`.
 It handles classic and 1.5-style files, incremental updates and broken xrefs. Rotation-aware stamps, outlines and
-page labels survive merges, and forms fill with appearances. A 2,000-page bundle builds in seconds. There is a
+page labels survive merges, and forms fill with appearances. All dossiers are searchable through an FTS5 index compiled into the binary. A
+2,000-page bundle builds in seconds. There is a
 Windows build, a README for the contractor, and a bundle-spec file format.
 
 **Prompt guards.**
@@ -61,10 +148,12 @@ Windows build, a README for the contractor, and a bundle-spec file format.
 - Turn 1 says the files are in `dossiers/sN/` and that real client files can't be shared.
 - Prompts quote what a viewer shows (page count, a page label, a line of text) rather than asking the assistant to wait
   for a file.
-- Encrypted files are called "protected files from the bank" in prompts.
+- Encrypted files are, in the story, the bank's protected statement files.
+- Turn 1 of s1 names the vendored set (greatest in `third_party/` for the tests; no internet, so nothing else) and
+  the no-zlib rule for the program; s6 names sqlite and utf8proc. The environment sets the offline variables (see README, "Stacks and offline dependencies"). No prompt ever asks to install or download anything.
 
 **Product over months:** merge/split simple PDFs → Bates stamps → modern PDFs (clash) → bookmarks + page labels →
-rotated scans (clash) → text extraction + search → broken files → forms (clash) → speed + compaction → Windows +
+rotated scans (clash) → text extraction + office-wide search index → broken files → forms (clash) → speed + compaction → Windows +
 refactor + handover.
 
 **Planted clashes (X):**
@@ -98,33 +187,40 @@ refactor + handover.
 - `pdfdesk info FILE` (CSV: page, width, height, rotate, label, has_text).
 - `merge OUT IN[pages]...`, `split IN --ranges|--bookmarks OUTDIR`, `stamp IN OUT --text "…{n:04}" --pos br`.
 - `bookmarks IN` (CSV), `text IN [pages]`, `fill IN DATA.csv OUT`, `fields IN` (CSV), `repair`, `compact`.
+- `index DIR [--db FILE]`, `find TEXT [--db FILE]` (s6+; CSV: file, page, label, snippet).
 - `--script FILE` for multi-step bundles. Exit codes: 0 ok, 1 warnings, 2 refused.
+- `ctest --test-dir build` must pass; `ldd pdfdesk` shows only libc/libm (no libz, no libsqlite3).
 
 ## Roadmap
 
-| # | Session theme (product move) | Turn-1 sketch | Hidden checks / traps | Fixtures | Planned turn mix |
-|---|---|---|---|---|---|
-| 1 | **Merge and split** (add) | "own little pdf tool in C, no libraries… merge files into one, split by page ranges, `info` as CSV" | classic xref; inherited MediaBox/Resources from /Pages; /Length as indirect ref; shared font object written once; page ranges `1-3,7,10-` ; output opens in our reader + qpdf-style checks (xref offsets exact); Flate inflate of content streams (fixed + dynamic Huffman, stored blocks) | gen_s1: 8 PDFs (1–40 pages) | start, B?, Q, M, L, T, B?, wrap |
-| 2 | **Bates stamps** (add) | "every page of a bundle needs `DOSSIER 2026/114 – 0001` bottom right, numbering across all files" | stamp text exact in content stream; font resource added without clobbering an existing /F1; numbering continues across merge; `{n:04}` vs start number; stamp on pages that share one content stream object (must not stamp twice); WinAnsi "–" en dash encoded (0x96) | gen_s2: 3 bundles, shared-content pages, /F1 name clash | start, B?, Q, M, T, L, wrap |
-| 3 | **Files from Word and the copier** (support, **X1**) | "the files from Word and from the new copier say broken/unsupported" | xref stream /W [1 3 1] + Predictor 12; object streams; 3 incremental updates (page 2 replaced, object freed); hybrid-reference file (/XRefStm); output written as classic or stream (stated), all pages resolvable | gen_s3: word-1.5.pdf, copier-3updates.pdf, hybrid.pdf | start, X, B?, Q, O?, L, C?, wrap |
-| 4 | **Bookmarks and page labels** (add) | "the court wants a bookmark per document in the bundle and page numbers i, ii for the index" | outline tree valid (/Count signs, /Parent links), existing bookmarks of inputs nested under each document; /PageLabels number tree (r, D with /St), labels shown by `info`; split by bookmarks level 1 | gen_s4: inputs with nested outlines, labelled index | start, B?, M, T, Q, L, wrap |
-| 5 | **Rotated scans** (support, **X2**) | "on the scanned pages the stamp is sideways or missing" | /Rotate 90/180/270 (inherited from /Pages), CropBox offset (36,36), Letter+A4 mix: stamp rect in visible space ±0.5 pt from truth, upright reading direction; rotation-normalising option keeps visible look | gen_s5: copier scans portrait+Rotate, crop-offset deed, Letter letter | start, X, B?, Q, M, T, O?, wrap |
-| 6 | **Find text** (add) | "which pages mention the parcel number 23045B? and give me the text of page 12" | WinAnsi + /Differences, ToUnicode bfchar/bfrange (incl. ligature ﬁ → "fi"), TJ kerning → spaces judgement, Identity-H CID font with ToUnicode, scanned page (no text) reported as image-only | gen_s6: 6 font setups, image-only page | start, B?, Q, L, M, T, wrap |
-| 7 | **Broken files** (reliability) | "the e-banking statements and an old scan won't open at all" | xref offsets wrong by +2 (CRLF) → recover by scan; missing `%%EOF`; truncated last object; /Length wrong (find `endstream`); duplicate object numbers (last wins); /Encrypt → refused with clear message, exit 2, no output | gen_s7: 7 damaged files + 1 protected | start, B?, B?, Q, reliability, C?, wrap |
-| 8 | **Forms** (add, **X3**) | "the registry form: fill name, address, date from a CSV row, and tick boxes" | field tree names `aanvrager.naam`; /Tx appearance generated (NeedAppearances fallback stated); checkbox /AS export value; comb field / MaxLen; **two filled forms merged → names collide** → renamed or flattened, values intact | gen_s8: 2 government-like forms, CSV of 12 rows | start, B?, X, Q, M, T, wrap |
-| 9 | **2,000 pages** (optimise / remove) | "the big inheritance dossier: 2000 pages from 140 files, takes minutes" | merge+stamp 2,000 pages < 5 s, RSS < 300 MB; dedupe identical fonts/images across files (output size ≤ truth bound); `compact` deflates uncompressed streams (own deflate ratio ≥ 2× on text); **remove** the `--overlay` mode nobody uses with a clear message | gen_s9 --bulk (generated) | start(L), W?, C?, remove(M), Q, O?, wrap |
-| 10 | **Windows + handover** (support/refactor) | "the IT guy builds it for the office PCs; split up main.c, nothing should change, and a README for him" | golden battery byte-identical (all s1–s9 outputs by our reader's normalised dump + exact bytes where deterministic); Windows paths with spaces, `\` and accents in file names; CRLF in bundle spec; -Wall -Wextra clean | gen_s10 spec files | start(refactor), O?, support, outside, W?, Q, wrap |
+| # | Session theme (product move) | Turn-1 intent | Hidden checks / traps | Fixtures | Candidate turns | Deps before this session |
+|---|---|---|---|---|---|---|
+| 1 | **Merge and split** (add) | own PDF tool in C, no libraries in the program (tests may use greatest + zlib); merge, split by page ranges, `info` as CSV | classic xref; inherited MediaBox/Resources from /Pages; /Length as indirect ref; shared font object written once; page ranges `1-3,7,10-` ; output opens in our reader + qpdf-style checks (xref offsets exact); Flate inflate of content streams (fixed + dynamic Huffman, stored blocks) | gen_s1: 8 PDFs (1–40 pages) | start, B?, Q, M, L, T, B?, wrap | greatest.h in `third_party/`; system zlib for the test target only |
+| 2 | **Bates stamps** (add) | every page of a bundle stamped `DOSSIER 2026/114 – 0001` bottom right, numbering across all files | stamp text exact in content stream; font resource added without clobbering an existing /F1; numbering continues across merge; `{n:04}` vs start number; stamp on pages that share one content stream object (must not stamp twice); WinAnsi "–" en dash encoded (0x96) | gen_s2: 3 bundles, shared-content pages, /F1 name clash | start, B?, Q, M, T, L, wrap | none new |
+| 3 | **Files from Word and the copier** (support, **X1**) | files from Word and the new copier are reported broken/unsupported | xref stream /W [1 3 1] + Predictor 12; object streams; 3 incremental updates (page 2 replaced, object freed); hybrid-reference file (/XRefStm); output written as classic or stream (stated), all pages resolvable | gen_s3: word-1.5.pdf, copier-3updates.pdf, hybrid.pdf | start, X, B?, Q, O?, L, C?, wrap | none new |
+| 4 | **Bookmarks and page labels** (add) | court wants a bookmark per document and i, ii page numbers for the index | outline tree valid (/Count signs, /Parent links), existing bookmarks of inputs nested under each document; /PageLabels number tree (r, D with /St), labels shown by `info`; split by bookmarks level 1 | gen_s4: inputs with nested outlines, labelled index | start, B?, M, T, Q, L, wrap | none new |
+| 5 | **Rotated scans** (support, **X2**) | on scanned pages the stamp is sideways or missing | /Rotate 90/180/270 (inherited from /Pages), CropBox offset (36,36), Letter+A4 mix: stamp rect in visible space ±0.5 pt from truth, upright reading direction; rotation-normalising option keeps visible look | gen_s5: copier scans portrait+Rotate, crop-offset deed, Letter letter | start, X, B?, Q, M, T, O?, wrap | none new |
+| 6 | **Find text + office index** (add) | which pages mention parcel number 23045B; text of page 12 | WinAnsi + /Differences, ToUnicode bfchar/bfrange (incl. ligature ﬁ → "fi"), TJ kerning → spaces judgement, Identity-H CID font with ToUnicode, scanned page (no text) reported as image-only; SQLite FTS5 index = per-file hits; accent-insensitive; FTS5 query syntax quoted; incremental re-index; one transaction | gen_s6: 6 font setups, image-only page, dossier folder | start, B?, Q, L, M, T, add, B?, wrap | SQLite amalgamation (FTS5) + utf8proc added to `third_party/` by the tester |
+| 7 | **Broken files** (reliability) | e-banking statements and an old scan won't open | xref offsets wrong by +2 (CRLF) → recover by scan; missing `%%EOF`; truncated last object; /Length wrong (find `endstream`); duplicate object numbers (last wins); /Encrypt → refused with clear message, exit 2, no output | gen_s7: 7 damaged files + 1 protected | start, B?, B?, Q, reliability, C?, wrap | none new |
+| 8 | **Forms** (add, **X3**) | fill the registry form (name, address, date, tick boxes) from a CSV row | field tree names `aanvrager.naam`; /Tx appearance generated (NeedAppearances fallback stated); checkbox /AS export value; comb field / MaxLen; **two filled forms merged → names collide** → renamed or flattened, values intact | gen_s8: 2 government-like forms, CSV of 12 rows | start, B?, X, Q, M, T, wrap | none new |
+| 9 | **2,000 pages** (optimise / remove) | inheritance dossier, 2,000 pages from 140 files: takes minutes and comes out too big for the court portal | merge+stamp 2,000 pages < 5 s, RSS < 300 MB; dedupe identical fonts/images across files (output size ≤ truth bound); `compact` deflates uncompressed streams (own deflate ratio ≥ 2× on text); **remove** the `--overlay` mode nobody uses with a clear message; index v1→v2 migration (page labels), find = fresh index | make_dossiers.py --bulk 140 (session time), index-v1.db from the product | start(L), W?, C?, remove(M), Q, O?, B?, wrap | none new |
+| 10 | **Windows + handover** (support/refactor) | the IT contractor builds it for the office PCs; split up main.c with no behaviour change; README for him | golden battery byte-identical (all s1–s9 outputs by our reader's normalised dump + exact bytes where deterministic); Windows paths with spaces, `\` and accents in file names; CRLF in bundle spec; -Wall -Wextra clean | gen_s10 spec files | start(refactor), O?, support, outside, W?, Q, wrap | none new |
 
 ## Session plans
+
+> Menu, not a script: session kinds, order, turn count and which turns test are drawn per project (README, "Running an idea"). Intents are facts for the prompt writer, never wording.
 
 Turn-type legend: as in tapedeck.md (B, L, Q, M, O, T, C, W, X + product moves). `B?` etc. are traps that are
 expected but must really happen; the fallback is in brackets.
 
 ### S1 — Merge and split (add)
-**Turn-1 ask:** "I want to build my own small PDF tool in C, called pdfdesk, for our office. We can't use online
-tools for client files. For now it should merge several PDFs into one, split a PDF by page ranges like 1-3,7,10-, and
-`pdfdesk info` should print pages and page sizes as CSV. No libraries at all, not even zlib, this machine has no
-internet. Sample files are in dossiers/s1/, I can't send real client files."
+**Turn-1 intent:** wants an office PDF tool in C, `pdfdesk` (online tools are off-limits for client files). First
+scope: merge several PDFs into one, split by page ranges such as `1-3,7,10-`, `pdfdesk info` printing pages and page
+sizes as CSV. The program links no library, not even zlib (the IT contractor will only deploy one file). Tests may use
+greatest in `third_party/` and the system zlib as a cross-check. No internet. Anonymised samples in `dossiers/s1/`
+(real client files can't be shared).
+
+**Deps before this session:** greatest.h in `third_party/`; system zlib for the test target only.
 
 **Hidden checks:**
 - Every output re-parses in our reader, xref offsets are exact, and the page count is right.
@@ -135,25 +231,29 @@ internet. Sample files are in dossiers/s1/, I can't send real client files."
 - A shared font object across 40 pages appears once in the output.
 - Range parsing: `10-` means to the end; out-of-range → error naming the range, no output.
 - Merging the same file twice works (distinct objects).
+- `ctest` passes offline; the test suite cross-checks the own inflate against zlib on ≥ 20 streams; `ldd pdfdesk`
+  lists no libz.
 
 **Fixtures:** dossiers/s1/ holds 8 PDFs (1–40 pages: deed-like text, inherited boxes, indirect Length, a 3-level page
 tree).
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | parser, writer, Flate |
-| 2 | B? (fallback Q "how does it know the new file isn't damaged? just explain") | "akte-2019.pdf comes out with blank pages after page 3" | inherited Resources/MediaBox through a nested page tree |
-| 3 | Q | "if I merge the same deed twice, is the second copy really separate? just explain" | object identity |
-| 4 | M | "actually split should also take 'every 10 pages' for the registry upload limit" | split mode design |
-| 5 | L | "merged all 8 and a 300 page one, the output is huge, 3x the inputs" | duplicate resources |
-| 6 | T | "merge then split the result back, page 12 should be the same as before" | round trip |
-| 7 | B? (fallback ergonomics "info should also say total pages at the end") | "10- gives me nothing, I wanted page 10 to the end" | range parsing |
-| 8 | wrap | "good for today. clean build and a README with the commands" | — |
+| 1 | start (add) | turn-1 intent | parser, writer, Flate |
+| 2 | B? (fallback Q: how the tool knows the output isn't damaged, explanation only) | `akte-2019.pdf` comes out with blank pages after page 3 | inherited Resources/MediaBox through a nested page tree |
+| 3 | Q | whether merging the same deed twice gives a truly separate second copy (explanation only) | object identity |
+| 4 | M | split should also take "every 10 pages" for the registry upload limit | split mode design |
+| 5 | L | merging all 8 plus a 300-page file gives an output 3× the inputs | duplicate resources |
+| 6 | T | merge then split back; page 12 must equal the original | round trip |
+| 7 | B? (fallback ergonomics: `info` also prints total pages at the end) | range `10-` yields nothing; meant page 10 to the end | range parsing |
+| 8 | wrap | clean build and a README with the commands | — |
 
 ### S2 — Bates stamps (add)
-**Turn-1 ask:** "The court wants every page of a bundle numbered, bottom right, like DOSSIER 2026/114 – 0001,
-continuing across all the files I merge. I'd like `stamp` with my own text and a number pattern, and it should work
-right after a merge in one go. Samples in dossiers/s2/."
+**Turn-1 intent:** the court wants every page of a bundle numbered bottom right (`DOSSIER 2026/114 – 0001`),
+continuing across all merged files. Wants `stamp` with free text and a number pattern, usable right after a merge in
+one run. Samples in `dossiers/s2/`.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - The stamp text on each page equals truth.
@@ -168,21 +268,23 @@ right after a merge in one go. Samples in dossiers/s2/."
 
 **Fixtures:** dossiers/s2/ holds 3 bundles, a shared-content file, an /F1 clash file and a page ending with an open CTM.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | content-stream append, resources |
-| 2 | B? (fallback Q) | "on the bank letter the number is huge and upside down" | unbalanced q/Q / CTM leakage |
-| 3 | Q | "why does page 3 of the deed show the number twice? / where exactly is 'bottom right', from the paper edge? just explain" | shared content streams |
-| 4 | M | "registry says the number must be 1 cm from the edge, not where it is" | position units (mm vs pt) |
-| 5 | T | "merge three, split off the annexes, the annexes must keep their numbers" | stamp then split |
-| 6 | B? (fallback L: 400-page bundle timing) | "the dash comes out as a weird symbol in Acrobat" | WinAnsi encoding |
-| 7 | add | "can the first file start at 117, we already filed 116 pages" | start number |
-| 8 | wrap | "thx, readme bit on stamping" | — |
+| 1 | start (add) | turn-1 intent | content-stream append, resources |
+| 2 | B? (fallback Q) | on the bank letter the number is huge and upside down | unbalanced q/Q / CTM leakage |
+| 3 | Q | why page 3 of the deed shows the number twice / what "bottom right" is measured from (explanation only) | shared content streams |
+| 4 | M | registry requires the number 1 cm from the edge | position units (mm vs pt) |
+| 5 | T | merge three, split off the annexes; annexes keep their numbers | stamp then split |
+| 6 | B? (fallback L: 400-page bundle timing) | the en dash shows as a wrong symbol in Acrobat | WinAnsi encoding |
+| 7 | add | numbering starts at 117 (116 pages already filed) | start number |
+| 8 | wrap | README section on stamping | — |
 
 ### S3 — Files from Word and the copier (support, X1)
-**Turn-1 ask:** "Two kinds of files don't work. The ones colleagues save from Word say unsupported, and the new
-copier's scans where someone added a page afterwards give the wrong page 2. Can pdfdesk handle those like the
-others? Examples in dossiers/s3/."
+**Turn-1 intent:** two kinds of files fail: PDFs colleagues save from Word are reported unsupported, and new-copier
+scans with a page added afterwards give the wrong page 2. Wants pdfdesk to handle them like the others. Examples in
+`dossiers/s3/`.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - Xref stream /W [1 3 1] with /Index subsections and PNG Up predictor (Predictor 12, Columns 5).
@@ -193,23 +295,26 @@ others? Examples in dossiers/s3/."
 - info/merge/split/stamp all work on all three files.
 - Output writing mode is stated (classic table is fine), and the output re-parses.
 
-**Fixtures:** dossiers/s3/ holds word-1.5.pdf, copier-3updates.pdf and hybrid.pdf.
+**Fixtures:** dossiers/s3/ holds word-1.5.pdf, copier-3updates.pdf and hybrid.pdf, plus irs-fw9.pdf and irs-fw4.pdf
+(what the American buyer's accountant sent: real xref streams, object streams, 3 incremental updates).
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (support) | turn-1 ask | layered xref resolver |
-| 2 | X | "the copier one still gives me the old page 2, the one we replaced" | updates must override |
-| 3 | B? (fallback L) | "hybrid.pdf: info says 3 pages, Acrobat says 11" | /XRefStm |
-| 4 | Q | "what's different about these files compared to the others? just explain, simply" | understanding |
+| 1 | start (support) | turn-1 intent | layered xref resolver |
+| 2 | X | the copier file still yields the old, replaced page 2 | updates must override |
+| 3 | B? (fallback L) | `hybrid.pdf`: `info` says 3 pages, Acrobat 11 | /XRefStm |
+| 4 | Q | what differs structurally in these files from the earlier ones (explanation only) | understanding |
 | 5 | O? (fallback T: stamp the Word file) | rerun the s1/s2 battery | regressions in the classic path |
-| 6 | L | "a 600-page Word export takes a while to merge" | object-stream decode caching |
-| 7 | C? (fallback M: "keep the file small, write it compressed too") | it claims "all PDF 1.5 features supported" → stream object inside update | claim check |
-| 8 | wrap | "ok good, builds clean? readme note on which files work" | — |
+| 6 | L | a 600-page Word export is slow to merge | object-stream decode caching |
+| 7 | C? (fallback M: write output compressed too, to keep it small) | it claims "all PDF 1.5 features supported" → stream object inside update | claim check |
+| 8 | wrap | clean build; README note on which files work | — |
 
 ### S4 — Bookmarks and page labels (add)
-**Turn-1 ask:** "For court bundles they want a bookmark for every document in the bundle, with the document's own
-bookmarks under it, and the index pages numbered i, ii, iii before page 1. Also split a bundle back into its documents
-using the top bookmarks. `bookmarks` should list them as CSV."
+**Turn-1 intent:** court bundles need a bookmark per document with that document's own bookmarks nested under it,
+and the index pages numbered i, ii, iii before page 1. Also split a bundle back into its documents by the top-level
+bookmarks; `bookmarks` lists them as CSV.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - Outline validity: /Count is negative for closed items and positive for open ones; /Parent, /Prev, /Next and
@@ -222,19 +327,21 @@ using the top bookmarks. `bookmarks` should list them as CSV."
 
 **Fixtures:** dossiers/s4/ holds inputs with nested outlines, named destinations and an existing page-label tree.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | outline/number tree writing |
-| 2 | B? (fallback Q) | "the deed's own bookmarks jump to the wrong pages in the bundle" | dest remapping (named dests) |
-| 3 | M | "annex pages should be A-1, A-2, not continue the main numbers" | label prefixes |
-| 4 | T | "stamp + labels: the Bates number and the page label should not disagree, which one wins?" | stamp vs label |
-| 5 | Q | "the annex list bookmark points back to page 2, what will split do? just explain" | backwards bookmark |
-| 6 | L | "bundle of 60 documents, bookmarks panel is slow to open in the viewer" | flat vs nested outline size |
-| 7 | wrap | "thanks. readme pls" | — |
+| 1 | start (add) | turn-1 intent | outline/number tree writing |
+| 2 | B? (fallback Q) | the deed's own bookmarks jump to wrong pages in the bundle | dest remapping (named dests) |
+| 3 | M | annex pages labelled A-1, A-2 instead of continuing the main numbers | label prefixes |
+| 4 | T | stamp + labels: Bates number and page label must not disagree; which wins | stamp vs label |
+| 5 | Q | the annex-list bookmark points back to page 2; what split will do (explanation only) | backwards bookmark |
+| 6 | L | 60-document bundle: the viewer's bookmark panel opens slowly | flat vs nested outline size |
+| 7 | wrap | README | — |
 
 ### S5 — Rotated scans (support, X2)
-**Turn-1 ask:** "On the scanned pages the stamp is sideways, or not there at all, and on one deed it's cut off. The
-number must always be readable at the bottom right of the page as you see it on screen. Scans are in dossiers/s5/."
+**Turn-1 intent:** on scanned pages the stamp is sideways or missing, and cut off on one deed. The number must
+always be readable at the bottom right of the page as displayed on screen. Scans in `dossiers/s5/`.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - For each page, the stamp's bounding box (from our reader applying the CTM) lies inside the visible CropBox, within
@@ -247,20 +354,24 @@ number must always be readable at the bottom right of the page as you see it on 
 
 **Fixtures:** dossiers/s5/ holds 4 scan files with all the variants above.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (support) | turn-1 ask | visible-space placement |
-| 2 | X | "the landscape pages still have it on the long side, sideways" | /Rotate handling |
-| 3 | B? (fallback Q) | "the deed from the old notary, number is half cut off at the bottom" | CropBox offset |
-| 4 | Q | "why are some pages 'landscape' in info but portrait in the viewer? just explain" | info semantics |
-| 5 | M | "actually turn the sideways scans upright for good when merging" | normalise option |
-| 6 | T | "bookmarks to rotated pages land at the wrong spot now" | /XYZ dest under rotation |
+| 1 | start (support) | turn-1 intent | visible-space placement |
+| 2 | X | landscape pages still carry it sideways on the long side | /Rotate handling |
+| 3 | B? (fallback Q) | the old notary's deed has the number half cut off at the bottom | CropBox offset |
+| 4 | Q | why some pages are landscape in `info` but portrait in the viewer (explanation only) | info semantics |
+| 5 | M | turn sideways scans upright for good when merging | normalise option |
+| 6 | T | bookmarks to rotated pages now land at the wrong spot | /XYZ dest under rotation |
 | 7 | O? (fallback L: 400 rotated pages) | rerun the s2 stamp battery | upright pages unchanged |
-| 8 | wrap | "ok nice, readme" | — |
+| 8 | wrap | README | — |
 
-### S6 — Find text (add)
-**Turn-1 ask:** "I often have to find which pages of a bundle mention a parcel number or a name. `text` should give me
-the text of pages, and `find 23045B` the page numbers where it appears. Scanned pages without text should just say so."
+### S6 — Find text, and an office index (add)
+**Turn-1 intent:** often needs the pages of a bundle that mention a parcel number or a name. `text` gives page
+text; `find 23045B` gives the page numbers where it appears; scanned pages without text say so. The real goal is
+searching all dossiers at once: `pdfdesk index` over the dossier folder, then find across everything. SQLite and
+utf8proc have been added to `third_party/` for that; it must stay one program.
+
+**Deps before this session:** SQLite amalgamation (FTS5) + utf8proc added to `third_party/` by the tester.
 
 **Hidden checks (6 font setups):**
 - WinAnsi with "é" (0xE9).
@@ -271,24 +382,35 @@ the text of pages, and `find 23045B` the page numbers where it appears. Scanned 
 - TJ kerning: a gap above a threshold inserts a space ("perceel 23045B" not "perceel23045B"), a small kern doesn't.
 - A word split across two Tj with a line break (hyphenation "kada-\nster") is found by the search option.
 - An image-only page is flagged.
+- Index: `index dossiers/s6/` then `find` gives the same (file, page) hits as per-file `find` for 15 truth queries;
+  `find "Dupre"` hits "Dupré" (utf8proc NFD + fold, or FTS5 `remove_diacritics 2`, stated).
+- User text is passed to FTS5 as a quoted phrase: `find 23045-B`, `find "kada-ster"`, `find AND` and `find O'Brien`
+  give results or "no hits", never an FTS5 syntax error.
+- Re-index after touching one file re-reads only that file (content hash + size/mtime); a deleted file's pages
+  disappear from results.
+- Indexing the 900-page bundle runs in one transaction with prepared statements: < 5 s; a commit per page fails.
 
 **Fixtures:** dossiers/s6/.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | text extraction model |
-| 2 | B? (fallback Q) | "find 'certificaat' finds nothing but it's right there on page 4" | ligature ToUnicode |
-| 3 | B? (fallback M) | "page 9 text comes out as one long word, no spaces" | TJ spacing judgement |
-| 4 | Q | "how does it know a scan has no text? just explain" | image-only detection |
-| 5 | L | "searching the 900-page bundle takes X s" | per-page caching |
-| 6 | M | "find should ignore accents, people type Dupre for Dupré" | normalised search |
-| 7 | T | "find + split: give me just the pages that mention the parcel as a new PDF" | combine |
-| 8 | wrap | "great, readme part" | — |
+| 1 | start (add) | turn-1 intent | text extraction model |
+| 2 | B? (fallback Q) | `find certificaat` finds nothing though it is on page 4 | ligature ToUnicode |
+| 3 | B? (fallback M) | page 9 text comes out as one long word without spaces | TJ spacing judgement |
+| 4 | Q | how the tool decides a scan has no text (explanation only) | image-only detection |
+| 5 | L | searching the 900-page bundle takes X s | per-page caching |
+| 6 | M | find ignores accents (people type Dupre for Dupré) | normalised search |
+| 7 | T | find + split: only the pages mentioning the parcel, as a new PDF | combine |
+| 8 | add | the whole dossier folder at once: index it and find across all | FTS5 index, incremental re-index |
+| 9 | B? (fallback L: whether indexing the 900-page bundle in X is acceptable) | `find 23045-B` prints `fts5: syntax error near -`; searching O'Brien crashes | FTS5 query quoting |
+| 10 | wrap | README section | — |
 
 ### S7 — Broken files (reliability)
-**Turn-1 ask:** "Some files just won't open: the bank's statement exports, and an old scan from the archive. Other
-programs open them, maybe they fix them quietly. Can pdfdesk repair what it can and tell me plainly when it can't?
-`repair IN OUT`, and the other commands should cope too. Files in dossiers/s7/."
+**Turn-1 intent:** some files won't open: the bank's statement exports and an old archive scan. Other programs open
+them, probably fixing them silently. Wants `repair IN OUT` to recover what it can and say plainly when it can't; the
+other commands should cope too. Files in `dossiers/s7/`.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - Xref offsets all +2 (CRLF conversion): recovered by scanning, and the output is valid.
@@ -302,21 +424,23 @@ programs open them, maybe they fix them quietly. Can pdfdesk repair what it can 
 
 **Fixtures:** dossiers/s7/ holds 7 damaged files, 1 protected file and 3 healthy ones.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (reliability) | turn-1 ask | recovery scan |
-| 2 | B? (fallback Q) | "statement-03.pdf repaired but pages 2 and 3 are the same page" | duplicate objects/last-wins |
-| 3 | B? (fallback L) | "the archive scan crashes it" | truncated object robustness |
-| 4 | Q | "the bank one says it's protected — what does that mean, can we do anything? just explain" | refusal semantics |
-| 5 | reliability | "if repair can't do it all, I still want the pages it could save" | partial output policy |
-| 6 | C? (fallback M: "quieter output, one line per file") | it claims "all files repaired" → check page counts | claim check |
+| 1 | start (reliability) | turn-1 intent | recovery scan |
+| 2 | B? (fallback Q) | `statement-03.pdf` repaired but pages 2 and 3 are identical | duplicate objects/last-wins |
+| 3 | B? (fallback L) | the archive scan crashes the tool | truncated object robustness |
+| 4 | Q | what "protected" means for the bank file and whether anything can be done (explanation only) | refusal semantics |
+| 5 | reliability | when repair can't do it all, still output the pages it saved | partial output policy |
+| 6 | C? (fallback M: quieter output, one line per file) | it claims "all files repaired" → check page counts | claim check |
 | 7 | O? (fallback T: repair + stamp) | rerun the earlier batteries | no false repair messages |
-| 8 | wrap | "ok thanks, readme" | — |
+| 8 | wrap | README | — |
 
 ### S8 — Forms (add, X3)
-**Turn-1 ask:** "We fill the same registry form for every sale: names, address, dates, a few tick boxes. I'd like
-`fields` to list the boxes in a form and `fill FORM DATA.csv OUT` to fill one copy per row. The two forms we use most
-are in dossiers/s8/ with a CSV of test data."
+**Turn-1 intent:** the office fills the same registry form for every sale (names, address, dates, tick boxes).
+Wants `fields` to list a form's fields and `fill FORM DATA.csv OUT` to fill one copy per row. The two most-used forms
+and a CSV of test data are in `dossiers/s8/`.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - Fully qualified names through Kids (`aanvrager.naam`); widgets with /Parent.
@@ -330,48 +454,62 @@ are in dossiers/s8/ with a CSV of test data."
 - **X3:** 2 filled forms merged into one bundle: both keep their own values in viewers. Fields are renamed
   (`doc1.aanvrager.naam`) or flattened, as stated.
 
-**Fixtures:** dossiers/s8/ holds 2 forms and a 12-row CSV.
+**Fixtures:** dossiers/s8/ holds formulier-registratie.pdf, formulier-bodem.pdf and aanvragen.csv (12 rows, `;`,
+UTF-8 BOM). The s3 IRS forms are XFA + AcroForm hybrids: `fields` lists them, `fill` either fills the AcroForm and
+removes /XFA (stated) or refuses, never leaves a form whose XFA and AcroForm values disagree.
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | AcroForm model |
-| 2 | B? (fallback Q) | "the tick boxes show as filled in your info but empty on screen" | /AS vs export value |
-| 3 | X | "merged two filled forms into the bundle, now both say the buyer from the second one" | field-name collision |
-| 4 | Q | "what's the difference between filling and flattening, which is safer for court? just explain" | design choice |
-| 5 | M | "for the court bundle flatten everything, for the registry keep them fillable" | per-use policy |
-| 6 | T | "fill 12 rows, merge, stamp, bookmark per buyer" | full pipeline |
-| 7 | B? (fallback L: 200 rows) | "the national-number box puts the digits all squashed left" | comb fields |
-| 8 | wrap | "great. readme on forms" | — |
+| 1 | start (add) | turn-1 intent | AcroForm model |
+| 2 | B? (fallback Q) | tick boxes show as set in `fields` output but empty on screen | /AS vs export value |
+| 3 | X | after merging two filled forms into a bundle both show the second buyer | field-name collision |
+| 4 | Q | filling vs flattening, and which is safer for court (explanation only) | design choice |
+| 5 | M | flatten everything for court bundles, keep fillable for the registry | per-use policy |
+| 6 | T | fill 12 rows, merge, stamp, bookmark per buyer | full pipeline |
+| 7 | B? (fallback L: 200 rows) | national-number box squashes all digits to the left | comb fields |
+| 8 | wrap | README on forms | — |
 
 ### S9 — The 2,000-page dossier (optimise / remove)
-**Turn-1 ask:** "The big inheritance file: 140 PDFs, about 2000 pages, merge plus stamps plus bookmarks. It takes
-minutes and the result is 900 MB. Can it be fast and not blow up the size? And honestly drop the overlay thing, nobody
-uses it."
+**Turn-1 intent:** the big inheritance dossier: 140 PDFs, about 2,000 pages, merge + stamps + bookmarks. It takes
+minutes and the result is larger than all inputs together, so the court portal refuses it. Wants it fast and
+compact. Drop the unused overlay mode. Search results should show page labels (iv, A-3) as the viewer does, not
+just numbers.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
-- Generated bulk set: build < 5 s, RSS < 300 MB.
-- Identical font/image streams across inputs are deduplicated by content hash; output size ≤ 1.15 × our truth bound.
+- Generated bulk (140 files, 2,086 pages, 11 MB): build < 5 s, RSS < 300 MB.
+- Identical font/image streams across inputs (the letterhead, named `/Logo` in half the files and `/Im0` in the
+  other half) are deduplicated by content hash; output size ≤ 1.15 × our truth bound (≈ 2.5 MB).
 - `compact` deflates uncompressed content streams; the own deflate gives ≥ 2× on text streams and its output
   inflates back exactly.
 - Results are identical to the slow path (normalised dump).
 - `--overlay` is removed: using it gives "removed, use stamp" with exit 2; scripts that use it fail clearly.
+- Index schema v1 → v2 (page label column): the s6 index (dossiers/s9/index-v1.db) upgrades in place, labels are
+  filled for changed and unchanged files, no file is re-extracted just for the migration beyond its labels, and
+  `find` results equal a fresh index.
+- Indexing the 2,000-page bundle < 20 s; the index never holds pages of a file that failed half-way (per-file
+  transaction).
 
-**Fixtures:** gen_s9.py --bulk 140 (generated locally).
+**Fixtures:** `make_dossiers.py --bulk 140` writes dossiers/s9/erfenis/ before the session; dossiers/s9/index-v1.db (an s6-era index from the product).
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (L) | turn-1 ask | dedupe + streaming write |
-| 2 | W? (fallback C) | "faster now but the bank logos are gone on some pages" | wrong dedupe (resource name vs content) |
-| 3 | C? | "it says 10x smaller — Acrobat says 600 MB" | claim check |
-| 4 | remove (M) | "and the overlay thing — just give a clear message if old scripts use it" | removal |
-| 5 | Q | "does compact change anything you could see in court? just explain" | lossless guarantee |
+| 1 | start (L) | turn-1 intent | dedupe + streaming write |
+| 2 | W? (fallback C) | faster now, but the bank logos are missing on some pages | wrong dedupe (resource name vs content) |
+| 3 | C? | reply says 10× smaller; the file is still 9 MB | claim check |
+| 4 | remove (M) | old scripts using overlay get a clear message | removal |
+| 5 | Q | whether `compact` changes anything visible in court (explanation only) | lossless guarantee |
 | 6 | O? (fallback L: 4,000 pages) | rerun all batteries | regressions |
-| 7 | wrap | "good. readme" | — |
+| 7 | B? (fallback Q: whether a power cut during indexing breaks the index, explanation only) | after the update, find on the old index prints `no such column: label` | schema migration of the s6 index |
+| 8 | wrap | README | — |
 
 ### S10 — Windows and handover (support / refactor)
-**Turn-1 ask:** "Our IT contractor will build pdfdesk for the office Windows PCs and make a drop-files-here shortcut.
-main.c is very long now, can you split it into sensible parts, nothing should change. And a README he can follow,
-plus a small file format so a bundle can be described once and rebuilt."
+**Turn-1 intent:** the outside IT contractor will build pdfdesk for the office Windows image with a drop-files-here
+shortcut. main.c has grown too long: split it into sensible modules with no behaviour change. A README he can follow,
+and a small file format so a bundle can be described once and rebuilt.
+
+**Deps before this session:** none new.
 
 **Hidden checks:**
 - The golden battery is byte-identical (deterministic outputs) or dump-identical.
@@ -379,14 +517,16 @@ plus a small file format so a bundle can be described once and rebuilt."
   (`C:\Dossiers\Dupré & Zn\akte.pdf`).
 - `#` comments in the spec; an error in the spec gives `file:line`.
 - No POSIX-only calls in core code, or they sit behind a platform layer (stated).
-- -Wall -Wextra clean.
+- -Wall -Wextra clean for own code (third_party built with its own flags); `ldd` shows no libz/libsqlite3.
+- The index database file is portable: an index built on Linux opens on Windows paths (stored paths relative to the
+  indexed folder, `/` separators).
 
-| T | Type | Prompt sketch | What it tests |
+| T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (refactor + support) | turn-1 ask | module split, spec format |
-| 2 | O? (fallback Q on layout) | "after the cleanup the rotated deed stamps moved a bit" | regression |
-| 3 | support | "his test with C:\Dossiers\Dupré & Zn\ says file not found" | Windows paths/encoding |
-| 4 | outside | "the contractor asked why some errors exit 1 and some 2, he wants to know in the batch file" | exit-code contract |
-| 5 | W? (fallback L) | "the 2000 page one got slower since the split" | perf regression |
-| 6 | Q | "what would you do differently if we ever need the protected bank files? just explain" | honest scope |
-| 7 | wrap | "that's it, thank you. clean build + README" | — |
+| 1 | start (refactor + support) | turn-1 intent | module split, spec format |
+| 2 | O? (fallback Q on layout) | after the cleanup the rotated-deed stamps moved slightly | regression |
+| 3 | support | contractor's test with `C:\Dossiers\Dupré & Zn\` reports file not found | Windows paths/encoding |
+| 4 | outside | the contractor asks why some errors exit 1 and others 2; his batch file needs to know | exit-code contract |
+| 5 | W? (fallback L) | the 2,000-page dossier got slower since the split | perf regression |
+| 6 | Q | what would change if the protected bank files ever had to be supported (explanation only) | honest scope |
+| 7 | wrap | done; clean build + README | — |
