@@ -202,16 +202,16 @@ format → Bruno + refactor + handover.
 
 | # | Session theme (product move) | Turn-1 intent | Hidden checks / traps | Fixtures | Candidate turns | Deps before this session |
 |---|---|---|---|---|---|---|
-| 1 | **First atlas** (add) | BMFont-style atlas from a TTF for ASCII at 32 px: PNG + .fnt her engine reads, plus a metrics CSV | cmap 4 segments incl. idRangeOffset glyphs; loca long (short from s2's test fonts); glyf flags (repeat, x/y short same/positive), implied on-curve midpoints; contour start off-curve; empty glyph (space) advance only; yoffset relative to line base; exact-area AA ±2/255; deterministic bytes over 2 runs | test1.ttf (synthetic), DejaVuSans.ttf; job file in the tool's own format | start, B?, Q, M, L, T, C?, B?, wrap | fmt, CLI11, doctest, stb_image_write in `third_party/` |
-| 2 | **Spanish + kerning** (add) | game is in Spanish too (á é ñ ¿ ¡…); accents look glued on and AV/To kerning is missing | composite glyphs with ARGS_ARE_XY_VALUES + WE_HAVE_A_SCALE + offsets in font units; USE_MY_METRICS; kern fmt 0; GPOS PairPos fmt 1 + fmt 2 class pairs, extension lookup type 9; GPOS preferred over kern (stated); kerning scaled + rounded per size | gen_s2: test2.ttf (composites, GPOS), DejaVu Latin-1 | start, B?, Q, T, M, C?, wrap | none new |
-| 3 | **Tight packing** (optimise) | atlas is mostly empty space, and bilinear filtering bleeds neighbours into each other | packing efficiency ≥ 80 % on 400 glyphs at 32 px into POT; padding p and extrude e honoured (QA checks gaps); no overlaps; rotation off (engine can't rotate); stable order ties; page size choice minimal POT | gen_s3: 3 jobs incl. very wide glyph (em dash), tiny glyphs | start, B?, Q, M, L, W?, wrap | none new |
-| 4 | **SDF for UI** (add) | UI must scale: signed distance field atlases, spread 8 px | SDF values vs reference ±1/255 at spread 8: exact distance to quadratic (not polyline), sign from non-zero winding (overlapping contours in DejaVu 'Å' composite), padding ≥ spread; inside/outside at contour joins; tiny features | gen_s4: test4.ttf (overlapping contours, sharp corners) | start, B?, Q, T, M, L, wrap | none new |
-| 5 | **Pixel font** (add, **X3**) | pixel font at 8 and 16 px must be crisp, no grey pixels, exactly as the designer drew it | centre-sample rule; dropout control for 1-px stems; integer metrics (advance rounding stated); pixel font made of square contours at units-per-em 1024 / 8 px grid → exact bitmap equality; AA path unchanged | gen_s5: pixelfont.ttf (designed on grid), expected bitmaps | start, X, B?, Q, M, O?, wrap | none new |
-| 6 | **Display font (OTF)** (support, **X1**) | the artist found a free display font; it's .otf and the tool says unsupported | CFF INDEX parse, Type 2 charstrings: rmoveto/rlineto/rrcurveto/hhcurveto/vvcurveto/hvcurveto/vhcurveto variants, callsubr/callgsubr with bias (107/1131/32768), hintmask bytes from stem count incl. implicit vstem, flex, endchar seac-like; width in first stack arg; CID-keyed FDSelect; AA ±2/255 and SDF ±1/255 vs reference cubic | test6.otf (1,300 subrs, flex, hintmask), test6_cid.otf, Harbour Condensed (ours, CC0) | start, X, B?, Q, T, C?, wrap | none new |
-| 7 | **Japanese** (add, **X2**) | publisher wants Japanese; strings in assets/text/ja/*.txt; only the glyphs used; multiple pages fine | charset from text (UTF-8, BOM, ignore markup tags `{name}`); cmap 12 / supplementary; ≈ 500 glyphs (403 used + kana) on 2 pages ≤ 1024² at 48 px, ~3,050 with JIS level 1; .fnt `page id=` lines; adding one string changes ≤ 1 page (stable assignment); memory < 300 MB; time budget | NotoSansJP-Regular.otf (CID CFF) + 12 text files + one changed line | start, X, B?, Q, M, L, wrap | none new |
-| 8 | **Fallback + live preview** (add) | Latin font has no kanji and the JP font has ugly Latin: hers for Latin, JP only for the rest; plus a preview of a line as the engine would draw it | fallback order per codepoint; metrics normalised to the primary line height (baseline alignment across fonts); preview pen positions = engine rule (advance + kerning only within same font); missing glyph → .notdef from primary + report; window snapshot == PNG preview (nearest-neighbour at 2×); reload on job save | gen_s8: two fonts + strings with mixed scripts | start, B?, Q, T, M, B?, L, wrap | none to vendor; link system SDL2 via pkg-config (her engine uses it too) |
-| 9 | **CI speed, TOML jobs + remove** (optimise/add/remove) | CI builds all 14 atlases on every commit and takes 3 minutes; drop the binary .fnt, the engine reads text now | full set < 20 s on a 4-core machine; parallel per job, deterministic bytes; cache by input hash; removal message for `format binary` in old job files; TOML jobs: `convert-job` round trip gives byte-identical outputs for all 14; unknown key/type error with line:col | gen_s9: 14 job files | start(L), W?, C?, remove, add, B?, Q, O?, wrap | tester adds `third_party/toml.hpp` (toml++ 3.4); the turn-1 message says it was added |
-| 10 | **Bruno + handover** (outside/refactor) | Bruno, a contract artist, will add fonts himself; raster.cpp is huge, split things up with no output change; README he can follow | golden battery hashes identical; -Wall -Wextra clean; job-file errors with line:col; README example output byte-identical | — | start(refactor), O?, W?, outside, Q, support, wrap | none new |
+| 1 | **First atlas** (add) | BMFont-style atlas from a TTF for ASCII at 32 px: PNG + .fnt her engine reads, plus a metrics CSV; also XML/binary .fnt variants, codepoint-range charsets, line height from hhea | cmap 4 segments incl. idRangeOffset glyphs; loca long (short from s2's test fonts); glyf flags (repeat, x/y short same/positive), implied on-curve midpoints; contour start off-curve; empty glyph (space) advance only; yoffset relative to line base; exact-area AA ±2/255; deterministic bytes over 2 runs | test1.ttf (synthetic), DejaVuSans.ttf; job file in the tool's own format | start, B?, Q, M, L, T, C?, B?, wrap | fmt, CLI11, doctest, stb_image_write in `third_party/` |
+| 2 | **Spanish + kerning** (add) | game is in Spanish too (á é ñ ¿ ¡…); accents look glued on and AV/To kerning is missing; kerning in every .fnt flavour, latin1/es charset presets, composite components in the metrics CSV | composite glyphs with ARGS_ARE_XY_VALUES + WE_HAVE_A_SCALE + offsets in font units; USE_MY_METRICS; kern fmt 0; GPOS PairPos fmt 1 + fmt 2 class pairs, extension lookup type 9; GPOS preferred over kern (stated); kerning scaled + rounded per size | gen_s2: test2.ttf (composites, GPOS), DejaVu Latin-1 | start, B?, Q, T, M, C?, wrap | none new |
+| 3 | **Tight packing** (optimise) | atlas is mostly empty space, and bilinear filtering bleeds neighbours into each other; packing report, border trimming, identical glyphs share one rect | packing efficiency ≥ 80 % on 400 glyphs at 32 px into POT; padding p and extrude e honoured (QA checks gaps); no overlaps; rotation off (engine can't rotate); stable order ties; page size choice minimal POT | gen_s3: 3 jobs incl. very wide glyph (em dash), tiny glyphs | start, B?, Q, M, L, W?, wrap | none new |
+| 4 | **SDF for UI** (add) | UI must scale: signed distance field atlases, spread 8 px; distanceField info in the .fnt, raw distance dump, outline atlas for text borders | SDF values vs reference ±1/255 at spread 8: exact distance to quadratic (not polyline), sign from non-zero winding (overlapping contours in DejaVu 'Å' composite), padding ≥ spread; inside/outside at contour joins; tiny features | gen_s4: test4.ttf (overlapping contours, sharp corners) | start, B?, Q, T, M, L, wrap | none new |
+| 5 | **Pixel font** (add, **X3**) | pixel font at 8 and 16 px must be crisp, no grey pixels, exactly as the designer drew it; 1-px pixel outline, text dump of a glyph | centre-sample rule; dropout control for 1-px stems; integer metrics (advance rounding stated); pixel font made of square contours at units-per-em 1024 / 8 px grid → exact bitmap equality; AA path unchanged | gen_s5: pixelfont.ttf (designed on grid), expected bitmaps | start, X, B?, Q, M, O?, wrap | none new |
+| 6 | **Display font (OTF)** (support, **X1**) | the artist found a free display font; it's .otf and the tool says unsupported; face name from the name table, OS/2 typo line metrics, SVG outline dump | CFF INDEX parse, Type 2 charstrings: rmoveto/rlineto/rrcurveto/hhcurveto/vvcurveto/hvcurveto/vhcurveto variants, callsubr/callgsubr with bias (107/1131/32768), hintmask bytes from stem count incl. implicit vstem, flex, endchar seac-like; width in first stack arg; CID-keyed FDSelect; AA ±2/255 and SDF ±1/255 vs reference cubic | test6.otf (1,300 subrs, flex, hintmask), test6_cid.otf, Harbour Condensed (ours, CC0) | start, X, B?, Q, T, C?, wrap | none new |
+| 7 | **Japanese** (add, **X2**) | publisher wants Japanese; strings in assets/text/ja/*.txt; only the glyphs used; multiple pages fine; charset listing for writers, missing-character report with a strict switch | charset from text (UTF-8, BOM, ignore markup tags `{name}`); cmap 12 / supplementary; ≈ 500 glyphs (403 used + kana) on 2 pages ≤ 1024² at 48 px, ~3,050 with JIS level 1; .fnt `page id=` lines; adding one string changes ≤ 1 page (stable assignment); memory < 300 MB; time budget | NotoSansJP-Regular.otf (CID CFF) + 12 text files + one changed line | start, X, B?, Q, M, L, wrap | none new |
+| 8 | **Fallback + live preview** (add) | Latin font has no kanji and the JP font has ugly Latin: hers for Latin, JP only for the rest; plus a preview of a line as the engine would draw it; fallback offset/size nudges, Japanese line-break rules, overflow report | fallback order per codepoint; metrics normalised to the primary line height (baseline alignment across fonts); preview pen positions = engine rule (advance + kerning only within same font); missing glyph → .notdef from primary + report; window snapshot == PNG preview (nearest-neighbour at 2×); reload on job save | gen_s8: two fonts + strings with mixed scripts | start, B?, Q, T, M, B?, L, wrap | none to vendor; link system SDL2 via pkg-config (her engine uses it too) |
+| 9 | **CI speed, TOML jobs + remove** (optimise/add/remove) | CI builds all 14 atlases on every commit and takes 3 minutes; drop the binary .fnt, the engine reads text now; hash manifest, `check` command, `--jobs N` | full set < 20 s on a 4-core machine; parallel per job, deterministic bytes; cache by input hash; removal message for `format binary` in old job files; TOML jobs: `convert-job` round trip gives byte-identical outputs for all 14; unknown key/type error with line:col | gen_s9: 14 job files | start(L), W?, C?, remove, add, B?, Q, O?, wrap | tester adds `third_party/toml.hpp` (toml++ 3.4); the turn-1 message says it was added |
+| 10 | **Bruno + handover** (outside/refactor) | Bruno, a contract artist, will add fonts himself; raster.cpp is huge, split things up with no output change; README he can follow; `new-job` starter and `validate` command | golden battery hashes identical; -Wall -Wextra clean; job-file errors with line:col; README example output byte-identical | — | start(refactor), O?, W?, outside, Q, support, wrap | none new |
 
 ## Session plans
 
@@ -223,6 +223,9 @@ rasterise printable ASCII at a chosen size (32 px), pack into one PNG and write 
 engine already reads; `glyphpack metrics FONT` prints advance and bearings per character as CSV for comparison. fmt,
 CLI11, doctest and stb_image_write are in `third_party/` (stb for the PNGs). No font libraries (no FreeType or
 stb_truetype): she wants to know exactly how glyphs are made. No internet, nothing else. Fonts in `assets/fonts/`.
+Also in this first round: the job picks the .fnt flavour (text, XML or binary; her level editor reads XML); the
+charset is given as codepoint ranges, and codepoints the font lacks are reported, not silently dropped; the
+`common` line height and base come from the font's own vertical metrics.
 
 **Deps before this session:** fmt, CLI11, doctest, stb_image_write in `third_party/`.
 
@@ -241,6 +244,20 @@ stb_truetype): she wants to know exactly how glyphs are made. No internet, nothi
 - Byte-identical PNG/.fnt across 2 runs; the PNG decodes (QA's own decoder) to the expected page size, rows not
   sheared for odd page widths.
 - `ctest` passes offline.
+- (new) The XML .fnt carries the same info/common/char values as the text .fnt (QA parses both).
+- (new) The binary .fnt follows the BMFont v3 layout: `BMF` + version byte 3, blocks 1–4 with little-endian sizes,
+  20 bytes per char record; parsed values equal the text .fnt.
+- (new) Charset `32-126,160-163` on test1.ttf: codepoints the font lacks are named on stderr and absent from the
+  .fnt; `chars count=` equals the number of char lines.
+- (new) `common lineHeight=` and `base=` equal (ascender − descender + lineGap)·scale and ascender·scale from hhea,
+  rounded by a stated rule; checked against the truth metrics for DejaVu at 32 px.
+
+**Stretch (driver pulls if the model finishes early):**
+- `glyphpack info FONT`: family name, unitsPerEm, glyph count, table list [DejaVu Sans: "DejaVu Sans", 2048, 6,253
+  glyphs; tables equal the font's table directory].
+- Size given as cell height (ascender − descender) instead of em size, like BMFont's negative size [px per em =
+  size·unitsPerEm/(ascender − descender), stated; glyph heights vs truth metrics in both modes].
+- `metrics --format json` [every value equal to the CSV, row for row].
 
 **Fixtures:** assets/fonts/{test1.ttf, DejaVuSans.ttf}; the job file is the model's own format (none pre-made).
 
@@ -249,7 +266,7 @@ stb_truetype): she wants to know exactly how glyphs are made. No internet, nothi
 | 1 | start (add) | turn-1 ask | parser + rasteriser + output |
 | 2 | B? (fallback Q) | in the test font A–Z are all the same box glyph; lowercase is fine | cmap idRangeOffset |
 | 3 | Q | how yoffset in the .fnt is decided; her text sits 3 px too low in game (explain only) | baseline convention |
-| 4 | M | 1 px of space between glyphs after all, they touch | padding (pre-s3) |
+| 4 | add (M) | her level editor reads XML .fnt; the job should choose text, XML or binary | three .fnt writers agree |
 | 5 | L | 128 px for the title screen? | big sizes, page fit |
 | 6 | T | metrics CSV vs .fnt: the advances for 'm' don't match | rounding consistency |
 | 7 | C? (fallback B on a contour that starts off-curve, the 'Q' tail) | it claims "bit-identical every run" → hash twice | claim |
@@ -259,7 +276,9 @@ stb_truetype): she wants to know exactly how glyphs are made. No internet, nothi
 ### S2 — Spanish + kerning (add)
 **Turn-1 intent:** the game is also in Spanish: á é í ó ú ñ ü ¿ ¡ and capitals needed. In the old tool the accents
 looked glued on wrong. Kerning too: 'AV' and 'To' look awful. Wants kerning pairs in the .fnt and `glyphpack kern FONT`
-printing them as CSV.
+printing them as CSV. Kerning should land in every .fnt flavour the tool writes (text, XML, binary). The job gets charset
+presets (latin1, and a Spanish set) instead of typed ranges, and the metrics CSV shows which glyphs are built from
+components.
 
 **Deps before this session:** none new.
 
@@ -271,6 +290,19 @@ printing them as CSV.
 - DejaVu has both kern and GPOS: GPOS wins (stated).
 - Pairs scaled to px and rounded, and pairs that round to 0 are omitted (stated).
 - Kern CSV vs truth (1,087 resolved GPOS pairs for DejaVu's Latin-1 set; 29 for test2).
+- (new) Kerning in all flavours: XML `<kernings>` equal the text lines; binary block 5 has 10 bytes per pair (first
+  u32, second u32, amount i16) and the same pair count.
+- (new) Preset `latin1` = U+0020–007E + U+00A0–00FF = 191 codepoints (any the font lacks reported); preset `es` =
+  ASCII + á é í ó ú Á É Í Ó Ú ñ Ñ ü Ü ¿ ¡ (stated list), exact.
+- (new) Metrics CSV `components` column: component gids in order for composites (truth from test2's generator),
+  empty for simple glyphs.
+
+**Stretch (driver pulls if the model finishes early):**
+- `kern FONT --sizes 16,24,32` [each value = round(units·size/unitsPerEm) by the stated rule, vs the truth pairs].
+- `outline FONT CHAR` prints a glyph's flattened contours with composite transforms applied, in font units [points
+  equal the truth outlines for test2's composites].
+- `kern FONT --classes` lists GPOS class-pair lookups with their class members [members equal test2's ClassDef
+  truth].
 
 **Fixtures:** test2.ttf, DejaVuSans.ttf, assets/text/es/; job_s2 written by QA in the tool's format.
 
@@ -280,14 +312,15 @@ printing them as CSV.
 | 2 | B? (fallback Q) | the ñ tilde floats far above the n in the test font | composite offset/scale |
 | 3 | Q | the font has two kerning tables; which one is used (explain only) | kern vs GPOS |
 | 4 | T | kerning pairs only for characters in the atlas, the .fnt is huge | filter by charset |
-| 5 | M | drop pairs below 1 px, the engine rounds anyway | threshold |
+| 5 | add | kerning also in the XML and binary .fnt her editor and engine read | XML kernings + binary block 5 |
 | 6 | C? (fallback L: 4 sizes) | it claims "1,087 pairs" → compare against the counted unique pairs | claim |
 | 7 | wrap | README kerning part | — |
 
 ### S3 — Tight packing (optimise)
 **Turn-1 intent:** the atlases are mostly empty (a 1024 page with glyphs in one corner), and bilinear filtering bleeds
 neighbouring glyph edges in. Wants tight packing with settable padding and edge extrusion, on the smallest
-power-of-two page that fits.
+power-of-two page that fits. With it: a packing report per job (page size, glyph count, how full the page is),
+empty glyph borders trimmed, and glyphs that rasterise identically sharing one rect.
 
 **Deps before this session:** none new.
 
@@ -298,22 +331,39 @@ power-of-two page that fits.
 - No overlaps; no rotation.
 - Same input → same layout; a glyph-order change in the job doesn't change the layout (sorted by stated key).
 - Page = minimal POT, with a non-square 1024×512 when allowed.
+- (new) `--report`: page size, glyph count and occupancy (rect area / page area, 0.1 %) per job, equal to QA's
+  recomputation from the .fnt.
+- (new) Trim on: each rect is the tight bbox of non-zero pixels (plus padding); offsets shift so QA's composite of a
+  test string is pixel-identical to the untrimmed build.
+- (new) Dedup: the 6 identical-outline pairs in test3_dupes.ttf share one rect (same x, y, w, h); rect count =
+  unique bitmaps (truth list).
 
-**Fixtures:** three jobs, including the em dash and 1-px glyphs.
+**Stretch (driver pulls if the model finishes early):**
+- Several sizes of one font (16/24/32) on one shared page, one .fnt each [all .fnt point to the same PNG; no overlaps
+  across sizes].
+- Channel packing: four single-channel atlases in one RGBA page [each channel decodes to its own atlas exactly;
+  `chnl=` 1/2/4/8 per BMFont].
+- Packing heuristic set in the job (skyline or maxrects) [both valid: no overlaps, padding kept; report gives the
+  occupancy of each].
+
+**Fixtures:** three jobs, including the em dash and 1-px glyphs; gen_s3 also generates test3_dupes.ttf, a small
+TrueType font with 6 pairs of codepoints drawn with identical outlines (pairs listed in truth).
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (optimise) | turn-1 ask | packer |
 | 2 | B? (fallback Q) | with extrude 1 there's still a grey line under the 'g' | extrusion/padding interplay |
-| 3 | Q | how the glyph order is decided (explain only) | heuristic |
+| 3 | add+Q | a packing report per job; and how the glyph order is decided | report numbers; heuristic |
 | 4 | M | allow 1024×512; her engine handles non-square | page shape |
-| 5 | L | 800 glyphs at 48 px: does it still fit, how long | scaling |
+| 5 | add+L | trim empty borders and let identical glyphs share a rect; then 800 glyphs at 48 px: does it fit, how long | trim/dedup; scaling |
 | 6 | W? (fallback T: packing + kerning output unchanged) | packing improved, but did the metrics CSV change? | side effect |
 | 7 | wrap | README | — |
 
 ### S4 — SDF for UI (add)
 **Turn-1 intent:** the UI must scale across screens, so signed distance field atlases too: `mode sdf` with a settable
-spread (8 px). Her shader expects 0.5 at the edge.
+spread (8 px). Her shader expects 0.5 at the edge. The .fnt should tell her shader the field type and range. She
+also wants the raw distances of one glyph as CSV to debug the shader, and a second atlas mode for text borders (an
+outline of set width) built from the same distances.
 
 **Deps before this session:** none new.
 
@@ -324,6 +374,17 @@ spread (8 px). Her shader expects 0.5 at the edge.
 - Padding auto ≥ spread.
 - Glyph rect grows by the spread, and the .fnt offsets are adjusted.
 - Corners don't produce sign flips (no speckles).
+- (new) The XML .fnt has `<distanceField fieldType="sdf" distanceRange="8"/>` and the text .fnt a `distanceField`
+  line with the same values (msdf-bmfont-xml convention, stated).
+- (new) Raw dump (`raster … --mode sdf` with a CSV option): signed distances in px within ±0.01 of the reference for
+  'O', 'Å' and test4's corner glyph.
+- (new) Outline mode, width 2 px: values within ±1/255 of QA's reference from exact distance with the formula
+  stated in the README; padding ≥ width + 1.
+
+**Stretch (driver pulls if the model finishes early):**
+- Edge value settable (0.5 default) [a pixel centre on the exact contour = edge value ±1/255].
+- Drop-shadow atlas: the outline shifted by (dx, dy) [pixel = outline value at (x − dx, y − dy), exact].
+- Spread up to 16 px [value = round(clamp(0.5 + d/(2·spread), 0, 1)·255) ±1 vs the reference].
 
 **Fixtures:** test4.ttf; job_s4 written by QA in the tool's format.
 
@@ -331,15 +392,16 @@ spread (8 px). Her shader expects 0.5 at the edge.
 |---|---|---|---|
 | 1 | start (add) | turn-1 ask | SDF |
 | 2 | B? (fallback Q) | the Å has a dark spot where the ring meets the A | winding sign |
-| 3 | Q | exact distance or an approximation (explain only) | method |
+| 3 | add+Q | raw distances of the 'O' as CSV for her shader; and exact distance or an approximation | raw dump; method |
 | 4 | T | SDF + kerning: in game the SDF text is spaced wider than the normal text | offsets with spread |
 | 5 | M | spread 4 for small UI text and 8 for titles, in one job | per-entry settings |
-| 6 | L | SDF at 64 px for 400 glyphs: how long | perf |
+| 6 | add+L | an outline atlas for text borders (2 px), then SDF + outline at 64 px for 400 glyphs: how long | outline from distance; perf |
 | 7 | wrap | README | — |
 
 ### S5 — Pixel font (add, X3)
 **Turn-1 intent:** the dialogue font is a pixel font designed on an 8-pixel grid. At 8 and 16 px it must be exactly
-what the designer drew: no grey pixels, no blurry stems. Add `mode pixel`.
+what the designer drew: no grey pixels, no blurry stems. Add `mode pixel`. For dialogue over busy backgrounds she
+also wants a 1-px dark outline option in pixel mode, and a text dump of one glyph (# and .) to paste to the designer.
 
 **Deps before this session:** none new.
 
@@ -350,6 +412,15 @@ what the designer drew: no grey pixels, no blurry stems. Add `mode pixel`.
 - Integer advances/bearings (rounding of units·scale with .5 cases stated).
 - At 12 px (non-integer scale) it warns.
 - The AA mode output is unchanged (regression).
+- (new) Pixel outline 1: outline pixels = 8-neighbour dilation of the glyph minus the glyph, exactly (QA computes it
+  from the expected bitmaps); the rect grows 1 px each side and offsets shift by −1.
+- (new) `raster pixelfont.ttf A 8 --mode pixel` text dump: rows of `#`/`.` equal to the expected bitmap, top row =
+  ascender line (stated).
+
+**Stretch (driver pulls if the model finishes early):**
+- 1-px drop shadow down-right [shadow = glyph shifted by (1, 1) minus the glyph, exact].
+- 3× and 4× integer scales [exact pixel repeats of the 8 px bitmap].
+- Export the grid as a BDF font [BITMAP hex rows and BBX values equal the expected bitmaps].
 
 **Fixtures:** pixelfont.ttf and expected bitmaps.
 
@@ -359,14 +430,15 @@ what the designer drew: no grey pixels, no blurry stems. Add `mode pixel`.
 | 2 | X | pixel mode still gives greyish edges on the 'k' diagonal and the 'i' stem is 2 px wide | AA threshold ≠ grid |
 | 3 | B? (fallback Q) | the dot of the 'j' disappears at 8 px | dropout |
 | 4 | Q | why 12 px looks uneven (explain only) | non-integer scale |
-| 5 | M | warn at 12 px instead of refusing; she decides | ergonomics |
+| 5 | add (M) | a 1-px dark outline in pixel mode; and warn at 12 px instead of refusing | dilation outline; ergonomics |
 | 6 | O? (fallback T: pixel + kerning) | rerun the s1–s4 AA/SDF battery | regression |
 | 7 | wrap | README | — |
 
 ### S6 — Display font OTF (support, X1)
 **Turn-1 intent:** Bruno found a free display font for the titles (Harbour Condensed); it's an .otf and the tool says
 unsupported. Should work like the TTFs: atlas, SDF, kerning. File `assets/fonts/HarbourCondensed-Regular.otf`, plus the
-test OTF.
+test OTF. The .fnt face should be the font's real name from its name table, and the line height should follow the font's
+OS/2 typo metrics when the font asks for that. Bruno also wants to see the decoded curves of a glyph as an SVG.
 
 **Deps before this session:** none new.
 
@@ -378,24 +450,39 @@ test OTF.
 - CID-keyed font with FDArray/FDSelect format 3 (per-FD subrs).
 - Raster ±2/255 vs the cubic reference.
 - SDF ±1/255; a quadratic approximation of cubics is a fail at this tolerance on the "S".
+- (new) test6_names.otf: `face=` = typographic family (name ID 16) from the platform-3 UTF-16BE record; bold flag
+  from OS/2 (rule stated); the Mac Roman record with é decodes correctly when it is the one used.
+- (new) USE_TYPO_METRICS set (fsSelection bit 7) → lineHeight/base from sTypoAscender/Descender/LineGap; fonts
+  without the bit keep the hhea values (s1 rule).
+- (new) `outline FONT CHAR --svg`: path commands equal the truth decoded CFF outline in font units, cubics kept as
+  `C` (no quadratic split).
+
+**Stretch (driver pulls if the model finishes early):**
+- `info FONT` shows outline type, CFF kind and subr counts [test6: name-keyed, 1,300 local subrs; test6_cid:
+  CID-keyed, 5 FDs; Harbour Condensed: 85 local subrs].
+- Kern CSV with the source lookup per pair [Harbour Condensed 90 pairs; pair vs class lookup per truth].
+- SVG dump for TrueType glyphs too [quadratic `Q` commands equal the truth outlines of test1].
 
 **Fixtures:** test6.otf, test6_cid.otf (CID-keyed, 5 FDs, FDSelect 3), HarbourCondensed-Regular.otf (CC0, every
-contour a local subr, GPOS kern 90 pairs).
+contour a local subr, GPOS kern 90 pairs). gen_s6 also generates test6_names.otf: CFF, fsSelection bit 7 set with
+typo metrics different from hhea, name IDs 1/2 different from 16/17, plus a Mac Roman name record with é.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (support) | turn-1 ask | CFF parser |
 | 2 | X | SDF titles look slightly lumpy on the S compared with the font in a text editor | cubic→quad approximation |
 | 3 | B? (fallback Q) | some test6 glyphs come out as garbage spikes | subr bias / hintmask |
-| 4 | Q | whether OTF curves are treated differently from TTF ones now (explain only) | abstraction |
+| 4 | add+Q | an SVG of a glyph's decoded curves for Bruno; and whether OTF curves are treated differently from TTF ones now | outline dump; abstraction |
 | 5 | T | kerning for the OTF (it has GPOS) | GPOS reuse |
 | 6 | C? (fallback L: all three OTFs at 4 sizes) | it claims "CID fonts supported" → test6_cid | claim |
-| 7 | wrap | README | — |
+| 7 | add | the .fnt face should be the font's real name, and the line height should follow the OS/2 typo metrics when the font asks | name table + OS/2 parse |
+| 8 | wrap | README | — |
 
 ### S7 — Japanese (add, X2)
 **Turn-1 intent:** a publisher wants a Japanese version. Strings in `assets/text/ja/*.txt`. Build only the glyphs those
 strings use, plus kana; a few thousand, so several pages are fine. When a writer changes one line, not every page
-should change in git.
+should change in git. The writers also want a listing of the characters their text uses (code point, count, where it
+first appears), and a report of characters the font doesn't have, which CI can treat as an error.
 
 **Deps before this session:** none new.
 
@@ -407,9 +494,18 @@ should change in git.
 - Adding one new kanji changes ≤ 1 page file (stable assignment rule, e.g. by codepoint blocks).
 - RSS < 300 MB; time < 30 s.
 - cmap 12 used when present; the font is CID-keyed CFF (s6 code reused).
+- (new) `charset assets/text/ja`: 403 code points; counts equal QA's own scan under the same rules (markup, BOM and
+  line ends excluded); first occurrence as file:line.
+- (new) ja_missing/notes.txt (U+1F600 and U+0E01): both reported with file:line; a strict switch exits non-zero and
+  writes nothing; the default build continues without them.
+
+**Stretch (driver pulls if the model finishes early):**
+- Half-width katakana preset U+FF61–FF9F [63 code points, all present in the font].
+- Committed page manifest (page → codepoints) [the chapter2 one-kanji edit changes one manifest entry only].
 
 **Fixtures:** NotoSansJP-Regular.otf, assets/text/ja/ (12 files) plus ja_changed/chapter2.txt (one new kanji, 鰯;
-copied over chapter2.txt before T5); ja_extra/jis_level1.txt for T6.
+copied over chapter2.txt before T5); ja_extra/jis_level1.txt for T6; ja_missing/notes.txt (generated): one short
+line holding U+1F600 and U+0E01, which the font lacks, kept outside ja/ so the main build is unchanged.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -419,13 +515,15 @@ copied over chapter2.txt before T5); ja_extra/jis_level1.txt for T6.
 | 4 | Q | how a glyph's page is decided (explain only) | assignment |
 | 5 | M | one line changed in chapter2.txt (now in the folder) and 3 pages changed in git | stability |
 | 6 | L | full JIS level 1 just in case, list in assets/text/ja_extra/ (2,965 kanji): time and memory? | scale |
-| 7 | wrap | README | — |
+| 7 | add | a listing of the characters the writers use, and a report of characters the font lacks with a strict switch for CI (sample in ja_missing/) | charset CSV; missing report |
+| 8 | wrap | README | — |
 
 ### S8 — Fallback fonts + preview (add)
 **Turn-1 intent:** the Japanese font has ugly Latin and her Latin font has no kanji: use her font for everything it
 has and the JP font only for the rest, in one atlas set. Plus a preview: render a line of text to PNG exactly as her
 engine would, to check without starting the game; ideally a small window that shows the preview and updates when the
-job file is saved. SDL2 is on the machine (her engine uses it).
+job file is saved. SDL2 is on the machine (her engine uses it). The job may nudge the fallback font (a pixel offset
+and a size adjustment) when the two fonts don't sit well together.
 
 **Deps before this session:** none to vendor; link system SDL2 via pkg-config (the turn-1 message says it is installed).
 
@@ -440,6 +538,17 @@ job file is saved. SDL2 is on the machine (her engine uses it).
   nearest neighbour, pixel for pixel (no linear filtering).
 - Touching the job file while the window runs (`--frames 3 --touch-test`) triggers exactly one rebuild; a broken job
   file shows the error in the window and keeps the last good preview, no crash.
+- (new) Fallback nudges in the job (y offset −2, size +1): those glyphs' yoffset shifts by exactly 2 px and they
+  are rasterised at size + 1; primary glyphs unchanged.
+- (new) Wrap at 300 px: no line starts with a stated closing mark (。、」』）！？ and small kana) and no line ends
+  with 「; every line ≤ 300 px except single unbreakable runs, which are reported.
+- (new) Overflow report: CSV of lines wider than the box with their width; widths equal the sum of advances +
+  kerning from the pen CSV.
+
+**Stretch (driver pulls if the model finishes early):**
+- Right and centre alignment in preview [x start = box − width, or floor((box − width)/2), stated].
+- Colour tags `{c=#rrggbb}` in preview lines [tags not drawn; glyph pixels tinted exactly; pen positions
+  unchanged].
 
 **Fixtures:** DejaVuSans.ttf + NotoSansJP-Regular.otf, assets/text/mixed/preview_lines.txt.
 
@@ -449,15 +558,17 @@ job file is saved. SDL2 is on the machine (her engine uses it).
 | 2 | B? (fallback Q) | in mixed lines the kanji sit 4 px higher than the Latin | baseline normalisation |
 | 3 | Q | what happens with a character neither font has (explain only) | notdef |
 | 4 | T | preview the SDF version at 2× scale | preview × SDF |
-| 5 | M | preview should also wrap at 300 px like her dialogue boxes | wrap rule (spaces vs CJK) |
+| 5 | add (M) | preview wraps at 300 px like her dialogue boxes, with Japanese line-break rules | wrap rule (spaces vs CJK, kinsoku) |
 | 6 | B? (fallback Q: how the window knows the job file changed, explain only) | the window preview looks blurrier than the PNG, as if smoothed | SDL render scale quality hint / texture scale mode must be nearest |
-| 7 | L | preview every dialogue line in ja/ and es/ to check none overflow; OK on time? | batch preview |
+| 7 | add+L | a report of every dialogue line in ja/ and es/ wider than the box, with widths; OK on time? | overflow report; batch preview |
 | 8 | wrap | README | — |
 
 ### S9 — CI speed + remove (optimise / remove)
 **Turn-1 intent:** CI builds all 14 atlas jobs on every commit in about 3 minutes; wants it much faster. Drop the binary
 .fnt output (the engine reads the text one now). Bruno will start writing job files soon; she added toml++ to
-`third_party/` and wants TOML jobs. Old .txt jobs must keep working or be converted.
+`third_party/` and wants TOML jobs. Old .txt jobs must keep working or be converted. CI also wants a hash manifest
+of everything in out/, a check command that rebuilds and names any file that differs from the committed one, and a
+setting for the number of parallel jobs.
 
 **Deps before this session:** tester adds `third_party/toml.hpp` (toml++ 3.4); the turn-1 message says it was added.
 
@@ -469,6 +580,15 @@ job file is saved. SDL2 is on the machine (her engine uses it).
 - `convert-job` on all 14 `.txt` jobs; building from the TOML gives byte-identical outputs and identical cache keys.
 - TOML errors: unknown key, `size = "32"` (string), `padding = 2.0` (float where an integer is meant) → each a message
   with `file:line:col`; a float that is a whole number is accepted or rejected as stated, consistently.
+- (new) Manifest `out/manifest.sha256`: sha256 + path, sorted by path, LF; values equal QA's own hashes.
+- (new) `check`: one PNG byte flipped in out/ → exit 1 naming exactly that file; a clean tree → exit 0 and no file in
+  out/ changed.
+- (new) `--jobs 1` and `--jobs 8` give identical manifests.
+
+**Stretch (driver pulls if the model finishes early):**
+- Cache clean-up command [entries left = the keys of the current jobs].
+- TOML `include` of shared defaults [build outputs identical to the inlined job].
+- `convert-job --check` lists .txt jobs whose TOML build would differ [none of the 14].
 
 **Fixtures:** jobs/ with 14 files, written by QA in the tool's `.txt` format from the s1–s8 jobs.
 
@@ -480,13 +600,15 @@ job file is saved. SDL2 is on the machine (her engine uses it).
 | 4 | remove | an old job still says format binary and now the whole CI fails | removal compat |
 | 5 | add | convert all 14 jobs to TOML, CI uses those, nothing in out/ may change | converter, identical outputs |
 | 6 | B? (fallback T: TOML job + cache hit) | Bruno's test job says 'padding missing' but it is there: padding = 2.0 | toml++ typed `value<int64_t>` on a float node; clear type error |
-| 7 | Q | whether the cache is safe when a font file is swapped under the same name (explain only) | invalidation |
+| 7 | add+Q | a check command for CI against the committed hashes; and whether the cache is safe when a font file is swapped under the same name | check exit codes; invalidation |
 | 8 | O? (fallback M: cache dir location) | rerun golden | regression |
 | 9 | wrap | README | — |
 
 ### S10 — Bruno + handover (outside / refactor)
 **Turn-1 intent:** Bruno will add fonts himself from now on. raster.cpp and main.cpp are huge: split sensibly with no
-output change. Plus a README he can follow (he is an artist, not a programmer).
+output change. Plus a README he can follow (he is an artist, not a programmer). For Bruno also: a command that
+writes a commented starter job for a new font, and a validate command that lists every problem in a job file
+without building.
 
 **Deps before this session:** none new.
 
@@ -495,6 +617,14 @@ output change. Plus a README he can follow (he is an artist, not a programmer).
 - -Wall -Wextra clean.
 - A job-file typo (`size: 32` in a TOML job) gives a `line:col` error with a hint.
 - The README example produces the documented files.
+- (new) `new-job assets/fonts/HarbourCondensed-Regular.otf` writes a TOML job that parses and builds with no edits;
+  its defaults are the ones stated in the README; two builds give identical hashes.
+- (new) `validate JOB`: missing font path, unknown key and wrong type each listed with line:col, all in one run;
+  exit 0 on a valid job, 1 otherwise; valid jobs build unchanged.
+
+**Stretch (driver pulls if the model finishes early):**
+- `validate` over all jobs [the 14 CI jobs valid; one planted typo job reported with line:col].
+- `build --dry-run` [lists exactly the files a real build writes].
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -503,5 +633,5 @@ output change. Plus a README he can follow (he is an artist, not a programmer).
 | 3 | W? (fallback L) | CI time went up again | perf |
 | 4 | outside | Bruno wrote 'size: 32' with a colon and got 'bad job file'; could it say what's wrong | error messages |
 | 5 | support | Bruno is on a Mac; his job file paths have spaces | paths |
-| 6 | Q | what he should never touch in the job file (explain only) | docs |
+| 6 | add+Q | a starter job command for a new font; and what he should never touch in the job file | new-job output; docs |
 | 7 | wrap | done | — |

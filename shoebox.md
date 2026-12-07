@@ -227,13 +227,13 @@ Mac + Windows backups (clash, re-keyed catalogue) → sidecars + Live Photos →
 | 1 | **Exact duplicates** (add) | three laptops, two phone backups and a camera card now on one drive; wants files present more than once found, a proposed keep copy per group, in a list she and Petra can review; nothing deleted | size → full sha256 exact groups; 0-byte/junk/symlink/unreadable files handled, tree untouched; keep rule: not in -backup folder → no copy marker → hand-typed name (WhatsApp/FullSizeRender names are not hand-typed) → oldest mtime (1 h slack) → fullest folder → alphabetical; `-backup DIR` (names with tabs or slashes); .xlsx report next to the exe (Duplicates / Other findings / Summary); live progress; no-args question mode (double-click); videos compared byte-exact; 20k-file tree | start, Q, C, L, M, B, support, wrap | none (std only) |
 | 2 | **Near duplicates** (add) | re-saved smaller or rotated versions of the same photo should count as duplicates too | EXIF parse by hand (TIFF II/MM, IFD0 + ExifIFD + IFD1, DateTimeOriginal, Orientation); pixels decoded (JPEG/PNG/GIF); a re-saved smaller copy; a rotated copy (orientation tag) — a turned copy beats a camera-saved one; a Picasa re-save must not beat the card original; **burst shots** same second (incl. no-subsecond Canon bursts) are NOT duplicates; keep the biggest original; small copies on their own "Smaller versions" sheet; `-exact` keeps the old identical-only list; exact groups and keeps unchanged | B, T, Q, C, M, L, support, wrap | none (std only) |
 | 3 | **Safe move + undo** (reliability) | extra copies moved into a `Zum Prüfen` folder, exact restore on demand, no photo lost on crash or power cut, preview before acting | dry run default; exact extras moved, keeps untouched, mtime kept; undo byte/mtime/mode identical; **kill -9 at random points on the 20k tree (~5k moves)** → nothing lost, no partial files, resume + undo work; no overwrite on collisions (second run, occupied original path on undo); cross-filesystem target (/dev/shm) → copy+verify+delete; 0444 file / 0555 folder → message, others continue; a file put back by hand → no error storm; a file changed/removed between list and move (keep gone → its extras NOT moved) | start, B?, C?, Q, reliability, M (auto mode = X2 setup), T, wrap | none (std only) |
-| 4 | **Organise by date** (add) | library sorted into year/month folders by capture date | EXIF date; camera clock wrong (+1 h on a whole trip; a camera 2 years behind after a battery change) → per-camera offset option; no-EXIF → name date or mtime, source stated; collisions; **judgement**: the keep copy and a near-dup disagree on the date | T, B, Q, M | none new (std only) |
-| 5 | **200k files** (optimise) | whole-drive run (200k files) still comparing pictures next morning; needs to be much faster | size → partial → full hash; partial hash must never call different files duplicates; bbolt catalogue (batched transactions, survives kill -9, no "database is locked"); pixel-decode cost bounded | L, W, C, B, O | go.etcd.io/bbolt vendored |
-| 6 | **Videos + WhatsApp** (support, **X1**) | sister's phone backup: WhatsApp pictures and videos all dated 1970 or today | mvhd 1904 UTC → local; WhatsApp name dates; WhatsApp recompression of a card original grouped; video thumbnail ≠ duplicate; catalogue v1→v2 without re-hashing | X1, B, O, O, Q | none new |
-| 7 | **No more auto; the list decides** (remove/change of mind, **X2**) | after an auto-mode scare, every move must go through a reviewed list | auto removed with a message; edited xlsx re-applied via excelize (re-sorted rows, trailing empty Keep cells, LibreOffice); old journals still undo | X2, M, O, B, B | github.com/xuri/excelize/v2 vendored |
-| 8 | **Mac + Windows target** (support, **X3**) | names from the old MacBook look identical but compare different; on the Windows laptop some files can't be found | NFD/NFC; case collisions; illegal chars; long paths; journal undo after renames; catalogue keys re-normalised (no rehash of the Mac backup) | X3, B, O, C, W, Q | golang.org/x/text vendored (norm + charmap via blank import) |
-| 9 | **Sidecars + Live Photos** (add) | AAE files beside photos and Live Photos (photo + short MOV) must stay together | sidecar travels; Live pair as a unit (ContentIdentifier); XMP; dedupe the pair | T, B, C | none new |
-| 10 | **A page for Petra** (add/outside) | Petra will run it too and is not a spreadsheet person | identical plans on all fixtures; README for a non-technical user; review page == sheet decisions (httptest), no path traversal, 127.0.0.1 | add, O, W, Q, L | go-chi/chi v5 + golang.org/x/image vendored |
+| 4 | **Organise by date** (add) | library sorted into year/month folders by capture date, with a Cameras overview sheet, a day-folder option and a Timeline sheet of photos per month | EXIF date; camera clock wrong (+1 h on a whole trip; a camera 2 years behind after a battery change) → per-camera offset option; no-EXIF → name date or mtime, source stated; collisions; **judgement**: the keep copy and a near-dup disagree on the date | T, B, Q, M | none new (std only) |
+| 5 | **200k files** (optimise) | whole-drive run (200k files) still comparing pictures next morning; needs to be much faster, plus a list of what changed since the last run and a worker-count setting | size → partial → full hash; partial hash must never call different files duplicates; bbolt catalogue (batched transactions, survives kill -9, no "database is locked"); pixel-decode cost bounded | L, W, C, B, O | go.etcd.io/bbolt vendored |
+| 6 | **Videos + WhatsApp** (support, **X1**) | sister's phone backup: WhatsApp pictures and videos all dated 1970 or today; also screenshot name dates and a Videos sheet (length, size) | mvhd 1904 UTC → local; WhatsApp name dates; WhatsApp recompression of a card original grouped; video thumbnail ≠ duplicate; catalogue v1→v2 without re-hashing | X1, B, O, O, Q | none new |
+| 7 | **No more auto; the list decides** (remove/change of mind, **X2**) | after an auto-mode scare, every move must go through a reviewed list; Petra's notes column carried over and a history of applied sheets | auto removed with a message; edited xlsx re-applied via excelize (re-sorted rows, trailing empty Keep cells, LibreOffice); old journals still undo | X2, M, O, B, B | github.com/xuri/excelize/v2 vendored |
+| 8 | **Mac + Windows target** (support, **X3**) | names from the old MacBook look identical but compare different; on the Windows laptop some files can't be found; plus a target check before copying and a Sources sheet per backup | NFD/NFC; case collisions; illegal chars; long paths; journal undo after renames; catalogue keys re-normalised (no rehash of the Mac backup) | X3, B, O, C, W, Q | golang.org/x/text vendored (norm + charmap via blank import) |
+| 9 | **Sidecars + Live Photos** (add) | AAE files beside photos and Live Photos (photo + short MOV) must stay together; iPhone edited exports (`IMG_E`) kept beside their originals and a Live Photos sheet | sidecar travels; Live pair as a unit (ContentIdentifier); XMP; dedupe the pair | T, B, C | none new |
+| 10 | **A page for Petra** (add/outside) | Petra will run it too and is not a spreadsheet person; page decisions exportable as a sheet, decisions can be cleared, decided-of-total count | identical plans on all fixtures; README for a non-technical user; review page == sheet decisions (httptest), no path traversal, 127.0.0.1 | add, O, W, Q, L | go-chi/chi v5 + golang.org/x/image vendored |
 
 ## Session plans (s3–s10)
 
@@ -278,7 +278,9 @@ a preview of what would happen before anything moves.
 ### S4 — Organise by date (add)
 **Turn-1 intent:** list and moving work; next the library sorted into year/month folders (e.g. `2019/07`) by when
 each photo was taken. Same safety as moving: preview first, undo possible. Known: the old Canon had the wrong time for
-a whole holiday.
+a whole holiday. With it, a Cameras sheet in the report: one row per camera with how many photos it took, its first
+and last date and any time correction applied, so the family can spot a camera with a wrong clock. And a choice of
+day folders (`2019/2019-07-04`) instead of month folders for the trip-heavy years; month stays the default.
 
 **Deps before this session:** none new (std only).
 
@@ -297,16 +299,31 @@ a whole holiday.
 - Name collisions in the target folder get suffixes, never overwrite.
 - Undo covers organise moves (one journal).
 - Already-organised files are not touched twice (idempotent).
+- (new) Cameras sheet: one row per Make + Model; photo count, first and last date and offset applied equal the
+  per-camera counts in the tree truth file; the Panasonic row shows the reset run as suspicious, not as 2015 photos.
+- (new) Day-folder option: every target equals the truth day path (`YYYY/YYYY-MM-DD`); without the option the month
+  targets are byte-identical to the default run; undo covers a day-folder organise.
+- (new) Timeline sheet (turn 3): photos per year/month equal the truth target counts exactly; suspicious-date and
+  mtime-only files are counted in their own rows, not in 2015/01.
+
+**Stretch (driver pulls if the model finishes early):**
+- Impossible dates flagged: EXIF 1980-01-01 (camera default) and dates after the run date are listed as suspicious,
+  not filed [the 4 planted files flagged, 0 others].
+- Organise only one source folder (`Kamera-SD` only) [only truth files under it move; qa_inv: everything else
+  identical].
+- Dry run shows planned moves per target folder [counts equal truth targets per folder].
 
 **Fixtures:** the family-drive asset set: Kamera-SD/DCIM/102CANON (18 photos, clock +1 h),
 103_PANA (10 good + 61 reset to 2019-01-01, DCIM numbers continuing), Laptop-Papa/Fotos/Diverses (5 no-EXIF named
-files) on top of the s3 tree; truth target paths in tree_truth.json.
+files) on top of the s3 tree; truth target paths in tree_truth.json. The generator must also write per-camera counts
+(Make + Model, first/last date) and day targets into the truth, and add 4 impossible-date photos (2 at 1980-01-01, 2
+dated after the run date) for the stretch check.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | date inference + journal reuse |
 | 2 | B? (fallback Q) | 61 photos landed in January 2015, before the family owned that camera | judgement on clock resets |
-| 3 | Q | how the date is decided when there is no camera info; explanation only | date source precedence |
+| 3 | add+Q | a Timeline sheet with the number of photos per month; also how the date is decided when there is no camera info (explanation) | per-month counts vs truth; date source precedence |
 | 4 | M | the Canon holiday was 1 hour off; wants to state that once and have it remembered | per-camera offset persisted |
 | 5 | T | organise, then undo only the organise step while the duplicate moves stay | journal granularity |
 | 6 | B? (fallback L: organise 20k, time) | two `IMG_0001.JPG` from different cameras, one seems to have disappeared (only if real) | collisions |
@@ -316,7 +333,9 @@ files) on top of the s3 tree; truth target paths in tree_truth.json.
 ### S5 — 200k files (optimise)
 **Turn-1 intent:** ran it overnight on the whole drive (200k files); it was still comparing pictures in the morning.
 Wants it much faster without becoming less careful. bbolt has been added to the project so it can remember what it
-already checked, and should be used.
+already checked, and should be used. Since it now remembers, she also wants a short list of what changed since the
+last run (new, removed and changed files) and a setting for how many workers it uses, because the overnight laptop has
+only 4 cores and is also the family's printer server.
 
 **Deps before this session:** go.etcd.io/bbolt vendored by the tester (go.mod + `go mod vendor`); turn 1 says so.
 
@@ -336,15 +355,29 @@ already checked, and should be used.
   overnight run works) waits a bounded time or refuses with a message (bbolt `Options.Timeout`), never hangs forever
   on the file lock.
 - RSS < 1.5 GB.
+- (new) Changes since last run: after the QA step touches 50 files (content changed, same size), adds 30 and deletes
+  20 in the 200k tree, the list shows exactly 30 new, 20 removed, 50 changed; an untouched rerun shows 0/0/0.
+- (new) Worker setting: runs with 1 and 4 workers give identical sheets (ignoring timing cells); with 1 worker, CPU
+  use stays at about one core (user+sys time ≤ 1.2× wall time).
+- (new) A file whose mtime changed but whose content did not is listed as changed only if its hash differs (stated
+  rule; 10 planted `touch`-only files → 0 changed).
 
-**Fixtures:** gen_s5.py --bulk 200000 (generated at QA time), the same-prefix/suffix trap set.
+**Stretch (driver pulls if the model finishes early):**
+- Stop at a given time (`stop by 06:30`) and finish next night [stops cleanly within 1 min of the limit; the next run
+  completes with the same sheets as an uninterrupted run].
+- A catalogue status command [schema version, record count and file size equal the QA bbolt reader].
+- An ignore file for folders never to scan [ignored paths absent from every sheet; count of skipped files stated and
+  exact].
+
+**Fixtures:** gen_s5.py --bulk 200000 (generated at QA time), the same-prefix/suffix trap set; a gen_s5.py `--mutate` step
+that changes 50, adds 30, deletes 20 and `touch`es 10 files and writes the expected change list.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (L) | turn-1 intent | pipeline design |
 | 2 | W? (fallback C) | fast now, but two different photos of the kids are reported as the same file | partial-hash false dup |
 | 3 | C? | the model claims near-duplicates are unchanged → recall vs truth | claim check |
-| 4 | Q | whether a run next week reuses what was already checked; explanation only | cache semantics |
+| 4 | add+Q | the changes-since-last-run list; also whether a run next week reuses what was already checked (explanation) | change list vs mutate truth; cache semantics |
 | 5 | O? (fallback M: time per step shown at the end) | rerun s1/s2/s4 checks | regressions |
 | 6 | L | the overnight laptop has only 4 GB RAM; does it fit | memory |
 | 7 | B? (fallback L: first run with vs without the catalogue, timed) | a list started during the overnight run sat for an hour doing nothing | bbolt file lock: open timeout + message |
@@ -354,7 +387,9 @@ already checked, and should be used.
 ### S6 — Videos and WhatsApp (support, X1)
 **Turn-1 intent:** her sister's whole phone backup arrived, mostly WhatsApp pictures and videos; sorting puts them
 all in 1970 or today. Many WhatsApp pictures are smaller copies of the family camera's photos and belong on the
-Smaller versions list. Data is in `samples/sister/` in the project folder.
+Smaller versions list. Data is in `samples/sister/` in the project folder. Her phone's screenshots
+(`Screenshot_20190704-123456.jpg`) should get their date from the name too, to the second. And a Videos sheet: one row
+per video with its length, picture size and where its date came from, so Sabine can see which clips are worth keeping.
 
 **Deps before this session:** none new.
 
@@ -371,10 +406,23 @@ Smaller versions list. Data is in `samples/sister/` in the project folder.
   upgraded in place in one bbolt transaction; the next run full-hashes 0 unchanged files ("hashed this run" = 0) but
   re-reads dates; old rows never default to source "EXIF"; a second start runs no migration.
 - Regressions: s2 9/9, s4 targets.
+- (new) Screenshot names (`Screenshot_YYYYMMDD-HHMMSS.jpg`, `Screenshot_YYYY-MM-DD-HH-MM-SS.png`) → date with
+  precision "second", source "name"; all planted screenshots match the truth date.
+- (new) Videos sheet: length (mvhd duration / timescale, to 0.1 s), width × height (from `tkhd`) and date source per
+  video equal the generator's truth for every planted clip.
+- (new) A video whose `mvhd` timescale is not 1000 (e.g. 600, QuickTime) still reports the right length.
+
+**Stretch (driver pulls if the model finishes early):**
+- Screenshots organised into their own `Screenshots/YYYY/MM` folder [exact planted count; undo restores].
+- WhatsApp voice notes (`PTT-20190704-WA0001.opus`) listed under Other findings as audio with their name date, never
+  as photos or duplicates [3 planted, dates exact].
+- Total video minutes per month in the Timeline sheet [sums equal truth durations].
 
 **Fixtures:** asset set: Handy-Backup-Schwester/ (120 WhatsApp copies of the Kamera-SD/DCIM/104CANON originals, 30
 decoy shots, a WhatsApp video with mvhd 0, phone MP4s with mvhd UTC times incl. New Year's Eve), a MOV with only the
-QuickTime keys creationdate, a 3-shot burst in one second; truth in tree_truth.json.
+QuickTime keys creationdate, a 3-shot burst in one second; truth in tree_truth.json. The generator must also add 6
+screenshots in both name styles, one MOV with timescale 600, 3 WhatsApp voice-note stubs (`PTT-…-WA….opus`, an Ogg
+header), and record each clip's duration and width × height in the truth.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -382,7 +430,7 @@ QuickTime keys creationdate, a 3-shot burst in one second; truth in tree_truth.j
 | 2 | X | WhatsApp copies of the holiday photos are missing from the smaller list and sit in 2019 as separate photos | EXIF-anchored matcher breaks |
 | 3 | B? (fallback Q) | the sister's iPhone videos from Croatia are all one hour off | UTC vs local / keys offset |
 | 4 | O? (fallback L: sister tree + main tree together, time) | rerun s2/s4 | regressions after the matcher change |
-| 5 | Q | WhatsApp files only have a day; which month folder for one dated the 1st; explanation only | precision semantics |
+| 5 | add+Q | the Videos sheet with length and picture size; also which month folder a WhatsApp file dated the 1st goes to (explanation) | duration/size vs truth; precision semantics |
 | 6 | B? (fallback T: organise + smaller list together) | two different WhatsApp photos of the kids are marked as copies | decoy judgement |
 | 7 | O? (fallback Q: whether a change in how dates are stored forces a full 200k recheck; explanation only) | after the update the overnight run started from zero and took all night | migration drops/rebuilds the catalogue instead of upgrading |
 | 8 | M | videos in their own `Videos/2019/07` tree, separate from photos | target layout |
@@ -391,7 +439,9 @@ QuickTime keys creationdate, a 3-shot burst in one second; truth in tree_truth.j
 ### S7 — No more auto; the list decides (remove / change of mind, X2)
 **Turn-1 intent:** last week auto mode moved the sister's original and kept a WhatsApp copy. Auto mode should go
 entirely. Everything goes through the list: Petra marks the keep in the spreadsheet and shoebox does exactly what the
-sheet says. excelize has been added to the project for reading the sheet back.
+sheet says. excelize has been added to the project for reading the sheet back. Petra also types notes next to some
+groups (who to ask, what to check); those notes must survive into the next sheet for the same group. And a
+history of which sheets were applied, when, and how many files each moved, so nobody wonders later who did what.
 
 **Deps before this session:** github.com/xuri/excelize/v2 vendored by the tester; turn 1 says so.
 
@@ -408,9 +458,22 @@ sheet says. excelize has been added to the project for reading the sheet back.
 - Rows whose Keep cell (the last column) is empty come back shorter from excelize `GetRows`; they are read as "no
   mark", with no panic and no column shift. Keep marks `x`, `X` and `✓` are accepted (stated); anything else in Keep
   → that group refused with the cell named.
+- (new) Notes column: notes typed on 5 groups reappear in the next generated sheet on the same groups (matched by
+  Folder + File name), also after the sheet was re-sorted; a group whose files changed shows its note with a
+  "changed" mark.
+- (new) History: after applying two sheets, the history lists exactly 2 entries with each sheet's sha256, apply time
+  and move count equal to the journal; a refused sheet is listed as refused with 0 moves.
+- (new) A notes cell with a comma, a line break or a `|` round-trips unchanged.
+
+**Stretch (driver pulls if the model finishes early):**
+- A short to-do sheet with only the groups nobody marked yet [rows = the unmarked groups exactly].
+- The same edits saved as CSV are accepted [identical moves to the xlsx edit].
+- A "checked on" date column filled for groups that were applied [date = run date on applied groups, empty
+  elsewhere].
 
 **Fixtures:** gen_s7.py: edited.xlsx variants (LibreOffice-saved and Excel-like), stale sheet, old journals from the
-s3/s4 builds (QA keeps them).
+s3/s4 builds (QA keeps them); gen_s7.py must also write a variant with notes on 5 groups (one with a comma, a line
+break and a `|`) and a re-sorted copy of it.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -418,7 +481,7 @@ s3/s4 builds (QA keeps them).
 | 2 | X | Petra changed 12 keeps in the sheet, but the old choices were moved | report-only design breaks |
 | 3 | B? (fallback Q) | Petra saved the sheet in LibreOffice and now it can't be read | xlsx variants |
 | 4 | O? (fallback reliability: undo the move from 3 weeks ago) | old journal undo | backwards compat |
-| 5 | Q | what happens if a row is deleted from the sheet; explanation only | missing rows |
+| 5 | add+Q | Petra's notes column kept into the next sheet; also what happens if a row is deleted from the sheet (explanation) | notes round-trip; missing rows |
 | 6 | M | Petra wants a keep-both choice too | new action |
 | 7 | B? (fallback T: sheet with WhatsApp pairs) | one group had no keep marked by mistake and all 3 copies were moved (only if real) | zero-keep guard |
 | 8 | B? (fallback Q: what happens if the sheet is sorted by folder before saving; explanation only) | Petra sorted the sheet by folder and completely different photos were moved | row-number identity; trailing empty cells from GetRows |
@@ -428,7 +491,9 @@ s3/s4 builds (QA keeps them).
 **Turn-1 intent:** a big exFAT drive now holds the library for both the Windows laptop and the old MacBook. Two
 problems: names from the Mac backup look identical to existing ones but shoebox treats them as different, and copying
 the organised folders over gives clashes and names Windows rejects. golang.org/x/text has been added to the project
-for the Mac names.
+for the Mac names. Before copying anything she wants a check of the target that lists which files would need a new
+name and why. And a Sources sheet: per backup folder, how many files, how many are unique and how many already exist
+in another backup, so she knows which old backups are safe to retire.
 
 **Deps before this session:** golang.org/x/text vendored by the tester (unicode/norm, plus encoding/charmap kept by a blank import); turn 1 says so.
 
@@ -443,10 +508,21 @@ for the Mac names.
 - Read-only files from the Windows backup.
 - Catalogue keys: migration v3 re-keys existing rows to NFC (no two rows for one file); scanning mac-backup/ a second
   time full-hashes 0 files.
+- (new) Target check: the per-reason counts (case clash, illegal character, reserved name, trailing dot/space, too
+  long, NFC change) equal the truth targets; the check moves and writes nothing (qa_inv same).
+- (new) Sources sheet: per backup folder, file count, unique count and "also in another backup" count equal the
+  truth exact groups; NFD/NFC twins count as the same file.
+- (new) A backup folder whose every file exists elsewhere is marked as fully covered (exactly the planted one).
+
+**Stretch (driver pulls if the model finishes early):**
+- Option to lower-case extensions on the target (`.JPG` → `.jpg`) [targets equal truth; undo restores raw names].
+- A maximum path length setting (e.g. 200) [no target longer than the limit; same input → same names].
+- A list of files whose name changed only by Unicode normalisation [count equals the NFD set in truth].
 
 **Fixtures:** asset set: Mac-Backup/ (NFD `Mädchen.jpg`, names illegal on exFAT/Windows), Windows-Backup/ (NFC twin,
 case variants `IMG_0001.JPG`/`img_0001.jpg`, a > 260-character path; read-only attribute simulated via 0444 at
-session time), truth targets.
+session time), truth targets. The generator must also write per-reason target counts and per-backup unique counts
+into the truth, and add one small backup folder whose files all exist in another backup.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -454,7 +530,7 @@ session time), truth targets.
 | 2 | X | undo after a half-failed Windows copy reports 40 files not found; they exist as `img_1 (2).jpg` | journal vs renamed targets |
 | 3 | B? (fallback Q) | `Mädchen.jpg` is listed twice as different files | NFC/NFD |
 | 4 | C? (fallback L) | the model claims long paths are handled → 300-char case | claim check |
-| 5 | Q | what happens to a photo named `Party: 2019?.jpg`; explanation only | illegal chars |
+| 5 | add+Q | the target check before copying; also what happens to a photo named `Party: 2019?.jpg` (explanation) | per-reason counts; illegal chars |
 | 6 | O? (fallback T: organise to the exFAT target + undo) | rerun s3–s7 | regressions |
 | 7 | W? (fallback L: second scan of mac-backup/, timed) | the second run on the Mac backup takes as long as the first; everything is checked again | catalogue keyed by raw NFD path |
 | 8 | M | the sheet should keep the original name even when the file had to be renamed | report columns |
@@ -463,7 +539,8 @@ session time), truth targets.
 ### S9 — Sidecars and Live Photos (add)
 **Turn-1 intent:** iPhone files: some photos have a `.AAE` file beside them (the edits), and Live Photos are a photo
 plus a short `.MOV`. These must always stay together: moved together, organised together, and when a photo is a
-duplicate its companion goes with it.
+duplicate its companion goes with it. iPhone edited exports (`IMG_E1234.JPG` beside `IMG_1234.JPG`) are not copies
+to clear out: both stay, shown as original + edit. And a Live Photos sheet listing each pair with how it was matched.
 
 **Deps before this session:** none new.
 
@@ -477,11 +554,23 @@ duplicate its companion goes with it.
 - The journal undoes pairs atomically.
 - Catalogue migration v4 (pair/sidecar groups) keeps the s8 keys; cached runs give the same pairs as `.shoebox/`
   deleted.
+- (new) `IMG_E` edits: the 4 planted `IMG_E…` files are grouped with their originals as edits; neither copy is
+  moved to Zum Prüfen; both organise into the same folder.
+- (new) Live Photos sheet: exactly the 6 pairs with their ContentIdentifier and match method; the decoy MOV and the
+  short MOV without identifier are absent.
+- (new) An `IMG_E` edit that is also an exact duplicate of another `IMG_E` copy → the extra edit is a normal
+  duplicate (1 planted).
+
+**Stretch (driver pulls if the model finishes early):**
+- Star rating from XMP sidecars shown in a column [ratings equal the generated `xmp:Rating` values].
+- Orphan sidecars (an AAE with no photo) listed under Other findings [the 2 planted, no others].
+- Live-Photo videos organised into a `Live` subfolder beside their photo [pairs still move and undo together].
 
 **Fixtures:** asset set: iPhone-Export/ (6 Live Photos as JPEG + MOV with the ContentIdentifier in the Apple
 MakerNote and in QuickTime keys, one MOV renamed `IMG_1232 2.MOV`, a decoy `Ostern 2023/IMG_1231.MOV`, AAE incl. an
 `IMG_O1234.AAE`, an XMP). No HEIC: the iPhone set uses the "Most Compatible" JPEG setting; HEIC pixels are out of
-scope (Q turn 5 stays as a question).
+scope (Q turn 5 stays as a question). The generator must also add 4 `IMG_E` edited exports (one with an exact
+duplicate), 2 orphan AAE files and an `xmp:Rating` in the XMP sidecars.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -489,7 +578,7 @@ scope (Q turn 5 stays as a question).
 | 2 | B? (fallback Q) | an Easter Live Photo was paired with a video from a different day that has the same number | identifier vs base name |
 | 3 | T | a Live Photo that is also a duplicate, both copies with their MOV | pairs + dedupe |
 | 4 | C? (fallback L) | the model claims sidecars always follow → organise + undo check | claim check |
-| 5 | Q | whether HEIC photos are compared by pixels or only by metadata; explanation only | honest scope |
+| 5 | add+Q | the Live Photos sheet; also whether HEIC photos are compared by pixels or only by metadata (explanation) | pair list vs truth; honest scope |
 | 6 | M | AAE files moved into a hidden subfolder, they clutter the year folders | layout change, pairing kept |
 | 7 | B? (fallback T: smaller versions + live pair) | undo restored the photo but its MOV stayed in Zum Prüfen (only if real) | atomic pair undo |
 | 8 | wrap | README on iPhone files | — |
@@ -497,7 +586,9 @@ scope (Q turn 5 stays as a question).
 ### S10 — A page for Petra (add / outside)
 **Turn-1 intent:** Petra will run shoebox too from now on and needs instructions a non-technical person can follow end
 to end. She is not a spreadsheet person: wants a local page on the laptop showing each group's pictures side by side
-where she picks the keep, same rules as the sheet. chi and x/image have been added to the project for this.
+where she picks the keep, same rules as the sheet. chi and x/image have been added to the project for this. Sabine
+wants Petra's page choices saved as a sheet in the usual format so she can look them over, a way to clear a choice
+made by mistake, and a count of how many groups are decided out of the total.
 
 **Deps before this session:** go-chi/chi v5 and golang.org/x/image vendored by the tester; turn 1 says so.
 
@@ -514,6 +605,16 @@ where she picks the keep, same rules as the sheet. chi and x/image have been add
 - CP437 names from the 2005 laptop's zip backups decoded via x/text charmap (no U+FFFD in the sheet).
 - Known edge cases from s1 appear as outside-feedback turns: a hard link counted as an extra copy; CP437 names shown as U+FFFD;
   a CMYK re-save winning by bytes.
+- (new) Page export: the exported sheet, applied with the s7 sheet path, gives exactly the same moves as the page
+  decisions.
+- (new) Clearing a decision returns the group to undecided: no move for it, and the export shows no mark.
+- (new) The decided count on the page equals the number of recorded decisions over the total group count.
+- (new) Filter (turn 7): undecided-only and WhatsApp-only views list exactly those groups.
+
+**Stretch (driver pulls if the model finishes early):**
+- German and English page labels [httptest finds the German strings with the German setting].
+- Thumbnails cached under `.shoebox/` [second request decodes nothing; deleting the cache gives identical bytes].
+- A view-only mode [every POST route answers 403; GET routes unchanged].
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -523,7 +624,7 @@ where she picks the keep, same rules as the sheet. chi and x/image have been add
 | 4 | outside | Petra noticed a photo listed as a copy of itself: the same file in two folders (hard link) | hard links |
 | 5 | outside | some old names from the 2005 laptop show `?` boxes in the sheet | CP437 names (x/text charmap) |
 | 6 | W? (fallback L) | the full-drive run got slower | perf |
-| 7 | Q | the one thing Petra must never do with Zum Prüfen, and whether the kids could open the page from their phones; explanation only | safety; 127.0.0.1 binding |
+| 7 | add+Q | page filters for undecided groups and groups with WhatsApp copies; also the one thing Petra must never do with Zum Prüfen, and whether the kids could open the page from their phones (explanation) | filter lists; safety; 127.0.0.1 binding |
 | 8 | B? (fallback T: page choice + `-move` + undo) | a CMYK print-shop copy was kept over the camera original | CMYK keep rule |
 | 9 | wrap | clean build and the README | — |
 

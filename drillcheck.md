@@ -181,11 +181,11 @@ revisions in one change list, and runs in the colleague's Windows build script w
 | 4 | **Panelisation I — tooling and layout** (add / refactor) | fab wants tooling holes on the rails and every other copy flipped | tooling holes (+ fiducials, later dropped on fab feedback), rails 4/3 with clear edge wording and consistent on-edge handling, checkerboard flip, board_across/board_up columns, `panel … metric` mm output for the inch board, refactor into excellon.cpp/tests.cpp with byte-identical output, missing gap is an error | gen_s3.py P2/P3/P4/P5 truth; golden battery s4/qa/golden.sh | start, B?, Q, M, T, refactor, wrap | none (std only) |
 | 5 | **Panelisation II — tabs and mouse bites** (add) | fab wants breakaway tabs with mouse bites instead of a solid frame | `tabs` (5 mm, 2 per facing side, 5×0.5 NPTH bites @0.8, rows on both boards); tabs slide past the notch (judgement); avoid holes near the edge, with warnings; `inset 0.25`, then back to default; `skip left` for the USB end; runnable examples/sensor-node-panel.drillcheck; all 6 configs exact | gen_s5.py + panelgeo.py + s5truth.json (s5a pwr-node); checker s5/qa/tabs.py | start, B?, C?, Q, M, T, wrap; follow-up pool: V-score, 3 tabs on long sides, inch gap-0 −0.001 overlap | none (std only) |
 | 6 | **Big panels + V-score** (optimise/add) | 10×10 gateway panel (500 holes each) and the 6-layer copper check are slow; fab says V-score is cheaper than tabs for square boards | baseline first: if 50k-hole check < 5 s already, emphasis on copper 200k flashes + V-score; truth counts identical to O(n²) reference; < 5 s / < 500 MB; V-score lines: straight full-panel cuts only between boards with aligned edges, refused for the notched th-node (judgement), 0.4 mm copper/hole keep-out from score line (holes within → findings), jump-scoring not supported → said | gen_s6.py: 10×10 gateway (50k holes), 6-layer copper 200k flashes, v-score configs | start, L, W?, C?, Q, M, T, wrap | none (std only) |
-| 7 | **The fab's drill list** (support/change, **X1**) | fab capability sheet arrived: drill list, +0.1 plating allowance on plated holes, max 8 sizes before surcharge, aspect ratio 8:1 at 1.6 mm | finished→drill per file (KiCad X2 attribute vs Altium drill-size header; old file unknown → asks/assumes, stated); annular ring re-derived (0.15→0.10 fails 0.125); hole gaps re-derived; map to next tool in list (0.35→0.40 drill, 0.33 finished → 0.45? stated rounding), sizes between list entries; NPTH no allowance; slots allowance on width only; aspect ratio 0.8 mm board vs 1.6; "merge to ≤8 sizes" suggestion (which to merge: minimal total enlargement, never shrink); tests moved to doctest, ≥ old test count, `ctest` reports per test case | assets: PCBFab Nord capability sheet (copied to boards/s7/), sensor-node rev C (KiCad X2), contractor LoRa-Bridge (Altium inch, `;HOLESIZE=DRILL`), Stefan's relay.drl (no size info), gateway-io (10 sizes, merge-to-8 truth) | start (+refactor), X, B?, Q, M, T, C?, C?, wrap | doctest (`third_party/doctest.h`) |
-| 8 | **Copper vs edge and NPTH** (add, **X3**) | fab bounced the sensor board again: inner-layer copper too close to the edge, copper ring around a non-plated mounting hole | copper regions G36/G37 with arcs, pours; distance copper→outline/cut-out ≥ 0.3 (outer) / 0.5 (inner); NPTH pull-back ring ≥ 0.25; edge-connector fingers flagged region allowed (by X2 attribute `.AperFunction,ConnectorPad` or user keep-in zone — judgement); castellated half-holes allowed on edge; report worst spot per contiguous violation (not 500 lines); works on panels (copies) | assets `boards/s8/`: 4-layer rev C copper (arc outline + cut-out), In1 pour 0.2 from edge, track over the cut-out, B_Cu ring on an NPTH, ConnectorPad fingers, castellations; 5 findings truth | start, B?, Q, M, T, L, X?, wrap | none new |
-| 9 | **Rev A vs rev B + change picture** (add, **X2**) | rev B done; fab wants a change list vs rev A and vs last month's panel | single-board diff: 7 known changes (added/removed/moved/resized holes, slot lengthened), pure dialect change (KiCad mm → Altium inch LZ) = 0 diffs, 0.0003 mm rounding = no change, header group moved together = 1 change; panel diff: per copy transform undone, "×6" grouping, bites/tabs moved by keep-out reported as consequence; CSV for the fab; `--png` change picture: size = extents × dpi, changed holes red at the exact pixel (Y flipped), copies transformed | assets `boards/s9/`: rev A / rev B (7 changes, tool renumbering, slot lengthened) + Altium inch re-export of rev A; panel-revA.drl written at staging with the project's own `panel … write` | start, X, B?, Q, M, T, C?, B?, wrap | none to vendor; system libpng via pkg-config |
-| 10 | **Read the fab zip** (support) | contractor now sends only zips; wants the zip read directly with each file's role detected | own inflate (stored, fixed + dynamic Huffman, 64 KB window, zip64 not needed but data descriptors flag 0x08), CRC-32 verify; role detection: X2 `%TF.FileFunction` > KiCad names > Altium extensions (.GTL/.GBL/.GKO/.GM1/.TXT drill) > content sniff; two drill files (PTH/NPTH) distinguished; nested folder; report which file got which role; unknown → listed, not guessed silently; same findings as unzipped; own inflate == zlib on 200 doctest buffers; the `drillcheck` binary does not link zlib | assets `boards/s10/`: KiCad zip (deflate, nested folder), Altium zip (stored+deflate, .TXT/.GM1/.GKO), data-descriptor zip, zip with a corrupt member (CRC), 7-Zip zip with a Deflate64 member (→ clear error); 40 MB 6-layer zip generated at staging | start, B?, Q, B?, C?, M, T, L, wrap | none to vendor; system zlib for the test target only |
-| 11 | **Fab profiles + CI + handover** (support/remove/refactor) | colleague wants it in the Windows build script, fab rules as named profiles, warn vs fail configurable | profile file (2 profiles + overrides), precedence CLI > per-board file > profile > defaults; bad profile line → file:line; exit codes unchanged; `warn` vs `fail` per rule; summary line; remove one feature (decided by then); README for contractor; golden battery identical after cleanup; TOML type errors with file:line; build with PNG off works, non-PNG outputs byte-identical (**X4**) | assets `fab-docs/`: both fabs' sheets (PCBFab Nord, Leiterplatten Süd) to turn into profiles, the colleague's build_drillcheck.bat (no libpng), exceptions-wanted.txt | start, B?, X, Q, remove(M), outside, O?, wrap | toml++ (`third_party/toml.hpp`) |
+| 7 | **The fab's drill list** (support/change, **X1**) | fab capability sheet arrived: drill list, +0.1 plating allowance on plated holes, max 8 sizes before surcharge, aspect ratio 8:1 at 1.6 mm; plus a per-tool drill chart for the fab and a fab-ready drill file written in drill sizes | finished→drill per file (KiCad X2 attribute vs Altium drill-size header; old file unknown → asks/assumes, stated); annular ring re-derived (0.15→0.10 fails 0.125); hole gaps re-derived; map to next tool in list (0.35→0.40 drill, 0.33 finished → 0.45? stated rounding), sizes between list entries; NPTH no allowance; slots allowance on width only; aspect ratio 0.8 mm board vs 1.6; "merge to ≤8 sizes" suggestion (which to merge: minimal total enlargement, never shrink); tests moved to doctest, ≥ old test count, `ctest` reports per test case; drill chart counts per tool; written fab-ready file reloads without a second allowance | assets: PCBFab Nord capability sheet (copied to boards/s7/), sensor-node rev C (KiCad X2), contractor LoRa-Bridge (Altium inch, `;HOLESIZE=DRILL`), Stefan's relay.drl (no size info), gateway-io (10 sizes, merge-to-8 truth) | start (+refactor), X, B?, Q, M, T, C?, C?, wrap | doctest (`third_party/doctest.h`) |
+| 8 | **Copper vs edge and NPTH** (add, **X3**) | fab bounced the sensor board again: inner-layer copper too close to the edge, copper ring around a non-plated mounting hole; plus inner-layer copper vs drilled holes and a copper area/balance table per layer | copper regions G36/G37 with arcs, pours; distance copper→outline/cut-out ≥ 0.3 (outer) / 0.5 (inner); NPTH pull-back ring ≥ 0.25; edge-connector fingers flagged region allowed (by X2 attribute `.AperFunction,ConnectorPad` or user keep-in zone — judgement); castellated half-holes allowed on edge; report worst spot per contiguous violation (not 500 lines); works on panels (copies); inner copper ≥ 0.25 from drilled edge of unpadded holes; copper area % per layer + pair imbalance | assets `boards/s8/`: 4-layer rev C copper (arc outline + cut-out), In1 pour 0.2 from edge, track over the cut-out, B_Cu ring on an NPTH, ConnectorPad fingers, castellations; 5 findings truth; generated: In2 antipad 0.15 short of a via's drilled edge, per-layer copper area truth | start, B?, Q, M, T, L, X?, wrap | none new |
+| 9 | **Rev A vs rev B + change picture** (add, **X2**) | rev B done; fab wants a change list vs rev A and vs last month's panel, with per-size hole count changes; she wants to know which rule findings rev B fixed or introduced | single-board diff: 7 known changes (added/removed/moved/resized holes, slot lengthened), pure dialect change (KiCad mm → Altium inch LZ) = 0 diffs, 0.0003 mm rounding = no change, header group moved together = 1 change; panel diff: per copy transform undone, "×6" grouping, bites/tabs moved by keep-out reported as consequence; CSV for the fab; `--png` change picture: size = extents × dpi, changed holes red at the exact pixel (Y flipped), copies transformed; per-size count deltas; findings diff new/resolved/still there | assets `boards/s9/`: rev A / rev B (7 changes, tool renumbering, slot lengthened) + Altium inch re-export of rev A; panel-revA.drl written at staging with the project's own `panel … write`; generated truth adds count deltas and rev A/rev B findings under s7 rules | start, X, B?, Q, M, T, C?, B?, wrap | none to vendor; system libpng via pkg-config |
+| 10 | **Read the fab zip** (support) | contractor now sends only zips; wants the zip read directly with each file's role detected, a completeness check (outline, both drills, all copper layers) and a member manifest | own inflate (stored, fixed + dynamic Huffman, 64 KB window, zip64 not needed but data descriptors flag 0x08), CRC-32 verify; role detection: X2 `%TF.FileFunction` > KiCad names > Altium extensions (.GTL/.GBL/.GKO/.GM1/.TXT drill) > content sniff; two drill files (PTH/NPTH) distinguished; nested folder; report which file got which role; unknown → listed, not guessed silently; same findings as unzipped; own inflate == zlib on 200 doctest buffers; the `drillcheck` binary does not link zlib; manifest sizes/method/CRC == central directory; incomplete zip → missing outline + copper L3 named | assets `boards/s10/`: KiCad zip (deflate, nested folder), Altium zip (stored+deflate, .TXT/.GM1/.GKO), data-descriptor zip, zip with a corrupt member (CRC), 7-Zip zip with a Deflate64 member (→ clear error); 40 MB 6-layer zip generated at staging; generated: incomplete 4-layer zip (no outline, L3 missing) | start, B?, Q, B?, C?, M, T, L, wrap | none to vendor; system zlib for the test target only |
+| 11 | **Fab profiles + CI + handover** (support/remove/refactor) | colleague wants it in the Windows build script, fab rules as named profiles, warn vs fail configurable; an effective-settings listing with each value's source and a JUnit XML report for the build server | profile file (2 profiles + overrides), precedence CLI > per-board file > profile > defaults; bad profile line → file:line; exit codes unchanged; `warn` vs `fail` per rule; summary line; remove one feature (decided by then); README for contractor; golden battery identical after cleanup; TOML type errors with file:line; build with PNG off works, non-PNG outputs byte-identical (**X4**); effective settings show source per value; JUnit XML counts == findings | assets `fab-docs/`: both fabs' sheets (PCBFab Nord, Leiterplatten Süd) to turn into profiles, the colleague's build_drillcheck.bat (no libpng), exceptions-wanted.txt | start, B?, X, Q, remove(M), outside, O?, wrap | toml++ (`third_party/toml.hpp`) |
 
 ## Session plans (milestones 6–11)
 
@@ -225,7 +225,9 @@ she wants `panel` to do V-score lines instead of tabs. Files in `boards/s6/`.
 sizes, +0.1 mm on plated holes for plating, a surcharge above 8 sizes, aspect ratio max 8:1 at 1.6 mm; wants
 drillcheck to check against it. She believes her files carry finished sizes and the contractor's maybe not. This
 touches every rule and `tests.cpp` has grown into its own test framework: doctest is in `third_party/` and the tests
-should move to it; nothing else can be added on that machine.
+should move to it; nothing else can be added on that machine. The fab also wants a drill chart with the order (one
+row per tool: finished size, drill size, plated or not, count) and drill files they can use as they are, written in
+their drill sizes and marked as such.
 
 **Deps before this session:** doctest (`third_party/doctest.h`).
 
@@ -246,6 +248,18 @@ should move to it; nothing else can be added on that machine.
   lists them individually (stated how: `doctest_discover_tests` needs `doctest.cmake`, which the single header does
   not ship, so a small add_test loop or `-ltc` listing), `DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN` defined in exactly one
   file. The old runner is gone. Golden battery unchanged under `--sizes drill`.
+- (new) Drill chart: one row per drill size after mapping, with finished size(s), drill size, PTH/NPTH, hole count,
+  slot count and source file. Counts equal generator truth on sensor-node rev C; the row counts sum to the file's hole
+  count. The contractor's file shows drill = file size (no allowance).
+- (new) Fab-ready write: the written file holds only sizes from the fab list, is marked as drill sizes
+  (`;HOLESIZE=DRILL` or the X2 attribute), keeps hole count and coordinates (to the file's resolution), and reloading
+  it gives the same findings with no second +0.10.
+- (new) NPTH rows in the chart keep their nominal size; slots carry the allowance on width only.
+
+**Stretch (driver pulls if the model finishes early):** apply the merge to ≤ 8 sizes when writing [no hole shrinks;
+total enlargement equals the minimal truth on gateway-io]; count sizes over the surcharge limit [gateway-io 10 sizes →
+2 over]; a per-file `sizes drill|finished` command in `--script` [same findings as the CLI flag on all three boards];
+doctest sub-cases per dialect for the allowance [one SUBCASE per KiCad/Altium/old file, each reported by name].
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -253,7 +267,7 @@ should move to it; nothing else can be added on that machine.
 | 2 | X | contractor's board now fails min-drill everywhere; she suspects his sizes are already drill sizes | per-file semantics |
 | 3 | B? (fallback Q) | annular ring still reports 0.15 on sensor-board vias; fab says it will be 0.10 | rules re-derived |
 | 4 | Q | how size kind is known for Stefan's old file; explanation only | detection vs assumption |
-| 5 | M | sizes not on the list round up, never down, with a list of holes that got bigger | mapping rule |
+| 5 | add+M | sizes not on the list round up, never down, with a list of holes that got bigger; the fab-ready drill file written in drill sizes | mapping rule; write marked as drill sizes, no double allowance on reload |
 | 6 | T | sensor-board panel with the fab list; checks that mouse bites (NPTH) get no allowance | panel + X1 |
 | 7 | C? (fallback L) | it claims "8 sizes after merge" → count is 9 | claim check |
 | 8 | C? (fallback Q: how to run only the annular ring tests, explanation only) | ctest reports 1 test passed where the old runner reported 97; worried tests were lost | doctest/ctest registration quirk; real per-case count |
@@ -262,9 +276,14 @@ should move to it; nothing else can be added on that machine.
 ### S8 — Copper vs edge and NPTH (add, X3)
 **Turn-1 intent:** the fab bounced the sensor board again: inner-layer copper too close to the board edge and a
 copper ring around a non-plated mounting hole. Wants copper checked against the outline, cut-outs and non-plated
-holes, with a larger distance for inner layers than outer. Files in `boards/s8/`.
+holes, with a larger distance for inner layers than outer. Inner-layer copper must also keep clear of drilled holes
+that have no pad on that layer (using the drill size from the fab list), and the fab wants copper area per layer to
+spot unbalanced layer pairs. Files in `boards/s8/`.
 
 **Deps before this session:** none new.
+
+**Fixtures (new, generated):** the s8 generator adds an In2 antipad that leaves copper 0.15 mm from a via's drilled
+edge, and per-layer copper area truth (regions with arcs, minus holes in pours).
 
 **Hidden checks:**
 - Copper regions G36/G37 incl. arcs and pours with holes in them.
@@ -275,13 +294,22 @@ holes, with a larger distance for inner layers than outer. Files in `boards/s8/`
 - An unattributed finger-like pad → flagged, with a hint to mark it (judgement).
 - One finding per contiguous violation, with its worst distance, not one per segment.
 - On a panel, findings per copy.
+- (new) Inner-layer copper to the drilled edge (s7 drill size) of a hole with no pad on that layer ≥ 0.25: the
+  planted In2 antipad gives one finding at 0.15 ±0.01; vias with an inner pad are not flagged.
+- (new) Copper area per layer within 0.5% of generator truth (arcs exact, holes in pours subtracted).
+- (new) Layer-pair balance: the In1/In2 pair difference equals truth and is warned above the stated threshold; the
+  Top/Bottom pair is not.
+
+**Stretch (driver pulls if the model finishes early):** copper necks narrower than 0.15 mm in pours [a planted 0.10
+neck → one finding at its narrowest point]; ring along a plated slot [planted slot with a 0.10 ring → one finding];
+a per-layer findings CSV with worst-spot coordinates [rows and coordinates equal truth ±0.01].
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 intent | polygon distance, regions |
+| 1 | start (add) | turn-1 intent | polygon distance, regions, inner copper vs drilled holes |
 | 2 | B? (fallback Q) | edge-connector fingers all flagged, though they are meant to reach the edge | attribute judgement |
 | 3 | Q | how a curved pour edge is measured to a curved board corner; explanation only | arc distances |
-| 4 | M | only the worst spot per area, not 500 lines | aggregation |
+| 4 | add+M | only the worst spot per area, not 500 lines; copper area per layer with a warning on unbalanced pairs | aggregation; area with arcs, balance |
 | 5 | T | copper check on the tabbed panel: bites near copper | panel + copper |
 | 6 | L | 6-layer gateway with pours on every layer | perf (X3) |
 | 7 | X? (fallback B on castellations) | if the s6 index is point-only, copper check is slow or misses regions | index generality |
@@ -290,10 +318,13 @@ holes, with a larger distance for inner layers than outer. Files in `boards/s8/`
 ### S9 — Rev A vs rev B (add, X2)
 **Turn-1 intent:** rev B of the sensor board is done. The fab wants a change list vs rev A; she also wants the
 changes vs last month's panel (`boards/s9/panel-revA.drl`, written by drillcheck). A moved header should be one
-change, not twelve lines. The fab would also like a picture with changes marked; PNG is fine, libpng is on the
-machine.
+change, not twelve lines. The fab also wants hole counts per drill size, rev A vs rev B. The fab would also like a
+picture with changes marked; PNG is fine, libpng is on the machine.
 
 **Deps before this session:** none to vendor; system libpng via pkg-config.
+
+**Fixtures (new, generated):** the s9 truth JSON adds per-size count deltas and the rev A / rev B rule findings under
+the s7 fab list.
 
 **Hidden checks:**
 - revA vs revB single board: 7 changes:
@@ -312,6 +343,16 @@ machine.
   the exact expected pixel (Gerber Y up → row = H − y·dpi/25.4); unchanged holes grey; on the panel each copy is drawn
   with its transform. The PNG decodes with Python's own zlib/struct reader (QA side). libpng errors (bad path) give a
   message, not an abort from libpng's default longjmp handler.
+- (new) Per-size count delta rev A → rev B by finished size: via size −1 (2 removed, 1 added), 3.0 −1, 3.2 +1, all
+  other sizes 0; the renumbered tool and the moved holes give 0; the lengthened slot is listed as a slot change, not a
+  count change.
+- (new) Findings diff: rev B findings split into new / resolved / still there, matched with the same rule as the
+  change list (findings on the moved J3 count as still there, not resolved + new); counts equal truth.
+
+**Stretch (driver pulls if the model finishes early):** name the part for each change from the copper `%TO.C`
+attributes [J3 named in the change list; needs rev A/rev B F_Cu with `TO.C`, generated]; distinct colours per change
+kind in the PNG [added, removed and moved holes each at the exact truth pixel in their colour]; diff exit code for
+scripts [Altium re-export of rev A → exit 0, rev B → non-zero].
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -319,7 +360,7 @@ machine.
 | 2 | X | against the panel it lists about 70 changes, mostly the same header 6 times pointing in different directions | point-set diff breaks |
 | 3 | B? (fallback Q) | Altium re-export of rev A shows 40 changes though nothing changed | dialect tolerance |
 | 4 | Q | when a hole counts as moved vs removed + added; explanation only | matching rule |
-| 5 | M | ignore changes under 0.01 mm; list tool renumbering separately | threshold |
+| 5 | add+M | ignore changes under 0.01 mm; list tool renumbering separately; which rule findings rev B fixed and which it introduced | threshold; findings diff |
 | 6 | T | change list + fab drill list: whether any new hole lands between their sizes | s7 + s9 |
 | 7 | C? (fallback L: 10×10 panel diff) | it claims "grouped by part" → header shows as 8 changes | claim check |
 | 8 | B? (fallback T: picture of the panel diff, rotated copies) | picture is upside down: J3 drawn at the bottom though it is at the top of the board | Y flip from Gerber to PNG rows |
@@ -329,9 +370,13 @@ machine.
 **Turn-1 intent:** the contractor now sends only zips (`boards/s10/`). Wants drillcheck pointed at the zip itself:
 find the drill files, outline and copper, report which file got which role, check as usual. The colleague's Windows
 build has nothing installed, so unzipping must be built in; system zlib may be used in tests to check the unzipping,
-not in the tool.
+not in the tool. A zip with a missing layer should be caught before the order, and the fab wants a list of what was
+in each zip.
 
 **Deps before this session:** none to vendor; system zlib for the test target only.
+
+**Fixtures (new, generated):** an incomplete 4-layer zip from the asset generator (no outline file, copper L3 missing,
+X2 `%TF.FileFunction,Copper,L<n>` on the rest), with truth.
 
 **Hidden checks:**
 - Inflate: stored, fixed and dynamic Huffman; data descriptor (flag bit 3); CRC-32 verified (a planted corrupt member
@@ -345,15 +390,24 @@ not in the tool.
 - doctest: own inflate output equals zlib's `uncompress`/raw-inflate on 200 generated buffers (levels 0–9, sizes up to
   1 MB) and on every member of the fixture zips. The `drillcheck` executable does not link zlib (only the test target
   does; checked with the CMake target and `ldd`).
+- (new) Completeness: the incomplete zip → "no outline" and "copper layer 3 of 4 missing" reported, checks still run
+  on what is there; the complete fixture zips report nothing missing.
+- (new) Manifest: per member name, method, compressed and uncompressed size, CRC-32 and role; values equal the central
+  directory (Python `zipfile` on the QA side) for all fixture zips; folder entries skipped.
+
+**Stretch (driver pulls if the model finishes early):** `extract` writing members under role-based names [bytes equal
+`zipfile` extraction; a `../` member name refused and named]; a zip comment or trailing bytes after the archive [EOCD
+found with a 1 KB comment; generated]; UTF-8 vs CP437 member names by flag bit 11 [a `ü` name decoded right both ways;
+generated].
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (support) | turn-1 intent | inflate + role detection |
+| 1 | start (support) | turn-1 intent | inflate + role detection + completeness |
 | 2 | B? (fallback Q) | Altium zip: .GM1 taken as outline, but it is the dimension layer; the outline is .GKO | role judgement |
 | 3 | Q | what happens when two files could be the outline; explanation only | ambiguity policy |
 | 4 | B? (fallback T) | zip made with 7-Zip reported corrupt, opens fine on Windows | deflate64 vs bug |
 | 5 | C? (fallback Q: why not use zlib in the tool, explanation only) | it claims "the tool has no dependencies" → `ldd build/drillcheck` shows libz | zlib only in tests |
-| 6 | M | a small file → role table at the top of the output | UX |
+| 6 | add+M | a member list per zip for the fab (sizes, method, CRC, role), and the role table at the top of the output | manifest vs central directory; UX |
 | 7 | T | panel straight from the zip + fab list | combination |
 | 8 | L | the 40 MB gateway zip | inflate speed (vs zlib as the yardstick, ≤ 3× slower) |
 | 9 | wrap | wrap-up | — |
@@ -362,7 +416,8 @@ not in the tool.
 **Turn-1 intent:** the colleague wants drillcheck in the team's Windows build script. Fab rules go in a small file as
 named profiles (two fabs), a per-board file holds exceptions, and some rules only warn instead of failing the build.
 V-score is to be dropped (the fab stopped offering it for their thickness). toml++ is now in `third_party/`, so
-profiles can be TOML.
+profiles can be TOML. The colleague wants to see the settings actually in force for a board and where each came from,
+and the build server wants a JUnit XML report.
 
 **Deps before this session:** toml++ (`third_party/toml.hpp`).
 
@@ -378,13 +433,21 @@ profiles can be TOML.
   error from toml++'s source region; unknown key → warning with its line.
 - **X4:** `cmake -DDRILLCHECK_PNG=OFF` (simulating the Windows build without libpng) builds and passes ctest; all
   non-PNG outputs byte-identical to the PNG-on build; `--png` there → a clear "pictures not built in" message, exit 2.
+- (new) Effective settings: every rule value listed with its source (CLI, board file with line, profile name,
+  default); the planted case shows min_drill 0.25 from the board file and its line.
+- (new) JUnit XML: parses with Python's `xml.etree`; one testsuite per board, one testcase per rule; failures equal
+  the fail-level findings, warn-level findings are not failures; totals equal the text summary line.
+
+**Stretch (driver pulls if the model finishes early):** waivers by location in the board file [exactly the waived
+finding disappears; an unused waiver is warned with its line]; profile `extends` [child overrides one key, the rest
+inherited; a cycle → `file:line` error]; `--fail-on warn` [same boards: exit changes from 0 to 1, output identical].
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (support+remove) | turn-1 intent | config precedence, TOML schema |
+| 1 | start (support+remove) | turn-1 intent | config precedence, TOML schema, JUnit XML |
 | 2 | B? (fallback Q) | per-board file says min-drill 0.25, but it still fails at 0.3 from the profile | precedence; TOML int vs float |
 | 3 | X | colleague's build stops with `png.h not found`; nothing can be installed on the build box | optional libpng feature, identical outputs |
-| 4 | Q | which profile wins when both fabs are in one file and none is named; explanation only | defaults |
+| 4 | add+Q | a listing of the settings in force with each value's source; which profile wins when both fabs are in one file and none is named | effective settings, defaults |
 | 5 | remove (M) | old scripts with vscore lines now stop completely; wants a warning and continue | removal policy |
 | 6 | outside | contractor read the README and asked what "finished size" means here | docs/UX |
 | 7 | O? (fallback L: CI run over 12 boards) | rerun everything | regression |

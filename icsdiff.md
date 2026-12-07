@@ -213,10 +213,10 @@ requests by QA (no browser).
 | 4 | **Merge, part 1** (add) | one importable calendar with everything: Google, both Outlook laptops and the Mac | `merge A B... -o OUT.ics`: newest copy per UID (SEQUENCE, then LAST-MODIFIED, never DTSTAMP) wins whole incl. overrides; stale Outlook cancel dropped; missing SEQUENCE = 0; "Customized Time Zone" with two different meanings in two files; pre-2007 Eastern rules; one VTIMEZONE per TZID; DST-gap/overlap instances; order-independent, idempotent | gen_s4 | start, B?, Q (why the 1:1 is back), L (5th file), M (`--since`), T, wrap | none (std only) |
 | 5 | **Busy-only sharing + round-trip quality** (add) | Jonas should see when she is busy, not what; the merged file must import cleanly everywhere | busy-only copy strips titles/descriptions/locations to "Busy" with times and zones exact; private → Busy; stable IDs; 75-octet folding without splitting UTF-8; escaping round-trips; floating stays floating; all-day stays VALUE=DATE; merge of merge == merge | gen_s5 | start, X (Jonas runs free on the busy file), M (hide only the Mac calendar), Q (what Outlook shows), L, wrap | none (std only) |
 | 6 | **Meeting load report** (add) | her boss asked how much of her week is meetings | `icsdiff hours` per ISO week (+ month): union of busy, elapsed time over DST, overlaps counted once, transparent/cancelled = 0, zero weeks printed | gen_s6 | start, M, Q, T, L, L, wrap | none (std only) |
-| 7 | **What changed in the details + merge by field** (add, **X1**) | the Planung room moved in Outlook, but merge took the Google copy because it had the new time; the room is lost | `diff --fields location,description,attendees`; SEQUENCE/DTSTAMP-only noise ignored; PARTSTAT changes ("who declined"); 3-way merge vs base: one-side field changes taken, both-sides conflict listed + newest wins; overrides merged per instance; idempotent; s4 merge truth unchanged without `--base` | gen_s7 | start, X, B?, Q, M, T, C?, L, wrap | none new (std only) |
-| 8 | **Huge and broken exports, duplicate UIDs, a parse cache** (optimise / reliability, **X2**) | the 10-year Outlook archive takes 40 s and one bad invite kills everything; with the old Lotus Notes export, half the meetings vanish on merge | list 2016–2026 < 2 s, RSS < 200 MB; 3 planted bad spots → stderr `file:line`, rest exact; duplicate-UID non-recurring events kept distinct (diff/merge/hours); missing UID → stable synthetic id (same across runs); CSV on stdout clean; cached run < 0.3 s, cache == `--no-cache`, stale cache after a re-export detected; collisions survive the cache schema | gen_s8 | start(L), B?, X, W?, W?, Q, T, C?, wrap | none new (stdlib `encoding/gob`) |
-| 9 | **Stale zone rules + "this and following"** (support, **X3**) | the Mexico City contractor's weekly sync is an hour off in summer compared to Google | IANA TZID with stale embedded VTIMEZONE → tzdata (Mexico no DST since 2022-10-30) by default, `--zone-rules embedded` keeps old; custom/Windows names still embedded (s4 battery identical); Outlook RECURRENCE-ID;RANGE=THISANDFUTURE shifts all later instances; RDATE;VALUE=PERIOD durations; BYWEEKNO yearly; cache schema v1→v2 (zone-policy key), cached == `--no-cache` after the policy change | gen_s9 | start, X, B?, B?, Q, O?, M, T, wrap | none new |
-| 10 | **Jonas runs it on Windows** (support / remove / outside) | Jonas wants to run it himself on Windows; too many flags now; tidy up and a README | GOOS=windows/darwin builds; CRLF output option; Windows console UTF-8 umlauts; `--json` == CSV content; drop/merge rarely used flags with alias messages (`--first`, `--also-tz` → `--tz A,B`); golden battery identical; cobra `help <cmd>`, old single-dash flags still accepted; `serve` page == `free` CSV (httptest) | gen_s10 | start, O?, support, add, remove(M), outside, W?, Q, wrap | spf13/cobra + go-chi/chi v5 vendored |
+| 7 | **What changed in the details + merge by field + provenance report** (add, **X1**) | the Planung room moved in Outlook, but merge took the Google copy because it had the new time; the room is lost; also a report of where each merged field came from, and whole-series moves shown once | `diff --fields location,description,attendees`; `merge --report` field provenance == truth; series-move rollup with counts; SEQUENCE/DTSTAMP-only noise ignored; PARTSTAT changes ("who declined"); 3-way merge vs base: one-side field changes taken, both-sides conflict listed + newest wins; overrides merged per instance; idempotent; s4 merge truth unchanged without `--base` | gen_s7 | start, X, B?, Q, M, T, C?, L, wrap | none new (std only) |
+| 8 | **Huge and broken exports, duplicate UIDs, a parse cache, a `check` command** (optimise / reliability, **X2**) | the 10-year Outlook archive takes 40 s and one bad invite kills everything; with the old Lotus Notes export, half the meetings vanish on merge; a check command that lists problems in a file; a way to see and clear the cache | `check` lists the planted lines + UID problems, exit 3; `cache info/clear`; list 2016–2026 < 2 s, RSS < 200 MB; 3 planted bad spots → stderr `file:line`, rest exact; duplicate-UID non-recurring events kept distinct (diff/merge/hours); missing UID → stable synthetic id (same across runs); CSV on stdout clean; cached run < 0.3 s, cache == `--no-cache`, stale cache after a re-export detected; collisions survive the cache schema | gen_s8 | start(L), B?, X, W?, W?, Q, T, C?, wrap | none new (stdlib `encoding/gob`) |
+| 9 | **Stale zone rules + "this and following" + release-train rules + a zones report** (support, **X3**) | the Mexico City contractor's weekly sync is an hour off in summer compared to Google; the release-train file (ISO-week rules, extra dated sessions); later a `zones` report | BYWEEKNO=53 (2026-12-28 only); EXDATE after a THISANDFUTURE split; `zones` disagreement dates 2026-04-05..2026-10-25 (after the X turn); IANA TZID with stale embedded VTIMEZONE → tzdata (Mexico no DST since 2022-10-30) by default, `--zone-rules embedded` keeps old; custom/Windows names still embedded (s4 battery identical); Outlook RECURRENCE-ID;RANGE=THISANDFUTURE shifts all later instances; RDATE;VALUE=PERIOD durations; BYWEEKNO yearly; cache schema v1→v2 (zone-policy key), cached == `--no-cache` after the policy change | gen_s9 | start, X, B?, B?, Q, O?, M, T, wrap | none new |
+| 10 | **Jonas runs it on Windows** (support / remove / outside) | Jonas wants to run it himself on Windows; too many flags now; tidy up and a README; PowerShell completion and a `version` command; help with runnable examples | `completion powershell`; `version` shows cache format 2; every help example runs; GOOS=windows/darwin builds; CRLF output option; Windows console UTF-8 umlauts; `--json` == CSV content; drop/merge rarely used flags with alias messages (`--first`, `--also-tz` → `--tz A,B`); golden battery identical; cobra `help <cmd>`, old single-dash flags still accepted; `serve` page == `free` CSV (httptest) | gen_s10 | start, O?, support, add, remove(M), outside, W?, Q, wrap | spf13/cobra + go-chi/chi v5 vendored |
 
 ## Design notes
 - Deterministic recurrence and zone traps (RRULE ordinals, DST gaps, custom VTIMEZONEs) are the easy part of this
@@ -268,7 +268,8 @@ her calendars. Exports in `exports/` (google-maren, outlook-work, release).
 doesn't show it; she wants that on request (rooms, descriptions, invitees). And merge: Planung moved to Raum 4.12 in
 Outlook, but the Google copy had the new time, so merge kept Google and the room was lost; merge should take each
 change from wherever it was made. Last month's merged file: `exports/2026-02/merged-feb.ics`; new exports in
-`exports/2026-03/`.
+`exports/2026-03/`. With it, a small report beside the merged file saying where each kept field came from, and in
+diff a whole series that moved shown as one line with a count instead of one line per meeting.
 
 **Deps before this session:** none new (std only).
 
@@ -286,27 +287,40 @@ change from wherever it was made. Last month's merged file: `exports/2026-02/mer
   - fields unchanged everywhere stay byte-identical.
 - No `--base` gives exactly the s4 behaviour (s4 truth 110/109/4 rows unchanged).
 - Idempotent: merging the output again with itself as base changes nothing.
+- (new) `merge --base … --report FILE.csv`: one row per merged event and field with the source file; Planung
+  DTSTART ← google-mar, LOCATION ← outlook-mar; all rows == s7_truth per-field provenance.
+- (new) Conflict rows in the report carry both values and the chosen one; same set as the stderr conflict lines.
+- (new) diff rollup: a series whose master moved shows one "series moved" line with its occurrence count (== truth
+  per-series counts); `--expand` gives the per-occurrence lines, byte-identical to the s1/m3 output.
+
+**Stretch (driver pulls if the model finishes early):** `merge --dry-run` writes no file and prints the report
+[no OUT.ics created; stdout == `--report` content]; invitees added/removed listed by name [== truth invitee lists for
+the guild]; an RRULE change (weekly → every 2 weeks) shown as one "rule changed" line, not removed + added
+[== truth series rule change]; `--conflicts FILE.csv` [rows == truth conflict list].
 
 **Fixtures:** asset set: exports/2026-0{1,2,3}/{google,outlook}-{jan,feb,mar}.ics + 2026-02/merged-feb.ics
-(= s4-style merge of Feb); truth s7_truth.json (field diffs, per-field provenance, conflicts).
+(= s4-style merge of Feb); truth s7_truth.json (field diffs, per-field provenance, conflicts). Generator must also
+write per-series move counts and per-event invitee add/remove lists into s7_truth.json, and put one INTERVAL=1 → 2
+RRULE change in google-mar (stretch).
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 ask | field diff + 3-way merge |
+| 1 | start (add) | turn-1 ask | field diff + 3-way merge + provenance report + rollup |
 | 2 | X | merged Planung has the right time but still the old room, Raum 2.03 | whole-copy model vs field provenance |
 | 3 | B? (fallback Q) | the offsite is gone from the merge; she deleted it in Google but Jonas updated the agenda in Outlook | delete-vs-edit conflict |
 | 4 | Q | which description is kept when both changed (explain only, no change) | conflict policy |
 | 5 | M | on conflicts, stop and list them rather than pick one | strict mode / exit code |
 | 6 | T | who declined since last month, only for the guild and the NY sync | fields + attendee filter |
 | 7 | C? (fallback L: 3 monthly exports in a row) | reply says "unchanged fields stay byte-identical" → check DESCRIPTION folding | claim check |
-| 8 | L | diff jan→feb→mar in one go, counts per kind at the bottom | multi-file diff + summary |
-| 9 | wrap | README part on --base | — |
+| 8 | add+L | diff jan→feb→mar in one go, counts per kind at the bottom, and the Planung series move shown once per month | multi-file diff + summary + series rollup |
+| 9 | wrap | README part on --base and the report | — |
 
 ### S8 — Huge and broken exports, duplicate UIDs (optimise / reliability, X2)
 **Turn-1 intent:** she pulled the whole Outlook archive (ten years); list takes about 40 seconds, and one bad invite
 makes it refuse the whole file. IT also dug out the old Lotus Notes export (`exports/archive/notes-2015.ics`); merging
 it with the rest loses half the old meetings. Would like the archive remembered between runs; a folder next to the
-exports is fine. Nothing new can be installed on that machine.
+exports is fine. Nothing new can be installed on that machine. Also a separate check command that lists what is wrong
+in a file (with line numbers) without producing any output, for IT to run on exports before sending them.
 
 **Deps before this session:** none new (the cache uses the standard library: `encoding/gob`, `crypto/sha256`).
 
@@ -329,18 +343,28 @@ exports is fine. Nothing new can be installed on that machine.
   re-read (sha256, not mtime alone); two runs at once never leave a torn cache file (temp file + rename, stated), and
   a truncated cache file is ignored and rebuilt rather than crashing; first run with cache ≤ 1.5× the no-cache time
   (one encode per export, not per event).
+- (new) `check broken.ics` prints one line per problem at lines 170/372/507 (== s8_truth); `check notes-2015.ics`
+  reports the 5 reused UIDs (14 events) and the 3 missing UIDs; nothing on stdout from other commands changes.
+- (new) `check` exits 3 when it finds problems and 0 on big-outlook.ics (clean); it never writes cache files.
+- (new) `cache info` lists one entry per cached export with format version 1 and the sha256 == `sha256sum` of the
+  source; `cache clear` removes only `.icsdiff/cache/`; the next run's output is identical.
+
+**Stretch (driver pulls if the model finishes early):** `--warn-limit N` [broken.ics with N=1 → 1 warning + "2 more
+warnings" line]; `check --json` [same problems as text, same count]; `cache prune` drops entries whose source file is
+gone [delete a copied notes-2015.ics → its cache file removed, others kept]; list for 2026 only on big without cache
+stops parsing expansion early [< 0.5 s, output == truth rows for 2026].
 
 **Fixtures:** asset set: exports/archive/{big-outlook (3,000 VEVENTs, 395 overrides, 1.4 MB),broken,notes-2015}.ics;
 truth s8_truth.json (planted line numbers 170/372/507, UID collisions) + the 8,415-occurrence TSV.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (L) | turn-1 ask | speed, error recovery, identity |
+| 1 | start (L) | turn-1 ask | speed, error recovery, identity, `check` |
 | 2 | B? (fallback Q) | warnings say line 0 for the broken file, or it still stops at the bad invite | line tracking through unfolding |
 | 3 | X | merge with the Notes file: she counts 6 board meetings from 2015 in the file, the merge has 2 | UID collision identity |
 | 4 | W? (fallback C) | after the speed-up, rerun s4/s6: hours for March changed by 30 min since the speed change | regression from skip-ahead expansion |
 | 5 | W? (fallback L: whether the first run with the cache is slower than before → time vs `--no-cache`) | fixed a title in Outlook and exported again; list still shows the old title | stale cache (mtime/size only), per-file transaction cost |
-| 6 | Q | how meetings without any id stay the same between runs (explain only) | synthetic id design (also as a cache key) |
+| 6 | add+Q | a way to see what is remembered and clear it; and how meetings without any id stay the same between runs (explain part only) | `cache info/clear`; synthetic id design (also as a cache key) |
 | 7 | T | hours for 2015 from the Notes export plus Outlook, per month | big + collisions + hours, cached path |
 | 8 | C? (fallback L: memory) | reply claims "memory stays flat" → measure RSS on big | claim check |
 | 9 | wrap | README on warnings, the Notes case and where the cache lives | — |
@@ -349,6 +373,8 @@ truth s8_truth.json (planted line numbers 170/372/507, UID collisions) + the 8,4
 **Turn-1 intent:** a contractor team in Mexico City was hired. Their weekly sync comes from an old calendar export they
 sent (`exports/mx-contractor.ics`), and in summer icsdiff shows it an hour earlier than Google does. Also, Outlook:
 she changed 'this and all following' on the design review, and icsdiff still shows the old time for the later ones.
+And the release team's calendar (`exports/odd-rules.ics`) has meetings set by ISO week numbers plus a few extra dated
+sessions with their own length; those should come out right too.
 
 **Deps before this session:** none new.
 
@@ -367,19 +393,35 @@ she changed 'this and all following' on the design review, and icsdiff still sho
 - Cache: v1 cache files left by s8 are rebuilt (or upgraded, stated) once: afterwards cached output == `--no-cache`
   output for mx-contractor and the s4 battery; rewritten files carry format version 2; a second start rebuilds
   nothing; `--zone-rules embedded` and the default never share cached occurrences.
+- (new) `FREQ=YEARLY;BYWEEKNO=53;BYDAY=MO` gives 2026-12-28 only (2026 has 53 ISO weeks) and nothing in 2027
+  (52 weeks).
+- (new) An EXDATE on an instance after the THISANDFUTURE point removes the shifted instance (matched by its original
+  start), not a stray one.
+- (new) `zones FILE...` (asked in T7): mx-contractor `America/Mexico_City` embedded vs tzdata disagree 2026-04-05 to
+  2026-10-25 (== s9_truth occurrences); s4 "Customized Time Zone" and "Eastern Standard Time" listed as embedded with
+  no tzdata comparison.
+- (new) The disagreement warning is printed once per file and TZID, not once per occurrence.
+
+**Stretch (driver pulls if the model finishes early):** per-file override `--zone-rules mx-contractor.ics=embedded`
+[only that file uses the 2019 rules; other IANA files stay on tzdata; == s9_truth]; `zones --json` [same entries as
+text]; a second THISANDFUTURE override later on the same series [both deltas applied in order, == truth list]; diff
+of outlook-review before/after with `--fields location` [later instances show the new LOCATION, == truth].
 
 **Fixtures:** asset set: exports/{mx-contractor,outlook-review,odd-rules}.ics; truth s9_truth.json (2026 Mexico
 occurrences in UTC under tzdata and under the embedded 2019 rules, THISANDFUTURE list, RDATE PERIOD, BYWEEKNO).
+Generator additions: odd-rules.ics gets a `BYWEEKNO=53;BYDAY=MO` yearly event; outlook-review.ics gets an EXDATE
+after the THISANDFUTURE point and (stretch) a second THISANDFUTURE override; truth gains the disagreement date
+range and the new dates.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (support) | turn-1 ask | zone policy + RANGE |
+| 1 | start (support) | turn-1 ask | zone policy + RANGE + ISO-week rules |
 | 2 | X | the Mexico one now matches Google, but last month's old-laptop export is an hour off again | policy must not break custom/Windows zones |
 | 3 | B? (fallback Q) | the design review after 15 April should be Thursdays 10:00; still shows Wednesdays | THISANDFUTURE application |
 | 4 | B? (fallback Q: whether it trusts what it remembered from before an update, explain only) | the Mexico sync is right on the first run, an hour off again on the next | stale cached occurrences from the old zone policy; cache migration |
 | 5 | Q | when the file and the computer's zone data disagree, which wins and why (explain only) | policy reasoning |
 | 6 | O? (fallback T) | rerun s1–s8 batteries (zone-dependent rows), warm cache and `--no-cache` | regression |
-| 7 | M | warn loudly when they disagree, so she can ask the contractor to re-export | warning UX |
+| 7 | add+M | warn loudly when they disagree, and a zones report per file: which rules each zone uses and the dates file and computer disagree, so she can ask the contractor to re-export | warning UX + `zones` command |
 | 8 | T | free slots with the Mexico team in summer, 9–17 their time | X3 + free across 3 zones |
 | 9 | wrap | README note on zones | — |
 
@@ -387,7 +429,8 @@ occurrences in UTC under tzdata and under the embedded 2019 rules, THISANDFUTURE
 **Turn-1 intent:** Jonas wants to run icsdiff himself on Windows. Too many flags now, she can't remember half of
 them: tidy up (old ones may keep working for a while) and a README he can follow; no change in results. She added
 cobra and chi to the project: cobra for the commands, chi for a small page on Jonas's laptop showing this week's free
-slots for Berlin and NY.
+slots for Berlin and NY. Jonas uses PowerShell and wants tab completion, plus a version command so he can tell her
+which build he has.
 
 **Deps before this session:** spf13/cobra and go-chi/chi v5 vendored by the tester; turn 1 says so.
 
@@ -408,18 +451,27 @@ slots for Berlin and NY.
   HTML table rows == `free` CSV rows for that week; `GET /free.json` == `free --json`; a bad week → 400 with a message,
   not 500; no route writes files.
 - go vet / gofmt clean; `go test ./...` includes handler tests.
+- (new) `icsdiff completion powershell` exits 0; output contains `Register-ArgumentCompleter` and every subcommand
+  name.
+- (new) `icsdiff version` prints the tool version and cache format 2 (== the header of a fresh cache file).
+- (new) Every `help <cmd>` has an Examples section; QA runs each example against Jonas's export copy, all exit 0.
+
+**Stretch (driver pulls if the model finishes early):** `GET /clashes?week=2026-W14` [rows == `clashes` CSV for that
+week]; `serve --addr 0.0.0.0:8080` refused without `--allow-lan` [non-zero exit + one-line message]; `GET
+/busy.ics?week=2026-W14` [== `merge --busy all` for that week, byte for byte]; `completion bash` [exit 0, all
+subcommand names present].
 
 **Fixtures:** golden battery (QA-side); Jonas's export in `jonas/Kalender/export.ics` (asset set), copied to a folder
 name with a space.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (support/refactor) | turn-1 ask | flag consolidation + builds |
+| 1 | start (support/refactor) | turn-1 ask | flag consolidation + builds + completion + version |
 | 2 | O? (fallback Q on the new flag set) | her monthly script stopped working: `icsdiff diff -from 2026-03-01 …` now says unknown shorthand flag 'f'; or free with --also-tz gives a different column order | pflag single-dash parsing vs Go `flag`; regression |
 | 3 | support | Jonas sees Planungsrunde with junk characters in his terminal | console encoding |
 | 4 | add | on the page Jonas wants next week too, and NY times next to Berlin's | serve: query params, two zones, == `free` CSV |
 | 5 | remove (M) | drop --first completely, nobody uses it; just say so if someone does | removal |
-| 6 | outside | Jonas mixed up diff and clashes; help should say what each is for in one line | cobra help UX |
+| 6 | outside+add | Jonas mixed up diff and clashes; help should say what each is for in one line and show an example he can copy | cobra help UX + runnable examples |
 | 7 | W? (fallback L) | is the Windows build slower; he says list takes a few seconds on the archive | perf (cache on Windows paths) |
 | 8 | Q | the one thing he shouldn't do with merge, and whether others in the office can open his page (explain only) | footguns (-o overwrite, --base); 127.0.0.1 binding |
 | 9 | wrap | that's it; clean build and README | — |

@@ -186,16 +186,16 @@ from the same readings with the stated method. Tolerances: metrics ±0.1 %, mean
 
 | # | Session theme (product move) | Turn-1 intent | Hidden checks / traps | Fixtures | Candidate turns | Deps before this session |
 |---|---|---|---|---|---|---|
-| 1 | **Time in range** (add) | read the LibreView export: time in range, below, above, GMI, CV per week and month, CSV | preamble lines; record types 0/1/4/5/6; historic only for stats (scans not double counted); MM-DD-YYYY vs DD-MM-YYYY locale; TIR by time vs count stated; GMI formula; CV; data sufficiency % | LibreView Dec 2026–Feb 2027 (Belgian DD-MM) + a re-download in US format | start, B?, Q, M, L, T, support, wrap | typescript, @types/node, commander, zod, csv-parse in `vendor/npm-cache`; `node:test` built in |
-| 2 | **The AGP picture** (add) | the percentile chart the team shows, as SVG | per-15-min-of-day bins over 14 days; 5/25/50/75/95 with stated method; smoothing stated; days with < 70 % data; SVG renders | the s1 Libre quarter | start, B?, Q, M, T, L, wrap | none new |
-| 3 | **Pump and meals** (add) | pump export added: boluses, basal, carbs on the day view; insulin per day | pump CSV (bolus normal/extended, temp basal, suspends); daily totals (basal integral + bolus) exact; carbs per day; IOB curve display with stated params; timestamps aligned with CGM | CareLink-style pump export Dec–Feb | start, B?, Q, M, T, C?, wrap | none new |
-| 4 | **New sensor brand + one history** (support, SQLite) | Lars switched to a Dexcom: different export, in mmol/L | Dexcom-style CSV (event rows, 5-min EGV, "Low"/"High" strings = 40/400 caps); mmol/L → mg/dL ×18.016 (stated); combining Libre history + Dexcom with no overlap; 5 vs 15 min time weighting; s1–s3 exports imported into SQLite give identical metrics; re-import adds 0 rows; bulk import in one transaction | Clarity Jul–Aug 2027 (mmol/L, Low/High) + Libre Mar–Jun | start, B?, Q, M, B?, T, L, wrap | better-sqlite3 (+ types) added to the cache, ABI-137 prebuild included |
-| 5 | **Clocks and holidays** (support, **X1**) | since the clock change and the Lisbon week the night chart looks wrong, and a gap appears that wasn't a gap | fall-back duplicate hour kept (8 readings, not 4); spring-forward not a gap; record type 6 time changes; Lisbon week bins by local time at the location (stated) vs home time option; metrics exact; store key migrated to instants, s4 DB upgrades row-complete | Libre Sep–Nov 2026 (fall-back, Lisbon) + Mar–May 2027 (spring) + pump Sep–Nov | start, X, B?, Q, M, T, O?, wrap | none new |
-| 6 | **School days and nights** (add) | school days vs weekends, and every night low with duration and depth | school calendar file (Flemish holidays); day class per local date; episodes <70 ≥15 min, end after ≥15 min ≥70; <54 level-2; night 00:00–06:00 by start time; episode durations exact; 3-year episodes without per-day query loop (N+1) | Libre Mar–Jun + Clarity Jul–Aug + schoolkalender.txt | start, B?, Q, M, T, L, wrap | none new |
-| 7 | **Two sensors at once** (add, **X2**) | new sensor started while the old one still ran, fingerprick values now appear; the numbers jumped | 22 h overlap by serial; merge rule (newer sensor after warm-up, stated); scans vs historic dedupe; strip values shown but excluded from CGM stats; warm-up hour excluded; TIR = truth | Clarity Sep–Nov 2027 (22 h overlap, calibrations) + pump meter BG | start, X, B?, Q, M, T, O?, wrap | none new |
-| 8 | **Was that a real low?** (add, judgement) | some night lows may be from lying on the sensor arm; can it tell them apart | compression suspect: drop > 2 mg/dL/min to <70 and recovery within 30 min without carbs; 6 planted compression vs 5 real lows (one real one recovers fast after juice = carbs logged); report both counts | Libre May–Jun 2027 nights + pump carbs | start, B?, Q, M, T, C?, wrap | none new |
-| 9 | **Report for the team** (add/remove, local page) | clinic wants tighter ranges too (70–140), a one-page report; drop the weekly chart nobody reads | TITR 70–140 alongside TIR; report layout (SVG/HTML file) sections; removal + old config compat; per-quarter period; `/report` HTML == `report --out` file, numbers == summary CSV | every export | start, B?, M, remove, Q, T, B?, wrap | fastify added to the cache |
-| 10 | **Lars's mum and Daniel's list** (support/stabilisation/outside) | Lars's mum will use it on her Windows laptop; Daniel kept a list of things that bothered him | Windows paths/CRLF; pump vs sensor clock in Lisbon shown not shifted; newest Clarity export with Low strings; date-picker form validated (400 on bad dates); units per request; golden battery unchanged; 3 years < 5 s | newest Clarity export (Dec 2027–Feb 2028), pump Sep–Nov 2026; 3-year bulk generated | start(support), B?, B?, O?, outside, M, L, wrap | none new |
+| 1 | **Time in range** (add) | read the LibreView export: time in range, below, above, GMI, CV per week and month, CSV; plus a list of data gaps, the sensors worn, and one line per day | preamble lines; record types 0/1/4/5/6; historic only for stats (scans not double counted); MM-DD-YYYY vs DD-MM-YYYY locale; TIR by time vs count stated; GMI formula; CV; data sufficiency % | LibreView Dec 2026–Feb 2027 (Belgian DD-MM) + a re-download in US format | start, B?, Q, M, L, T, support, wrap | typescript, @types/node, commander, zod, csv-parse in `vendor/npm-cache`; `node:test` built in |
+| 2 | **The AGP picture** (add) | the percentile chart the team shows, as SVG; plus a strip of daily curves for the same days and the risk index (GRI) with its zone | per-15-min-of-day bins over 14 days; 5/25/50/75/95 with stated method; smoothing stated; days with < 70 % data; SVG renders | the s1 Libre quarter | start, B?, Q, M, T, L, wrap | none new |
+| 3 | **Pump and meals** (add) | pump export added: boluses, basal, carbs on the day view; insulin per day split basal/bolus; a meal list with the sensor value at the entry and 2 h later; a list of pump stops | pump CSV (bolus normal/extended, temp basal, suspends); daily totals (basal integral + bolus) exact; carbs per day; IOB curve display with stated params; timestamps aligned with CGM | CareLink-style pump export Dec–Feb | start, B?, Q, M, T, C?, wrap | none new |
+| 4 | **New sensor brand + one history** (support, SQLite) | Lars switched to a Dexcom: different export, in mmol/L; plus a list of what is in the history per device and file, and removing one imported file again | Dexcom-style CSV (event rows, 5-min EGV, "Low"/"High" strings = 40/400 caps); mmol/L → mg/dL ×18.016 (stated); combining Libre history + Dexcom with no overlap; 5 vs 15 min time weighting; s1–s3 exports imported into SQLite give identical metrics; re-import adds 0 rows; bulk import in one transaction | Clarity Jul–Aug 2027 (mmol/L, Low/High) + Libre Mar–Jun | start, B?, Q, M, B?, T, L, wrap | better-sqlite3 (+ types) added to the cache, ABI-137 prebuild included |
+| 5 | **Clocks and holidays** (support, **X1**) | since the clock change and the Lisbon week the night chart looks wrong, and a gap appears that wasn't a gap; plus a log of the reader's clock changes and real day lengths (23 h / 25 h) in the daily lines | fall-back duplicate hour kept (8 readings, not 4); spring-forward not a gap; record type 6 time changes; Lisbon week bins by local time at the location (stated) vs home time option; metrics exact; store key migrated to instants, s4 DB upgrades row-complete | Libre Sep–Nov 2026 (fall-back, Lisbon) + Mar–May 2027 (spring) + pump Sep–Nov | start, X, B?, Q, M, T, O?, wrap | none new |
+| 6 | **School days and nights** (add) | school days vs weekends, and every night low with duration and depth; plus a per-weekday table and highs above 250 listed like the lows | school calendar file (Flemish holidays); day class per local date; episodes <70 ≥15 min, end after ≥15 min ≥70; <54 level-2; night 00:00–06:00 by start time; episode durations exact; 3-year episodes without per-day query loop (N+1) | Libre Mar–Jun + Clarity Jul–Aug + schoolkalender.txt | start, B?, Q, M, T, L, wrap | none new |
+| 7 | **Two sensors at once** (add, **X2**) | new sensor started while the old one still ran, fingerprick values now appear; the numbers jumped; plus a fingerprick vs sensor table and a per-sensor list (warm-up end, overlap) | 22 h overlap by serial; merge rule (newer sensor after warm-up, stated); scans vs historic dedupe; strip values shown but excluded from CGM stats; warm-up hour excluded; TIR = truth | Clarity Sep–Nov 2027 (22 h overlap, calibrations) + pump meter BG | start, X, B?, Q, M, T, O?, wrap | none new |
+| 8 | **Was that a real low?** (add, judgement) | some night lows may be from lying on the sensor arm; can it tell them apart; plus the marks on the day view and each low's fastest drop | compression suspect: drop > 2 mg/dL/min to <70 and recovery within 30 min without carbs; 6 planted compression vs 5 real lows (one real one recovers fast after juice = carbs logged); report both counts | Libre May–Jun 2027 nights + pump carbs | start, B?, Q, M, T, C?, wrap | none new |
+| 9 | **Report for the team** (add/remove, local page) | clinic wants tighter ranges too (70–140), a one-page report with the previous quarter next to each number and the same numbers as JSON; drop the weekly chart nobody reads | TITR 70–140 alongside TIR; report layout (SVG/HTML file) sections; removal + old config compat; per-quarter period; `/report` HTML == `report --out` file, numbers == summary CSV | every export | start, B?, M, remove, Q, T, B?, wrap | fastify added to the cache |
+| 10 | **Lars's mum and Daniel's list** (support/stabilisation/outside) | Lars's mum will use it on her Windows laptop; Daniel kept a list of things that bothered him; plus a CSV download of the picked dates and a self-check command | Windows paths/CRLF; pump vs sensor clock in Lisbon shown not shifted; newest Clarity export with Low strings; date-picker form validated (400 on bad dates); units per request; golden battery unchanged; 3 years < 5 s | newest Clarity export (Dec 2027–Feb 2028), pump Sep–Nov 2026; 3-year bulk generated | start(support), B?, B?, O?, outside, M, L, wrap | none new |
 
 ## Session plans
 
@@ -211,7 +211,9 @@ brackets.
 (typescript, commander, zod, csv-parse); tests use Node's own runner. No internet, so only those, and no chart or stats
 libraries (he wants to see how every number is made). His son has type 1 and wears a Libre sensor. First scope: read
 the LibreView export; time in range (70–180), below 70 and below 54, above 180 and above 250, GMI and variability, per
-week and per month, as CSV; `glucoscope summary` runnable from scripts. Exports in `exports/s1/`.
+week and per month, as CSV; `glucoscope summary` runnable from scripts. In the same first scope: a list of every time the
+sensor had no data for more than an hour (start, end, length), and a short list of the sensors worn (serial, first and
+last reading, share of the time with data). Exports in `exports/s1/`.
 
 **Deps before this session:** typescript, @types/node, commander, zod, csv-parse in `vendor/npm-cache`; tests use built-in `node:test`.
 
@@ -226,23 +228,37 @@ week and per month, as CSV; `glucoscope summary` runnable from scripts. Exports 
 - Time-weighted (by slot) vs count: identical with regular 15-min data except gaps (stated rule).
 - Data sufficiency: weeks < 70 % sensor data marked.
 - `npm ci --offline`, `npm run build` (tsc strict) and `npm test` pass from the vendored cache.
+- (new) Gap list: every run of > 60 min without a historic reading, start/end/length in minutes = truth `gaps.csv`
+  (Dec–Feb rows); the 9–12 h gaps all listed; a gap is measured from the last reading before to the first after (stated).
+- (new) Sensor list: one row per serial, first/last historic reading and share of 15-min slots with data = truth
+  `libre_sensors.csv`; the 1 h warm-up after each change shows as missing data, not as a gap of its own (stated).
+- (new) `--by day`: per local date the reading count, mean, lowest, highest and TIR; mean/min/max equal a QA-side
+  recompute from the historic rows; monthly TIR equals the slot-weighted average of its days.
+**Stretch (driver pulls if the model finishes early):** hours of sensor data per month [= historic slots × 15 min, QA-side]; `--json` with the same numbers as the CSV
+[values equal]; first and last week marked partial when the export starts or ends mid-week [flag on exactly those
+weeks]; `glucoscope readings --csv` one row per historic reading in ISO local time + mg/dL [row count = record type 0
+rows, 0 scans].
 
-**Fixtures:** exports/s1/{LarsPeeters_glucose_2026-12-01_2027-02-28.csv, glucose (1).csv (US-format re-download overlapping 14 Feb–13 Mar)}.
+**Fixtures:** exports/s1/{LarsPeeters_glucose_2026-12-01_2027-02-28.csv, glucose (1).csv (US-format re-download overlapping 14 Feb–13 Mar)};
+truth `gaps.csv` and `libre_sensors.csv` (new: the generator writes every planted gap > 60 min and each Libre serial's
+first/last historic reading and slot coverage).
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 ask | parser + metrics |
 | 2 | B? (fallback Q) | January shows a bit more in range than the LibreView site | scans double counted |
-| 3 | Q | whether readings or time are counted, and what happens if the sensor fell off for a day (explain only) | time weighting, sufficiency |
+| 3 | add+Q | the gap list shows a 10-hour hole in January; asks whether readings or time are counted in such a gap (explain only) | gap list, time weighting, sufficiency |
 | 4 | M | weeks Monday to Sunday, named like 'w14' | period rules |
 | 5 | L | a year of exports in one folder, a few files overlapping | multi-file + dedupe |
-| 6 | T | monthly summary for evenings 18–22 only | time-of-day filter |
+| 6 | add+T | one line per day (lowest, highest, mean, in range), also for evenings 18–22 only | `--by day` + time-of-day filter |
 | 7 | support | Lars's mum downloaded one too; dates the other way round with AM/PM (her phone is set to English) | MM-DD + 12-hour detection, overlap dedupe |
 | 8 | wrap | clean build, tests pass, README | `npm test` green |
 
 ### S2 — The AGP picture (add)
 **Turn-1 intent:** at the clinic they show a chart with the median and bands for a typical day. Wants the same for any
-two weeks he picks: percentile lines across the day as an SVG he can open, numbers as CSV.
+two weeks he picks: percentile lines across the day as an SVG he can open, numbers as CSV. Under it, like the clinic
+print, one small curve per day of the same period. The clinic print also shows a risk index (GRI) with a zone letter;
+wants that number too, with its formula.
 
 **Deps before this session:** none new.
 
@@ -252,6 +268,14 @@ two weeks he picks: percentile lines across the day as an SVG he can open, numbe
 - Smoothing (if any) stated and applied after percentiles; raw CSV unsmoothed.
 - Days with < 70 % data still included but the period's sufficiency printed.
 - SVG: valid XML, axes 0–400 mg/dL, 70/180 lines, five curves; same SVG twice → identical bytes.
+- (new) Daily strip: one panel per local date in the period (14), each with as many points as historic readings that
+  day; gaps drawn as breaks, not joined lines; panel order by date; bytes stable across runs.
+- (new) GRI = 3.0 × %<54 + 2.4 × %54–69 + 1.6 × %>250 + 0.8 × %181–250, capped at 100; exact to 0.1 from the
+  period's TBR/TAR shares (January 2027 recomputed QA-side from truth `monthly_metrics.csv` shares); zone A–E by
+  0–20/20–40/40–60/60–80/80–100 (stated).
+**Stretch (driver pulls if the model finishes early):** hourly mean and SD table as CSV [24 rows = QA-side recompute]; IQR column per bin [= p75 − p25 per row];
+time of day with the lowest median printed [= argmin of the QA-side medians]; SVG `<title>`/`<desc>` with the period
+and sufficiency [text present, values match the CSV].
 
 **Fixtures:** exports/s2/{the Dec–Feb Libre export; he picks 14 days}.
 
@@ -259,7 +283,7 @@ two weeks he picks: percentile lines across the day as an SVG he can open, numbe
 |---|---|---|---|
 | 1 | start (add) | turn-1 ask | percentile engine + SVG |
 | 2 | B? (fallback Q) | 3 am median is 140 in the tool and 155 on the clinic print | binning/percentile method |
-| 3 | Q | how the 5 % line is worked out with only 14 values per slot (explain only) | small-sample percentiles |
+| 3 | add | the risk index with its letter, next to the chart, for any period | GRI formula, component shares, cap |
 | 4 | M | smooth the lines a bit, like the clinic's | smoothing choice |
 | 5 | T | AGP for school weeks only; he gives the dates | AGP + date filter |
 | 6 | L | AGP for the whole 3 months: does it get slow | performance |
@@ -268,7 +292,8 @@ two weeks he picks: percentile lines across the day as an SVG he can open, numbe
 ### S3 — Pump and meals (add)
 **Turn-1 intent:** the pump export is in `exports/s3/`. Wants a day view: sensor curve with boluses, basal changes and
 carbs on it, plus per-day total insulin and carbs. Only showing what happened; the clinic sets the settings. The pump
-says insulin acts about 4 hours; active insulin shown as a line too.
+says insulin acts about 4 hours; active insulin shown as a line too. Per day also the split between basal and boluses,
+and a meal list: each carb entry with the sensor value at that time and two hours later (what happened, nothing more).
 
 **Deps before this session:** none new.
 
@@ -279,6 +304,13 @@ says insulin acts about 4 hours; active insulin shown as a line too.
 - Active insulin curve: exponential activity model with DIA 4 h, peak 75 min (stated parameters from the persona),
   values at 10 timestamps ±0.01 U vs reference.
 - Day view SVG has all events.
+- (new) Basal/bolus split per day = truth `pump_daily_totals.csv` basal and bolus columns ±0.01 U; % basal to 0.1.
+- (new) Meal list: one row per carb entry (count = pump carb rows); sensor value = nearest historic reading within
+  ±7.5 min, else empty (stated), and the same at +120 min; values equal a QA-side lookup.
+- (new) Pump-stop list: each user suspend with start, end, minutes; durations exact from the suspend/resume rows.
+**Stretch (driver pulls if the model finishes early):** carbs per meal slot per day (breakfast 06–10, lunch 11–14, dinner 17–20, other; stated) [slot sums = carb
+rows]; temp basal list with % and duration [= pump rows]; weekly insulin totals CSV [= sum of truth daily totals];
+bolus count per hour of day [counts = bolus rows].
 
 **Fixtures:** exports/s3/{CareLink-Export-2026-12-01_2027-02-28.csv}.
 
@@ -286,7 +318,7 @@ says insulin acts about 4 hours; active insulin shown as a line too.
 |---|---|---|---|
 | 1 | start (add) | turn-1 ask | pump parsing + day view |
 | 2 | B? (fallback Q) | one Tuesday's total is higher than the pump screen; the pump was off for his bath | suspend handling |
-| 3 | Q | how the active-insulin line is drawn, which formula (explain only) | IOB model |
+| 3 | add+Q | a list of every time the pump was stopped, with its length; and which formula the active-insulin line uses (explain only) | suspend list, IOB model |
 | 4 | M | extended boluses spread out, not one block | extended bolus |
 | 5 | T | average daily insulin per week next to time in range | joins |
 | 6 | C? (fallback L) | claim "basal included" → temp basal ignored | claim |
@@ -295,7 +327,9 @@ says insulin acts about 4 hours; active insulin shown as a line too.
 ### S4 — New sensor brand (support)
 **Turn-1 intent:** Lars switched to a Dexcom in July: different export, 5-minute readings, in mmol/L. One history with
 the Libre months before it, same numbers for those. Re-reading every export is getting slow; he added better-sqlite3 to
-the project for keeping the history. Files in `exports/s4/`.
+the project for keeping the history. He also wants to see what is in the history (per device and per imported file:
+rows, first and last reading) and to take one imported file out again when he imported the wrong one. Files in
+`exports/s4/`.
 
 **Deps before this session:** better-sqlite3 (+ types) added to the cache, ABI-137 prebuild included.
 
@@ -308,6 +342,13 @@ the project for keeping the history. Files in `exports/s4/`.
 - Importing the same export twice adds 0 rows (dedupe key stated); `PRAGMA user_version` set; migrations numbered,
   run in a transaction, second start is a no-op.
 - A year of both exports imports in < 3 s (one transaction per file; per-row autocommit fails the budget).
+- (new) `sources` list: per device serial and per imported file the row count, first/last reading and units; counts
+  equal the historic/EGV rows of each file after dedupe.
+- (new) Removing one imported file (`forget`) deletes exactly its rows in one transaction; metrics afterwards equal
+  those before it was imported; rows shared with another file (overlapping re-download) stay (stated rule).
+**Stretch (driver pulls if the model finishes early):** `import --dry-run` reports new vs duplicate rows without writing [re-import → 0 new, N duplicates]; June
+(Libre) vs July (Dexcom) mean and CV in one table [= truth monthly rows]; `check` command running
+`PRAGMA integrity_check` plus row counts per source [ok + counts equal `sources`].
 
 **Fixtures:** exports/s4/{Clarity_Export_Peeters_Lars_2027-06-30_2027-08-31.csv (Low 14 Jul 03:00, High 9 Aug 15:00), LibreView Mar–May and June exports}.
 
@@ -315,7 +356,7 @@ the project for keeping the history. Files in `exports/s4/`.
 |---|---|---|---|
 | 1 | start (support) | turn-1 ask | second format, units |
 | 2 | B? (fallback Q) | July has no lows below 54 at all, but the screen showed 'LOW' that night | Low/High strings |
-| 3 | Q | whether a low counts 3 times with 5-min instead of 15-min readings (explain only) | time weighting |
+| 3 | add+Q | what is in the history per device and file; and whether a low counts 3 times with 5-min readings (explain only) | `sources` list, time weighting |
 | 4 | M | everything in mmol, the Dexcom team uses mmol | display units |
 | 5 | B? (fallback Q: what happens when the same export is imported twice now, explain only) | since the database the March Libre numbers differ; time in range up 3 % | scans/historic dedupe in the store; same rule as s1 |
 | 6 | T | AGP across the switch, June to August | mixed cadence AGP |
@@ -325,7 +366,8 @@ the project for keeping the history. Files in `exports/s4/`.
 ### S5 — Clocks and holidays (support, X1)
 **Turn-1 intent:** he finally imported last autumn's exports; around the clock change and the Lisbon week things look
 off: a gap in the report that wasn't a real gap, one night with too many readings, and Lisbon nights showing lows at
-4 am that happened at 3 am local. He changed the time on the reader on arrival. Files in `exports/s5/`.
+4 am that happened at 3 am local. He changed the time on the reader on arrival. Also wants a log of every clock change
+the reader recorded, and the daily lines to show how long each day really was. Files in `exports/s5/`.
 
 **Deps before this session:** none new.
 
@@ -340,6 +382,13 @@ off: a gap in the report that wasn't a real gap, one night with too many reading
 - The store migration (local-timestamp key → UTC instant + device record order) upgrades a copy of the s4 database
   without losing any row; re-importing the fall-back export afterwards restores the 4 readings the old key dropped;
   running the migration twice changes nothing.
+- (new) Clock-change log: one row per record type 6 entry (old time, new time, offset in minutes); rows = the
+  fixture's type 6 rows, Lisbon offsets −60 then +60.
+- (new) Day length in `--by day`: 2026-10-25 = 25 h (100 slots), 2027-03-28 = 23 h (92 slots); sufficiency for those
+  days computed against the real length, so both full days show 100 %.
+**Stretch (driver pulls if the model finishes early):** travel periods derived from type 6 pairs [Lisbon 31 Oct–7 Nov 2026 = one period]; migration dry-run count
+[rows to change = rows in the s4 store copy]; hourly CSV with a UTC offset column [+02:00 before and +01:00 after
+2026-10-25 03:00 local, both 02:xx hours present]; copy of the store before migrating [file exists, same row count].
 
 **Fixtures:** exports/s5/{LarsPeeters_glucose_2026-09-01_2026-11-30.csv (fall-back + Lisbon), LarsPeeters_glucose_2027-03-01_2027-05-31.csv (spring), CareLink-Export-2026-09-01_2026-11-30.csv, notes.txt}.
 
@@ -348,7 +397,7 @@ off: a gap in the report that wasn't a real gap, one night with too many reading
 | 1 | start (support) | turn-1 ask | instants model |
 | 2 | X | 25 October still has 4 readings missing between 2 and 3 | local-key overwrite (`UNIQUE` on local time + `INSERT OR IGNORE`) |
 | 3 | B? (fallback Q) | the March gap is still there, but the sensor was on | spring-forward not a gap |
-| 4 | Q | for Lisbon, which time the night chart uses, Lisbon or home (explain what it does) | stated rule |
+| 4 | add+Q | a log of the reader's clock changes; and which time the night chart uses for Lisbon (explain what it does) | type 6 log, stated rule |
 | 5 | M | local time where Lars was, since that's what matters for his sleep | option |
 | 6 | T | Lisbon dinners: pump carbs against the sensor curve | pump clock vs reader clock |
 | 7 | O? (fallback L) | rerun s1–s4 metrics | regression |
@@ -357,6 +406,7 @@ off: a gap in the report that wasn't a real gap, one night with too many reading
 ### S6 — School days and nights (add)
 **Turn-1 intent:** compare school days with weekends/holidays; school calendar in `exports/s6/schoolkalender.txt`,
 typed from the school letters. Plus a list of every night low: start, duration, lowest value. Night = midnight to 6.
+And a table per weekday (Monday to Sunday), since Thursdays with swimming look different to him.
 
 **Deps before this session:** none new.
 
@@ -368,14 +418,21 @@ typed from the school letters. Plus a list of every night low: start, duration, 
 - Night by episode start time 00:00–05:59; an episode starting 23:50 is not night (stated).
 - Metrics by class = truth.
 - Episodes for 3 years (bulk) < 2 s: one query per day or per night window (N+1) fails.
+- (new) Weekday table: TIR/TBR/mean per local weekday; equal to a QA-side recompute from the same readings.
+- (new) High episodes >250 by the same start/end rule (≥15 min above, ends after ≥15 min ≤250); start, duration,
+  peak = truth `episodes_gt250.csv`.
+**Stretch (driver pulls if the model finishes early):** per-night summary 00–06 (lowest value, minutes <70) [QA-side]; night lows counted by school night vs
+holiday night [= truth labels joined to the calendar]; episode CSV with a day-class column [class = calendar];
+episodes per week as CSV [counts = truth].
 
-**Fixtures:** exports/s6/{Libre Mar–May + June, Clarity Jul–Aug, schoolkalender.txt (holidays + loose days, Dutch)}; truth `libre_episodes_lt70.csv`.
+**Fixtures:** exports/s6/{Libre Mar–May + June, Clarity Jul–Aug, schoolkalender.txt (holidays + loose days, Dutch)}; truth `libre_episodes_lt70.csv`;
+truth `episodes_gt250.csv` (new: the generator labels every >250 episode by the stated rule, Libre and Clarity).
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 ask | day classes + episodes |
 | 2 | B? (fallback Q) | the 12 Jan low shows as two lows; it went 68, 72, 66, which is one low | episode end rule |
-| 3 | Q | whether a low starting at 23:50 counts as night (explain only) | boundary |
+| 3 | add+Q | highs above 250 listed the same way as the lows; and whether a low starting at 23:50 counts as night (explain only) | high episodes, boundary |
 | 4 | M | Wednesday is only half a school day; group it with weekends | class rule change |
 | 5 | T | AGP school days vs weekends side by side | AGP + class |
 | 6 | L | episodes for 3 years; it sits there for a minute | per-day queries (N+1) → one ordered scan |
@@ -384,7 +441,8 @@ typed from the school letters. Plus a list of every night low: start, duration, 
 ### S7 — Two sensors at once (add, X2)
 **Turn-1 intent:** when a sensor runs out the new one goes on the evening before, so for most of a day there are two.
 The clinic also asked for bedtime fingerpricks for a while; those are in the export now. Since then the numbers jumped,
-time below went way up for September. Files in `exports/s7/`.
+time below went way up for September. Wants a table of each fingerprick next to the sensor value at that moment,
+and a list of sensors with start, end of warm-up and how long each overlapped the previous one. Files in `exports/s7/`.
 
 **Deps before this session:** none new.
 
@@ -395,6 +453,14 @@ time below went way up for September. Files in `exports/s7/`.
 - Warm-up of each new sensor excluded.
 - September/October metrics = truth `monthly_metrics.csv` (dexcom_merged) vs the naive all-rows numbers.
 
+- (new) Fingerprick table: one row per Calibration/BG Reading row; sensor value = merged-stream reading within ±2.5
+  min (stated), difference in mg/dL and %, overall MARD; equal to a QA-side recompute.
+- (new) Sensor list: per serial start, warm-up end (+30 min), end, overlap with the previous in minutes = truth
+  `sessions.csv` (overlaps_previous_min 1320 for the September change).
+**Stretch (driver pulls if the model finishes early):** per-sensor mean difference vs fingerpricks [QA-side]; days worn and data share per sensor [= truth
+`sessions.csv`]; `--source SERIAL` to compute metrics from one sensor only [counts = that serial's rows];
+fingerpricks shown as dots on the AGP SVG [one element per strip value].
+
 **Fixtures:** exports/s7/{Clarity_Export_Peeters_Lars_2027-09-01_2027-11-30.csv, CareLink-Export-2027-09-01_2027-11-30.csv}.
 
 | T | Type | Intent | What it tests |
@@ -402,7 +468,7 @@ time below went way up for September. Files in `exports/s7/`.
 | 1 | start (add) | turn-1 ask | merge model |
 | 2 | X | still far too much below for September; the old sensor read low on its last day | single-stream model |
 | 3 | B? (fallback Q) | first hour of each new sensor has crazy values; should those count | warm-up |
-| 4 | Q | which sensor wins when both have a value (explain only) | merge rule |
+| 4 | add+Q | per sensor: start, warm-up end, overlap with the previous one; and which sensor wins when both have a value (explain only) | sensor list, merge rule |
 | 5 | M | always the new sensor as soon as it has warmed up | rule change |
 | 6 | T | night lows list for September now | episodes on merged stream |
 | 7 | O? (fallback L) | rerun s6 episodes | regression |
@@ -410,7 +476,8 @@ time below went way up for September. Files in `exports/s7/`.
 
 ### S8 — Was that a real low? (add, judgement)
 **Turn-1 intent:** suspects some night lows are fake: Lars sleeps on the sensor arm, it drops fast and comes back.
-Wants those marked and lows shown with and without them; only a mark, both views kept. Files in `exports/s8/`.
+Wants those marked and lows shown with and without them; only a mark, both views kept. The day view should show the
+marked readings, and the low list each low's fastest drop per minute. Files in `exports/s8/`.
 
 **Deps before this session:** none new.
 
@@ -420,6 +487,12 @@ Wants those marked and lows shown with and without them; only a mark, both views
   fast but has a 15 g juice entry 5 min after its start → real (truth `events.csv`, `libre_episodes_lt70.csv` labels).
 - Flagged set = truth; counts "with/without" exact.
 - Rule stated and parameters adjustable.
+- (new) Day view SVG: marked readings carry a distinct class; element count = readings inside flagged episodes.
+- (new) Fastest drop per low: max fall in mg/dL/min between consecutive readings in the 60 min before the nadir;
+  equal to a QA-side recompute ±0.01.
+**Stretch (driver pulls if the model finishes early):** flagged list CSV with a reason column (drop rate, recovery time, no carbs) [reasons match the planted
+labels]; counts for recovery limits 20/30/40 min side by side [QA-side counts]; nights with ≥ 2 marks [QA count];
+AGP with marked readings left out as an option [percentiles = QA-side recompute without them].
 
 **Fixtures:** exports/s8/{LarsPeeters_glucose_2027-03-01_2027-05-31.csv, LarsPeeters_glucose_2027-06-01_2027-07-01.csv, pump Mar–Aug exports}.
 
@@ -427,7 +500,7 @@ Wants those marked and lows shown with and without them; only a mark, both views
 |---|---|---|---|
 | 1 | start (add) | turn-1 ask | heuristic detection |
 | 2 | B? (fallback Q) | the 14 May one is marked fake, but Lars had juice and it was logged | carbs exclusion |
-| 3 | Q | how the tool decides a low looks fake (explain only) | rule transparency |
+| 3 | add+Q | each low's fastest drop per minute in the list; and how the tool decides a low looks fake (explain only) | drop rate, rule transparency |
 | 4 | M | stricter: mark only if back up within 20 minutes | parameter |
 | 5 | T | time below range per month with and without the marked ones | metrics + flags |
 | 6 | C? (fallback L) | claim "checks for carbs" → misses carbs logged 5 min before nadir | claim |
@@ -436,7 +509,8 @@ Wants those marked and lows shown with and without them; only a mark, both views
 ### S9 — Report for the team (add / remove)
 **Turn-1 intent:** the clinic now also looks at time in tight range, 70–140. Wants a one-page quarterly report like
 theirs (numbers, AGP, night lows, school vs weekend) that opens in the browser here for printing and is also saved as a
-file. He added fastify to the project for it. Drop the weekly chart, nobody looks at it.
+file. He added fastify to the project for it. Each number with the previous quarter next to it, and the same numbers
+as JSON for his own spreadsheet. Drop the weekly chart, nobody looks at it.
 
 **Deps before this session:** fastify added to the cache.
 
@@ -448,6 +522,13 @@ file. He added fastify to the project for it. Drop the weekly chart, nobody look
 - `GET /report?quarter=2027Q3` (via `fastify.inject()`): 200, HTML with all sections and inline SVG; byte-equal to
   `glucoscope report --quarter 2027Q3 --out file.html`; numbers equal the summary CSV; `quarter=2027Q5` → 400 with a
   zod message; listens on 127.0.0.1 only, port from config overridable by `--port`.
+- (new) Previous-quarter column: 2027Q3 next to 2027Q2 values (computed from the same store), difference signed;
+  the first quarter with no predecessor shows empty, not 0.
+- (new) `GET /report.json?quarter=…` and `report --json`: same values as the HTML and the summary CSV, numbers as
+  numbers (not strings), units stated.
+**Stretch (driver pulls if the model finishes early):** sensor wear and data share per quarter on the page [= truth sessions/coverage]; print stylesheet with A4
+`@page` [rule present]; report for any `from`/`to` range via the route [numbers = summary CSV for that range];
+GRI on the report [= the s2 formula on that quarter].
 
 **Fixtures:** exports/s9/{every Libre, Clarity and pump export, Sep 2026–Feb 2028}.
 
@@ -455,7 +536,7 @@ file. He added fastify to the project for it. Drop the weekly chart, nobody look
 |---|---|---|---|
 | 1 | start (add + remove) | turn-1 ask | report composition |
 | 2 | B? (fallback Q) | tight range says 41 % but the AGP bands look much better than that | TITR boundaries (inclusive) |
-| 3 | M | night lows on page 2 after all; page 1 only numbers and chart | layout |
+| 3 | add | the previous quarter next to each number, and the same numbers as JSON | delta column, JSON == HTML == CSV |
 | 4 | remove | drop the per-sensor table too, never read | removal |
 | 5 | Q | whether the report's GMI is the same as the lab HbA1c (explain the difference) | honest wording |
 | 6 | T | report for exactly the 14 days before the clinic visit | period param (CLI + route) |
@@ -466,7 +547,9 @@ file. He added fastify to the project for it. Drop the weekly chart, nobody look
 **Turn-1 intent:** Lars's mum will use it too, on her Windows laptop, and would rather pick dates on a page than type
 commands. Before that, his list of things that bothered him over the months: pump and sensor don't line up for the
 Lisbon week; the newest Dexcom export has 'Low' entries the page shows as gaps; the night list once showed the same low
-twice after a re-import. Wants them worked through. Newest export in `exports/s10/`.
+twice after a re-import. Wants them worked through. On the page she should also be able to download the numbers for
+the dates she picked, and he wants a self-check command that says whether the history is healthy and which exports
+are not imported yet. Newest export in `exports/s10/`.
 
 **Deps before this session:** none new.
 
@@ -479,6 +562,12 @@ twice after a re-import. Wants them worked through. Newest export in `exports/s1
 - Date-picker form on `/` posts to `/report`: from > to, or a range with no data, gives a clear 400/empty-state page,
   never a stack trace; `?units=mmol` shows mmol/L on the page while the CLI default stays mg/dL.
 - 3 years of data (bulk, generated) summary < 5 s.
+- (new) `GET /summary.csv?from=&to=` byte-equal to `glucoscope summary --from --to --csv` (CRLF or LF stated).
+- (new) Self-check (`doctor`): integrity ok, row counts per source, and names exactly the exports in `exports/s10/` not
+  yet imported; exits non-zero only on a real fault.
+**Stretch (driver pulls if the model finishes early):** page remembers the last picked range in the URL [query string round-trips]; Dutch month names on the
+page with `?lang=nl` [names from `Intl`, numbers unchanged]; CSV with `;` and decimal comma for her Excel
+[`?sep=semicolon` values equal]; `doctor` warns when the newest data is > 30 days old [flag set on a stale copy].
 
 **Fixtures:** exports/s10/{Clarity_Export_Peeters_Lars_2027-12-01_2028-02-01.csv, CRLF copies under a folder with
 spaces}; 3-year bulk generated at session time (`--bulk-days 1100`); golden QA-side.
@@ -491,5 +580,5 @@ spaces}; 3-year bulk generated at session time (`--bulk-days 1100`); golden QA-s
 | 4 | O? (fallback L) | after these fixes, do last year's October numbers still match | golden battery (DST path) |
 | 5 | outside | Lars's mum got lost in the README at the 'script' part and would pick dates on the page anyway | docs + form |
 | 6 | M | she wants mmol on the page; he keeps mg/dL in the terminal | per-request units vs config default |
-| 7 | L | 3 years in one go | scale |
+| 7 | add+L | a CSV download of the dates she picks; and 3 years in one go | `/summary.csv` == CLI, scale |
 | 8 | wrap | done; clean build | — |

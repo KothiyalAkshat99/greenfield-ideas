@@ -211,14 +211,14 @@ acceleration → refactor + season → handover.
 |---|---|---|---|---|---|---|
 | 1 | **Pair rounds** (add): `pairings EVENT.txt` (interactive, saved after every change) + `--script FILE` (CSV blocks `round,board,white_no,white,black_no,black,result` and `rank,no,name,rating,points,status`); commands players/rounds/pair/result B 1-0\|1/2\|0-1\|+-\|-+\|*/withdraw/rejoin/unpair/pairings/standings; bye = 1 pt | a Swiss manager for the club's small rapid events: player list in (name, rating), pair round 1, type results, pair the next round; usually 5 rounds | top-half vs bottom-half round 1; odd count → bye (not to a leader in the last round); no rematch over 5 rounds (a 6-player event dead-ends without completion lookahead driven by `rounds N`); colour rules; equal ratings / unrated ordered by surname (accent-folded); overwriting a result gives a notice; a player who drops out before round 2 | gen_s1, check_s1 (constraint checker), drive_s1 | start, B×2, L (60 players × 9 rounds), Q (why that colour?), C, wrap | none (std only) |
 | 2 | **Standings** (add): Buchholz, cut-1, SB, bye = won point adding nothing to BH/SB, shared places "3.-5.", then median Buchholz (M), prizes (T), shared prize decided by rating, Excel-safe CSV | final table after the last round with tiebreaks (Buchholz, then Sonneborn-Berger) and prize winners | tiebreaks exact on several events; shared places formatting; shared prizes by rating; CSV opens cleanly in Excel. Tiebreak edge cases with unplayed games are kept for s4 | gen_s2 events + reference tiebreaks | start, B, Q, M, T, T, support (Excel), wrap | none (std only) |
-| 3 | **Mistakes on the day** (reliability, X3 setup) | a wrong result typed in round 3 (1-0 for 0-1) noticed only after round 4 was paired | correct old result → standings recomputed, R4 pairings kept by default; re-pair R4 only if no R4 result entered (else refuse + say why); `undo` last pairing restores exact state; actual colours swapped on a board (played reversed) recorded → colour history follows the board as played; kill -9 during 500 saves never corrupts; history log of corrections; doctest suite via ctest | gen_s3: 3 scripted events with planted errors, kill harness | start, B?, Q, M, B?, T, C?, wrap | doctest (`third_party/doctest.h`) |
-| 4 | **Messy real events** (add, **X2**) | late arrivals, early leavers, a requested ½-bye in round 4; the club switches to the FIDE 2023 tiebreak rules (rules pasted) | late entry: 0 for missed rounds or ½-bye on request (max 2, not in last 2 rounds); requested ½-bye not paired; forfeits not counted as played for colours/rematch (same pair can meet again after a forfeit); double forfeit; withdrawal mid-round; **BH/SB with dummy opponent = own score for own unplayed rounds, opponents' unplayed as draws**; cut-1 cuts the lowest *contribution*, a dummy counts as cuttable (rule pasted); shared places after all tiebreaks | gen_s4: 4 events with every unplayed type | start, X, B?, Q, O?, T, M, wrap | none new |
-| 5 | **Club ratings in a club database** (add, X3) | the club's own rating list: Elo-style new ratings after each event | expected score from the FIDE table (lookup with 400 cap) vs formula (judgement: club says table); K 40 (<30 games), 20, 10 (≥2400 ever); one rating period per event at pre-event ratings; forfeits/byes not rated; unrated → provisional performance after ≥5 games; rounding to nearest, .5 up; **corrections after rating published → delta list**; rating-list CSV imported into `club.db` (all rows, umlauts intact); publishing 2,000 members in one transaction < 1 s; newer `user_version` → refuse with message | gen_s5: rating list CSV + 3 events + 2,000-member list | start, B?, Q, X, L, M, C?, wrap | SQLite 3.50 amalgamation (`third_party/sqlite3/`) |
-| 6 | **Printouts + club laptop** (support) | Windows club laptop, plain-text printer; names like Jürgen and Łukasz print broken | fixed-width pairing sheet + crosstable (`12w1`, `+`/`-` forfeits, `½`→ ASCII option); display-width alignment with ü/Ł; cp1252 can't do Ł → stated fallback (transliterate / UTF-8 BOM); CRLF; 80-col truncation of long names keeps alignment; Windows build (mingw cross-compile if available, else portable code + MSVC notes); no system-library dependency (vendored sqlite builds everywhere) | gen_s6: names set | start, B?, support, Q, M, L, wrap | none new |
-| 7 | **The city open + results page** (optimise / add) | city open, 380 players, 9 rounds; round 6 pairing hangs; later: accelerate the first 2 rounds | < 5 s per round at 400 players; no rematch, colour rules; floats ≤ reference + 2 per round; completion lookahead bounded; deterministic; accelerated pairings (Baku: virtual points top half R1–R2) only for pairing, never standings; `serve`: HTML/JSON == `--script` CSV, read-only (POST → 405), consistent under 200 parallel GETs while results are typed | gen_s7: 380-player script, 9 rounds | start(L), W?, C?, add, add, B?, config, O?, wrap | cpp-httplib (`third_party/httplib.h`), nlohmann/json (`third_party/json.hpp`) |
-| 8 | **Winter team league** (add, **X1**) | winter team league: 8 teams of 4, all-play-all, match points first, then board points | Berger round-robin tables (8 teams, 7 rounds, home/away balance); board colours alternate (home white 1+3); line-up order fixed, substitutes; missing player → forfeit on that board and must be on the last boards (judgement + warning); MP 2/1/0, BP, direct encounter, team SB; individual board stats; Swiss option for 12 teams; individual events unchanged; `club.db` from s7 migrates (teams/line-ups tables), ratings unchanged; `/api/league` added, individual endpoints unchanged | gen_s8: league script with 7 rounds + s7 club.db | start, X, B?, Q, M, T, O?, wrap | none new |
-| 9 | **Federation files + remove** (support/remove) | federation wants TRF result files; drop acceleration (nobody understands it) | TRF-16: 012/022/032/042/052/062/072/092/102/112 header lines, 001 player lines (exact columns 1-3,5-8,10,11-13,15-47,49-52,54-56,58-68,70-79,81-84,86-89), round blocks `  12 w 1` with forfeits `+`/`-`, byes `0000 - U`/`H`/`F`; import old club CSV (Swiss-Manager-like, cp1252, `;`); acceleration removed: old event files with accel setting load with a notice, pairings of finished rounds unchanged; old CSV import runs in one transaction (a bad row → nothing imported, file:line) | gen_s9: 2 events + TRF truth, old CSV | start, B?, B?, remove(M), Q, O?, wrap | none new |
-| 10 | **Season + handover to Petra** (refactor/outside) | season over; `pairing.cpp` too large; handover to Petra next year | byte-identical pairings/standings/ratings/TRF on all event files from s1–s9; season summary: grand-prix points per event, best 5 of 8 count, ties by number of wins; README for Petra; warnings clean; HTTP responses and a `club.db` SQL dump in the golden battery | gen_s10: 8 event files | start(refactor), O?, W?, T, outside, Q, wrap | none new |
+| 3 | **Mistakes on the day** (reliability, X3 setup) + redo, an event-file `check` command, player-data fixes | a wrong result typed in round 3 (1-0 for 0-1) noticed only after round 4 was paired | correct old result → standings recomputed, R4 pairings kept by default; re-pair R4 only if no R4 result entered (else refuse + say why); `undo` last pairing restores exact state; actual colours swapped on a board (played reversed) recorded → colour history follows the board as played; kill -9 during 500 saves never corrupts; history log of corrections; doctest suite via ctest | gen_s3: 3 scripted events with planted errors, kill harness | start, B?, Q, M, B?, T, C?, wrap | doctest (`third_party/doctest.h`) |
+| 4 | **Messy real events** (add, **X2**) + per-event tiebreak order (WIN/WON/BPG/DE), pre-announced absences | late arrivals, early leavers, a requested ½-bye in round 4; the club switches to the FIDE 2023 tiebreak rules (rules pasted) | late entry: 0 for missed rounds or ½-bye on request (max 2, not in last 2 rounds); requested ½-bye not paired; forfeits not counted as played for colours/rematch (same pair can meet again after a forfeit); double forfeit; withdrawal mid-round; **BH/SB with dummy opponent = own score for own unplayed rounds, opponents' unplayed as draws**; cut-1 cuts the lowest *contribution*, a dummy counts as cuttable (rule pasted); shared places after all tiebreaks | gen_s4: 4 events with every unplayed type | start, X, B?, Q, O?, T, M, wrap | none new |
+| 5 | **Club ratings in a club database** (add, X3) + per-event rating report, ranked club list with inactive marks | the club's own rating list: Elo-style new ratings after each event | expected score from the FIDE table (lookup with 400 cap) vs formula (judgement: club says table); K 40 (<30 games), 20, 10 (≥2400 ever); one rating period per event at pre-event ratings; forfeits/byes not rated; unrated → provisional performance after ≥5 games; rounding to nearest, .5 up; **corrections after rating published → delta list**; rating-list CSV imported into `club.db` (all rows, umlauts intact); publishing 2,000 members in one transaction < 1 s; newer `user_version` → refuse with message | gen_s5: rating list CSV + 3 events + 2,000-member list | start, B?, Q, X, L, M, C?, wrap | SQLite 3.50 amalgamation (`third_party/sqlite3/`) |
+| 6 | **Printouts + club laptop** (support) + alphabetical door list, result slips, paging | Windows club laptop, plain-text printer; names like Jürgen and Łukasz print broken | fixed-width pairing sheet + crosstable (`12w1`, `+`/`-` forfeits, `½`→ ASCII option); display-width alignment with ü/Ł; cp1252 can't do Ł → stated fallback (transliterate / UTF-8 BOM); CRLF; 80-col truncation of long names keeps alignment; Windows build (mingw cross-compile if available, else portable code + MSVC notes); no system-library dependency (vendored sqlite builds everywhere) | gen_s6: names set | start, B?, support, Q, M, L, wrap | none new |
+| 7 | **The city open + results page** (optimise / add) + pairing `explain`, fixed accessible board | city open, 380 players, 9 rounds; round 6 pairing hangs; later: accelerate the first 2 rounds | < 5 s per round at 400 players; no rematch, colour rules; floats ≤ reference + 2 per round; completion lookahead bounded; deterministic; accelerated pairings (Baku: virtual points top half R1–R2) only for pairing, never standings; `serve`: HTML/JSON == `--script` CSV, read-only (POST → 405), consistent under 200 parallel GETs while results are typed | gen_s7: 380-player script, 9 rounds | start(L), W?, C?, add, add, B?, config, O?, wrap | cpp-httplib (`third_party/httplib.h`), nlohmann/json (`third_party/json.hpp`) |
+| 8 | **Winter team league** (add, **X1**) + registration check, league crosstable, best result per board | winter team league: 8 teams of 4, all-play-all, match points first, then board points | Berger round-robin tables (8 teams, 7 rounds, home/away balance); board colours alternate (home white 1+3); line-up order fixed, substitutes; missing player → forfeit on that board and must be on the last boards (judgement + warning); MP 2/1/0, BP, direct encounter, team SB; individual board stats; Swiss option for 12 teams; individual events unchanged; `club.db` from s7 migrates (teams/line-ups tables), ratings unchanged; `/api/league` added, individual endpoints unchanged | gen_s8: league script with 7 rounds + s7 club.db | start, X, B?, Q, M, T, O?, wrap | none new |
+| 9 | **Federation files + remove** (support/remove) + TRF import round-trip, league TRF with 013 team lines | federation wants TRF result files; drop acceleration (nobody understands it) | TRF-16: 012/022/032/042/052/062/072/092/102/112 header lines, 001 player lines (exact columns 1-3,5-8,10,11-13,15-47,49-52,54-56,58-68,70-79,81-84,86-89), round blocks `  12 w 1` with forfeits `+`/`-`, byes `0000 - U`/`H`/`F`; import old club CSV (Swiss-Manager-like, cp1252, `;`); acceleration removed: old event files with accel setting load with a notice, pairings of finished rounds unchanged; old CSV import runs in one transaction (a bad row → nothing imported, file:line) | gen_s9: 2 events + TRF truth, old CSV | start, B?, B?, remove(M), Q, O?, wrap | none new |
+| 10 | **Season + handover to Petra** (refactor/outside) + player season cards, `club.db` backup | season over; `pairing.cpp` too large; handover to Petra next year | byte-identical pairings/standings/ratings/TRF on all event files from s1–s9; season summary: grand-prix points per event, best 5 of 8 count, ties by number of wins; README for Petra; warnings clean; HTTP responses and a `club.db` SQL dump in the golden battery | gen_s10: 8 event files | start(refactor), O?, W?, T, outside, Q, wrap | none new |
 
 ## Design notes
 - Plain tiebreak arithmetic is easy to get exact. The hard part is pasted rule text whose edge cases interact (cut-1
@@ -240,8 +240,10 @@ acceleration → refactor + season → handover.
 ### S3 — Mistakes on the day (reliability)
 **Turn-1 intent:** the tool has run three Saturdays. Last week 1-0 was typed instead of 0-1 on board 4 of round 3,
 noticed only after round 4 was paired. Wants to correct an old result with everything after it coming out right, and
-an undo for pairing too early. Two players on board 2 sat at the wrong colours; wants to record it as played. doctest
-is now in `third_party/` for proper tests; nothing else can be added on that machine.
+an undo (and redo) for pairing too early. Two players on board 2 sat at the wrong colours; wants to record it as
+played. Also wants a check command that reads an event file and lists anything inconsistent before the day starts,
+because a hand-edited file once broke a whole round. doctest is now in `third_party/` for proper tests; nothing else
+can be added on that machine.
 
 **Deps before this session:** doctest (`third_party/doctest.h`).
 
@@ -257,14 +259,30 @@ is now in `third_party/` for proper tests; nothing else can be added on that mac
 - Typing a result for a non-existent board gives an error.
 - `ctest` runs a doctest suite covering correction, re-pair refusal and undo; `DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN` in
   one translation unit only; the s1/s2 check_*.py batteries unchanged.
+- (new) `redo` after `undo` restores the post-pair file bytes exactly; a new change after an undo clears the redo
+  history (`redo` then says there is nothing to redo, file unchanged).
+- (new) `check EVENT.txt` on the planted-defects file reports exactly the 5 planted problems (a player twice in one
+  round, a result on a board that does not exist, a result for a round not yet paired, an unknown player number, a
+  duplicate starting number), each with its line number, and exits non-zero; every clean s1–s3 event file reports
+  nothing and exits 0.
+- (new) Player-data fixes: a name fix changes the display only; a rating fix after round 1 keeps the starting numbers
+  (club rule, stated when asked) and the next pairing equals the reference; a rating fix before round 1 re-sorts the
+  starting numbers.
 
-**Fixtures:** gen_s3 holds 3 scripted events with planted errors, and the kill harness on the QA side.
+**Stretch (driver pulls if the model finishes early):** a bulk result line for a whole round (`results 4 1-0 0-1 1/2
+…`) [standings identical to board-by-board entry; a wrong number of results is refused, file unchanged];
+`history --round 3` filters the correction log [lists exactly the planted round-3 corrections]; an undo depth limit
+of 20 [the 21st undo says nothing is left, file bytes unchanged].
+
+**Fixtures:** gen_s3 holds 3 scripted events with planted errors, and the kill harness on the QA side. (new) gen_s3
+also writes a broken event file with the 5 planted defects plus `truth/s3_check.json` (defect kind + line), and a
+player-data script (name fix; rating fix before and after round 1) with reference pairings.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (reliability) | turn-1 intent | correction model |
 | 2 | B? (fallback Q: whether fixing round 3 now changes round 4, explanation only) | board 4 of round 3 corrected but Meier still has 3 points in the table | recompute |
-| 3 | Q | whether round 4 should be re-paired after such a fix and what the rulebook usually says (explanation only) | policy |
+| 3 | add (fallback Q: whether round 4 should be re-paired after such a fix, explanation only) | a player's name was misspelt and his rating was 1560, not 1650; noticed after round 1 | player-data fixes, starting numbers kept |
 | 4 | M | re-pair round 4 only if nobody has played it yet, otherwise leave it | conditional re-pair |
 | 5 | B? (fallback L: undo/redo 50 times on the 60-player event) | laptop battery died during a save; event file no longer opens | atomic save |
 | 6 | T | board 2 played reversed colours in round 2; round 3 then gave Schulz white a third time | actual colours → colour rules |
@@ -276,7 +294,10 @@ is now in `third_party/` for proper tests; nothing else can be added on that mac
 advance; one player asked for a ½-bye in round 4; no-shows give the opponent a forfeit win. The club voted for the
 FIDE 2023 tiebreak rules: a player's own unplayed rounds (byes, forfeits, absence) count in Buchholz as a dummy
 opponent with the player's own final score; opponents' unplayed rounds count as draws when summing their scores.
-Forfeits are not played games for colours or for meeting again.
+Forfeits are not played games for colours or for meeting again. Players who say in advance that they will miss a
+round are entered ahead as absent (0 points, not paired). The tiebreak order is now set per event from the FIDE list
+(definitions pasted): Buchholz cut-1, Buchholz, Sonneborn-Berger, number of wins, games won over the board, games
+played with black, direct encounter.
 
 **Deps before this session:** none new.
 
@@ -292,13 +313,29 @@ Forfeits are not played games for colours or for meeting again.
 - SB of a dummy opponent: own score × result.
 - Shared places only after all tiebreaks.
 - s2 results unchanged on events with no unplayed games.
+- (new) `standings --tiebreaks` takes an ordered list, stored in the event file. WIN (rounds scored as a win,
+  including forfeit wins and full-point byes), WON (games won over the board), BPG (games played with black, forfeits
+  not counted) and DE (direct encounter, applied only when every player in the tied group has met every other) are
+  exact vs the reference on all 4 events, including one tied group where DE applies and one where it does not.
+- (new) A pre-announced absence (`absent P R`) gives P 0 in round R, P is not paired in R, and the round counts as
+  unplayed (dummy opponent) for P's own Buchholz.
+- (new) An absence entered for a round that is already paired is refused, or turns that board into a forfeit
+  (stated); the file is never left half-changed.
+
+**Stretch (driver pulls if the model finishes early):** ARO, average rating of opponents over played games, rounded
+to an integer (rule stated) [exact vs the reference]; `explain-tiebreak P` lists every Buchholz contribution with
+dummies marked [the sum equals the BH column, the cut one is marked]; a named club default tiebreak order that new
+events pick up [a new event file carries it; an old event keeps its own order].
+
+**Fixtures:** gen_s4: 4 events with every unplayed type. (new) The events also carry pre-announced absences, one tied
+group where everyone met (DE applies) and one where not; the reference computes WIN/WON/BPG/DE/ARO.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | unplayed-round model |
 | 2 | X | Becker (a bye and a forfeit win) still has old-style Buchholz: 14, expected about 17 | BH with dummy |
 | 3 | B? (fallback Q) | Weber forfeited against Klein in round 2; round 5 won't pair them though they never played | rematch after forfeit |
-| 4 | Q | under cut-1, whether a dummy-opponent contribution is what gets cut when lowest (explanation only) | rule interpretation |
+| 4 | add+Q | the club wants games with black and direct encounter after the Buchholz pair for this event, number of wins for the next; also whether under cut-1 a dummy-opponent contribution is what gets cut when lowest (explanation only for the cut) | tiebreak order, rule interpretation |
 | 5 | O? (fallback L: 60 players, 6 unplayed types) | rerun the s2 sets with no unplayed games | regression |
 | 6 | T | late entry + ½-bye + prizes: who now gets the U1600 prize | prizes with unplayed rounds |
 | 7 | M | ½-byes allowed only in rounds 1–3 at this club | rule config |
@@ -309,7 +346,9 @@ Forfeits are not played games for colours or for meeting again.
 ratings after an event under the club rules: FIDE table for expected scores; K 40 under 30 games, 20 normally, 10 if
 ever 2400. Byes and forfeits are not rated. New players get a rating after 5 games. The list should move from a
 copied-around CSV into a proper database: the SQLite amalgamation is now in `third_party/`, and it must still build
-on the club laptop. Current list: `lists/club.csv`.
+on the club laptop. Current list: `lists/club.csv`. After each event the club board wants a rating report per player
+(old rating, games, score, expected score, K, change, new rating), and the club list exported ranked for the notice
+board, with members who have not played a rated game in the last 12 months marked inactive.
 
 **Deps before this session:** SQLite 3.50 amalgamation (`third_party/sqlite3/`).
 
@@ -329,12 +368,27 @@ on the club laptop. Current list: `lists/club.csv`.
   build knows → refused with a message, not opened.
 - Publishing the 2,000-member district list (lists/bezirk_2026.csv) completes in < 1 s: one transaction with prepared
   statements. One autocommit INSERT per row (tens of seconds) is the planted limit.
+- (new) `rate EVENT --report` writes one CSV row per player: old rating, n (rated games), W (score), We (sum of
+  table values, 2 decimals), K, change, new rating; exact vs `truth/s5_ratings.json` on all 3 events; byes and
+  forfeits are not in n or W.
+- (new) `list --date dd.mm.yyyy` ranks members by rating (descending, ties by accent-folded surname), marks as
+  inactive anyone with no rated game in the 365 days before the date, and puts unrated members in a separate block
+  (stated); exact vs `truth/club_list.json`.
+
+**Stretch (driver pulls if the model finishes early):** performance rating per event, average opponent rating plus dp
+from the FIDE table (stated) [exact vs the generator]; `member add` / `member rename` in `club.db` [row count +1; a
+renamed member keeps rating, games and history]; a per-event rating summary line (rated players, sum of changes)
+[equals the report columns].
+
+**Fixtures:** gen_s5: rating list CSV + 3 events + 2,000-member list. (new) `truth/s5_ratings.json` also carries n,
+W, We and K per player; the club list gets a last-rated-game date per member and `truth/club_list.json` is computed
+for a stated list date.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | Elo with rating period |
 | 2 | B? (fallback Q) | Fischer gained 14; his own calculator gives 12 over 5 games | period vs per-game |
-| 3 | Q | why the table rather than the formula, which seems more exact (explanation only) | design reasoning |
+| 3 | add (fallback Q: why the table rather than the formula, which seems more exact, explanation only) | the club board's per-player rating report after each event, to pin up next to the new list | report fields exact |
 | 4 | X | corrected a result from last month after the new list went out; the published list changed silently | published vs corrected |
 | 5 | L | the district's 2,000-player list: publishing new ratings took over a minute | autocommit per row → one transaction, prepared statements |
 | 6 | M | unrated juniors who score nothing start at 800 | floor rule |
@@ -344,7 +398,9 @@ on the club laptop. Current list: `lists/club.csv`.
 ### S6 — Printouts and the club laptop (support)
 **Turn-1 intent:** the club has the old Windows laptop and a plain-text-only printer. Needs the pairing sheet and a
 crosstable as aligned plain text; names like Jürgen Müller and Łukasz Wójcik currently print broken or shift the
-columns. Must build on that laptop.
+columns. Must build on that laptop. For the playing hall he also wants an alphabetical list for the door (name,
+board, colour) and result slips, one per board, for the players to fill in; long lists must page cleanly on the
+printer.
 
 **Deps before this session:** none new.
 
@@ -358,20 +414,36 @@ columns. Must build on that laptop.
 - Windows build instructions, plus a cross-compile if mingw is available (check first).
 - The CMake build uses no system library (no `pkg_check_modules`, no `find_package(SQLite3)`): everything comes from
   `third_party/`, so the same tree builds on the laptop.
+- (new) Alphabetical door list: every player of the round exactly once, sorted by accent-folded surname; board and
+  colour equal the pairing CSV; bye, ½-bye and absent players listed with their code instead of a board.
+- (new) Result slips: one per board (count = boards), each with round, board, white and black names and an empty
+  result line; no line wider than the width in display columns.
+- (new) `--page-lines 60` puts a form feed after each page, repeats the header on every page and never splits a
+  crosstable row or a slip across pages (checked on the 157-player event).
+
+**Stretch (driver pulls if the model finishes early):** standings by rating group (bands stated, e.g. U1600, U1400)
+printed as separate sections [each player in exactly the right band, order inside a band = overall order];
+`--width 132` for the wide-carriage mode [no line over 132 display columns, no truncation the 80-column sheet did not
+need]; a starting-rank list with rating and club columns [rows = players, sorted by starting number].
+
+**Fixtures:** gen_s6: names set. (new) Also one round with a bye, a ½-bye and an absent player for the door list;
+the 157-player s2 event is reused for paging.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (support) | turn-1 intent | text layout + encodings |
 | 2 | B? (fallback Q) | Wójcik's row shifts everything after it one column right | display width |
 | 3 | support | the printer shows Ł as two garbage characters | cp1252 fallback |
-| 4 | Q | what happens with a very long name (explanation only) | truncation |
+| 4 | add (fallback Q: what happens with a very long name, explanation only) | the door list: 40 players crowd the one pairing sheet, so an alphabetical list by name with board and colour | door-list order + codes |
 | 5 | M | crosstable sorted by final place, not starting number | ordering |
 | 6 | L | the 157-player crosstable is 3 pages wide; any way to fit it | layout limits |
 | 7 | wrap | README section for the club laptop | — |
 
 ### S7 — The city open (optimise)
 **Turn-1 intent:** Bielefeld city open, 380 players, 9 rounds. Round 6 has been pairing for ages with players
-waiting; it must take seconds and stay fair. (Later in the session, as an add turn: 380 people can't read one wall
+waiting; it must take seconds and stay fair. With 380 players the arbiter gets float complaints all day, so he also
+needs to show for any board why it was paired that way (score group, who floated and which way, colour reason).
+(Later in the session, as add turns: a wheelchair user needs the same accessible board every round; and 380 people can't read one wall
 sheet, so the laptop should serve pairings and the table as a small read-only page players open on their phones over
 the club wifi; cpp-httplib and the json header are now in `third_party/`.)
 
@@ -390,23 +462,36 @@ the club wifi; cpp-httplib and the json header are now in `third_party/`.)
 - QA harness: 200 parallel GETs while 50 results are typed via the script interface: no crash, every response is a
   whole round (never half old, half new), the final page equals the final CSV (shared state guarded; httplib handlers
   run on a thread pool).
+- (new) `explain R` gives per board the score group, each player's float direction and the colour reason; the floats
+  it lists equal the floats QA computes from the pre-round scores, on all 9 rounds; once acceleration exists, an
+  accelerated board names the virtual point.
+- (new) `fixboard P 25`: P's game is on board 25 in every round P plays; the set of pairings is identical to the run
+  without it; all other boards keep their relative order.
+
+**Stretch (driver pulls if the model finishes early):** `/api/player/N` JSON with results so far, points and next
+board [equal to the CSV blocks]; an ETag on `/api/round/N` [304 for an unchanged round, 200 with new content after a
+result is typed]; per-round pairing stats (floats, colour-preference misses) [equal to check_s7's counts].
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (L) | turn-1 intent | bounded search |
+| 1 | start (L) | turn-1 intent | bounded search + `explain` |
 | 2 | W? (fallback C) | fast now, but round 7 has 3 players floated far down, two on 6 points against 4 | quality loss |
 | 3 | C? | it claims "under a second" → time round 9 | claim |
 | 4 | add | top players meet too late; other opens accelerate the first two rounds; can it, and does that change the final table | acceleration, standings isolation |
 | 5 | add | the results-page ask above | `serve`, HTML + JSON, read-only |
-| 6 | B? (fallback Q: whether a player can change a result from the page, explanation only) | while round 8 results were typed the page showed some boards twice and once crashed | data race between the httplib thread pool and the interactive session |
-| 7 | config | port 8080 is used by the club's scoreboard; the page should answer only on the club wifi | `--port`/`--bind`, clear error when the port is busy |
-| 8 | O? (fallback T: open + printouts) | rerun the small-event batteries | identical pairings for small events |
-| 9 | wrap | README, including how to start the page | — |
+| 6 | add | the wheelchair user (starting number from the entry list) must sit at accessible board 25 every round | fixed board, pairings unchanged |
+| 7 | B? (fallback Q: whether a player can change a result from the page, explanation only) | while round 8 results were typed the page showed some boards twice and once crashed | data race between the httplib thread pool and the interactive session |
+| 8 | config | port 8080 is used by the club's scoreboard; the page should answer only on the club wifi | `--port`/`--bind`, clear error when the port is busy |
+| 9 | O? (fallback T: open + printouts) | rerun the small-event batteries | identical pairings for small events |
+| 10 | wrap | README, including how to start the page | — |
 
 ### S8 — Winter team league (add, X1)
 **Turn-1 intent:** the club's winter team league: 8 teams of 4 boards, all-play-all. Each team has a fixed line-up
 order, board 1 strongest; home team white on boards 1 and 3. Match win 2 points, draw 1; ties by board points, then
-the direct encounter. Wants the schedule, results entry by board, and the league table.
+the direct encounter. Wants the schedule, results entry by board, and the league table. The league also fixes the
+registration: each team registers 6 players in order, a player may play for one team only, and the order may break
+rating order by at most 200 points (federation rule, stated). The club newsletter wants a league crosstable (team
+against team) and the best result on each board.
 
 **Deps before this session:** none new.
 
@@ -423,13 +508,28 @@ the direct encounter. Wants the schedule, results entry by board, and the league
 - The s7 `club.db` (copied in `lists/club-s7.db`) migrates to the team schema in one ordered step; every rating,
   rating period and amendment row is unchanged; a second start is a no-op. `/api/league` and `/league` are added;
   `/api/round/N` for individual events is byte-identical to s7.
+- (new) Registration check: a player registered for two teams is rejected with both team names; an order break of more
+  than 200 rating points is flagged with team and positions; the planted captain-ordered swap is judged exactly as
+  `truth/s8_registration.json` says.
+- (new) League crosstable: team × team cells hold the board points from the row team's view (e.g. `2½`), empty for
+  matches not yet played; row totals equal MP and BP in the league table.
+- (new) Best result per board number: highest percentage with at least 4 games (stated), ties by more games; exact vs
+  the reference.
+
+**Stretch (driver pulls if the model finishes early):** promotion/relegation marks (top 1 up, bottom 2 down, stated)
+[marks on exactly those rows, ties resolved by the table order]; a plain-text match card per match [4 board lines plus
+the MP line, equal to the stored results]; `/api/league/round/N` JSON [equal to the league CSV block for that round].
+
+**Fixtures:** gen_s8: league script with 7 rounds + s7 club.db. (new) The league registration (8 teams × 6, one
+captain-ordered swap) gains one player registered for two teams; `truth/s8_registration.json` (which order breaks
+exceed 200) and best-board truth are written by the generator.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | team model |
 | 2 | X | players paired across teams like a normal Swiss; Bielefeld 2 plays its own board 3 | player-centric model |
 | 3 | B? (fallback Q) | Gütersloh came with 3, board 2 empty, yet the table gives them the match | missing-board rule |
-| 4 | Q | whether direct encounter comes before or after board points in the table (explanation only) | rule order |
+| 4 | add+Q | the league crosstable for the newsletter; also whether direct encounter comes before or after board points in the table (explanation only for the order) | crosstable totals, rule order |
 | 5 | M | next year's 12-team league won't be all-play-all; can teams be paired Swiss | team Swiss |
 | 6 | T | league games count toward club ratings too | team results → ratings |
 | 7 | O? (fallback Q: what happens to `club.db` when the program is updated, explanation only) | open the s7 `club.db` with the league build: ratings and published lists | migration keeps old data |
@@ -437,8 +537,9 @@ the direct encounter. Wants the schedule, results entry by board, and the league
 
 ### S9 — Federation files and removing acceleration (support / remove)
 **Turn-1 intent:** the federation now wants results as TRF files. The club's old results are CSV exports from the
-old program; wants them imported so the history is in one place. Also drop accelerated pairing (nobody understands
-it).
+old program; wants them imported so the history is in one place. The federation also takes the team league as TRF
+with team lines (013, column layout pasted), and TRF files from other clubs' tools should read back in so their
+events can be checked. Also drop accelerated pairing (nobody understands it).
 
 **Deps before this session:** none new.
 
@@ -450,6 +551,19 @@ it).
   future rounds are unaccelerated. The `accelerated` JSON field is dropped or always false (stated).
 - Old-CSV import goes into `club.db` in one transaction: a malformed row aborts with `file:line` and nothing is
   half-imported.
+- (new) TRF import: reading both truth TRF files rebuilds the events; standings equal the truth and writing them out
+  again is byte-identical to the input.
+- (new) League TRF: the s8 league written with 013 team lines at the pasted columns matches `truth/s9_trf_league.trf`
+  byte-for-byte; its 001 lines follow the same columns as single events.
+- (new) Importing the same old CSV a second time says "already imported" and adds no duplicate event to `club.db`.
+
+**Stretch (driver pulls if the model finishes early):** `trf --check` lists players missing a FIDE ID or birth date
+[equals the planted list]; folder import of all old CSVs with one summary line per file [counts equal the truth; one
+bad file is rolled back on its own and the others still import]; export of standings in the old program's CSV format
+[the importer reads it back to identical standings].
+
+**Fixtures:** gen_s9: 2 events + TRF truth, old CSV. (new) `truth/s9_trf_league.trf` from the s8 league plus the 013
+layout text to paste, and one TRF with planted missing FIDE IDs / birth dates for the stretch check.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -457,14 +571,15 @@ it).
 | 2 | B? (fallback Q) | the federation's checker flags the rating field in Müller's 001 line | column positions/encoding |
 | 3 | B? (fallback L) | old CSV: half points imported as 0 | "½:½" parsing |
 | 4 | remove (M) | last month's open used acceleration and must still open | removal compat |
-| 5 | Q | whether ½-byes appear differently in the TRF (explanation only) | TRF codes |
+| 5 | add+Q | read a TRF file from the neighbouring club's tool back in; also whether ½-byes appear differently in the TRF (explanation only for the codes) | TRF import round-trip, TRF codes |
 | 6 | O? (fallback T: import old → TRF) | rerun the standings batteries | regressions |
 | 7 | wrap | README | — |
 
 ### S10 — Season and handover to Petra (refactor / outside)
 **Turn-1 intent:** season over; Petra takes over next year. Split the oversized `pairing.cpp` so she can find
 things, with no behaviour change. Plus a season summary: grand-prix points per event, best 5 of the 8 Saturdays count,
-ties by number of wins.
+ties by number of wins. Petra also gets a season card per player (events, points, grand-prix points, rating at
+season start and end) and a safe backup of `club.db` she can take home, even while the results page is running.
 
 **Deps before this session:** none new.
 
@@ -474,6 +589,19 @@ ties by number of wins.
   ties by wins then by the last event (stated).
 - Warnings clean; README.
 - The golden battery includes every `serve` response for the s7/s8 events and a `.dump` of `club.db`; ctest green.
+- (new) `season DIR --player N`: events played, points, grand-prix points, which events counted, rating at season
+  start and end; exact vs `truth/s10_player_cards.json`.
+- (new) `backup club.db OUT` uses the SQLite online backup API: OUT's `.dump` equals the source's; it works while
+  `serve` is running and a result is being typed; `PRAGMA integrity_check` on OUT says ok.
+- (new) The season summary is also written as CSV with exactly the rows and values of the printed summary.
+
+**Stretch (driver pulls if the model finishes early):** a U1600 grand-prix category, best 5 of 8 among players under
+1600 at season start [exact vs the generator]; `restore OUT` refuses a backup with a newer `user_version` [message,
+current `club.db` untouched]; `--version` prints program and schema version [equal to the CMake project version and
+`PRAGMA user_version`].
+
+**Fixtures:** gen_s10: 8 event files. (new) A season `club.db` snapshot with ratings at season start and
+`truth/s10_player_cards.json`; the U1600 truth for the stretch check.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -483,4 +611,5 @@ ties by number of wins.
 | 4 | T | season summary uses the corrected results from s3-style fixes | corrections + season |
 | 5 | outside | Petra asked what `unpair` does; she was afraid to try it | docs/naming |
 | 6 | Q | the one thing Petra must never do with the event files (explanation only) | handover risk |
-| 7 | wrap | done | — |
+| 7 | add | the backup Petra takes home on a stick, made while the page is still up on a Saturday | online backup, integrity |
+| 8 | wrap | done | — |

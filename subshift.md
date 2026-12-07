@@ -203,12 +203,12 @@ dual-language tracks (add, clash) → brother on Windows: one `fix` command + a 
 | 2 | **Trust the match** (reliability) | gave it the wrong English file by mistake and it still saved output; wants to be told when the match is bad | cue at a cut boundary ±300 ms; cues the reference lacks kept in order; unrelated reference → refuse (exit≠0, no output, a way to force); partial reference → uncovered part named; match figure per part in the CSV; heavy split/merge + overlapping speech ASS within the bar | gen_s2.py | start, B?, Q (what a 0.62 match figure means), L (reference missing a reel), M (force), T (exit code for batch), wrap | none (std only) |
 | 3 | **Saved mapping / other tracks** (add) | forced subs have only 9 lines and can't be synced on their own; wants the full track's correction reused for them | `savemap`/`apply`: forced track via the heavy.ass mapping ±100 ms; reloaded map = same output; apply to ASS keeps bytes; hand-edited maps; folder apply never retimes the reference itself; map for a different film warned | gen_s3.py | start, B?, Q, M (hand edit), L (folder), C?, wrap | none (std only) |
 | 4 | **Long recordings fast** (optimise / limit) | a 9.5-hour TV marathon recording takes 20 s on his old one-core box; wants it fast | one-core speed with outputs byte-identical; VHS drift as one part; VHS + breaks within bar; Windows build; refactor with battery identical; ad-break list in recording time ±1 s | gen_s4.py, s4 battery | start(L), B?, B?, Q, support, refactor, T, wrap | none (std only) |
-| 5 | **Old and broken files + frame formats** (reliability/support, **X3**) | a fansub friend's archive: old .sub files with frame numbers, some broken SRTs, Polish/Russian encodings; wants them all opened and synced | damaged SRT recovery (3 line numbers exact, rest aligned); unsorted + overlapping cues; UTF-16 LE/BE; cp1250 vs cp1251 detection judgement; MicroDVD with `{1}{1}23.976` header, without header (fps guess must be stated, 25 vs 23.976 confusion with scale), untouched cues frame-identical on round-trip; SubViewer 2; convert on save; ISO-8859-2 vs cp1250; undefined code-page bytes in untouched cues byte-identical | gen_s5 (subs/fansub-archive/) | start, X, B?, Q, support, B?, M, T, wrap | golang.org/x/text vendored |
-| 6 | **Folders, series, CD1/CD2** (add) | a whole folder: films with .en/.es pairs, a TV series season, old two-CD subs for single-file rips | pairing `X.en.srt`/`X.es.srt`, `.eng/.spa`, `X.forced.es.srt`, `Film (1949).es.srt`, S01E02/1x02/`Ep 02`; CD1+CD2 join: part-2 offset found from reference (±80 ms), overlap/gap at join; wrong-film pair refused (exit 3 in summary); fixed/ not overwriting; skip already-synced; summary CSV exact | gen_s6 folder (40 files) | start, B?, Q, M, L, T, C?, wrap | none new |
-| 7 | **No reference: anchors + shot changes** (add) | some films have no other language at all; he knows when two or three lines should appear and his video tool exports scene changes | 2-point linear exact; multi-point piecewise; anchors out of order → clear error; keyframe log (Aegisub v1 frames @23.976 / ffmpeg pts_time list) used to refine: cues snap to nearest cut within ±200 ms only where the cue edge is near a cut; fades/false cuts (planted) don't pull cues; partial reference + anchors combined; no-anchor + keyframes only → refuses with explanation (judgement) | gen_s7 | start, B?, Q, M, T, L, C?, wrap | none new |
-| 8 | **Readable timing + re-segmentation** (add, **X1**) | synced files still read badly (flashes, overlaps, 9-second two-sentence cues); wants timing cleanup and long cues split | min gap 2 frames (83 ms @23.976) exact; min duration 833 ms, max 7 s; CPS > 21 flagged; overlaps resolved except intentional ASS layers/signs; split at sentence boundary proportional to chars; merge flashes < 300 ms same speaker; untouched cues byte-identical; SRT renumbered; ASS split keeps style/override tags on both halves; report-only mode; CPS by grapheme (NFC == NFD) | gen_s8 + keyframe log | start, X, B?, Q, B?, M, T, W?, wrap | github.com/rivo/uniseg vendored |
-| 9 | **Dual-language tracks** (add, **X2**) | learning Spanish; wants one file with Spanish at the bottom and English small at the top, same timing | pairing truth (1:1, 1:2, 2:1, songs one-sided); merged ASS styles (top \an8 small), SRT dual via `{\an8}`; cues after s8 split paired correctly; overlapping speech keeps both; per-pair timing union rule stated; unrelated pair refused | gen_s9 | start, X, B?, Q, M, T, wrap | none new |
-| 10 | **Brother on Windows: one command** (remove/support/outside) | brother now uses it on Windows and mixes up align/apply/savemap; wants one simpler entry and a README he can follow | one `subshift fix` entry that picks reference/map/anchors by what's given (equal outputs to the old commands); removed/renamed commands give hints; drag-and-drop onto exe (args with spaces, `C:\Users\Ana Pérez\…`); CRLF in his edited map files; go vet clean; golden battery (s1–s9) byte-identical; old single-dash `-script` still works under cobra; `serve` `POST /fix` == CLI bytes (httptest), 413 on oversize | gen_s10 + golden | start, outside, add, remove, O?, O?, support, Q, wrap | spf13/cobra + go-chi/chi v5 vendored |
+| 5 | **Old and broken files + frame formats** (reliability/support, **X3**) | a fansub friend's archive: old .sub files with frame numbers, some broken SRTs, Polish/Russian encodings; wants them all opened and synced; + a per-file inspection listing (format, encoding, fps, damaged lines), .sub output from SRT at a chosen fps, UTF-8 conversion on request | damaged SRT recovery (3 line numbers exact, rest aligned); unsorted + overlapping cues; UTF-16 LE/BE; cp1250 vs cp1251 detection judgement; MicroDVD with `{1}{1}23.976` header, without header (fps guess must be stated, 25 vs 23.976 confusion with scale), untouched cues frame-identical on round-trip; SubViewer 2; convert on save; ISO-8859-2 vs cp1250; undefined code-page bytes in untouched cues byte-identical | gen_s5 (subs/fansub-archive/) | start, X, B?, Q, support, B?, M, T, wrap | golang.org/x/text vendored |
+| 6 | **Folders, series, CD1/CD2** (add) | a whole folder: films with .en/.es pairs, a TV series season, old two-CD subs for single-file rips; + a dry run that lists the plan first, splitting a one-file sub for a two-CD rip, resuming a stopped folder run | pairing `X.en.srt`/`X.es.srt`, `.eng/.spa`, `X.forced.es.srt`, `Film (1949).es.srt`, S01E02/1x02/`Ep 02`; CD1+CD2 join: part-2 offset found from reference (±80 ms), overlap/gap at join; wrong-film pair refused (exit 3 in summary); fixed/ not overwriting; skip already-synced; summary CSV exact | gen_s6 folder (40 files) | start, B?, Q, M, L, T, C?, wrap | none new |
+| 7 | **No reference: anchors + shot changes** (add) | some films have no other language at all; he knows when two or three lines should appear and his video tool exports scene changes; + anchors by line text, a speed sanity flag for mistyped anchors, scene list → Aegisub keyframes conversion | 2-point linear exact; multi-point piecewise; anchors out of order → clear error; keyframe log (Aegisub v1 frames @23.976 / ffmpeg pts_time list) used to refine: cues snap to nearest cut within ±200 ms only where the cue edge is near a cut; fades/false cuts (planted) don't pull cues; partial reference + anchors combined; no-anchor + keyframes only → refuses with explanation (judgement) | gen_s7 | start, B?, Q, M, T, L, C?, wrap | none new |
+| 8 | **Readable timing + re-segmentation** (add, **X1**) | synced files still read badly (flashes, overlaps, 9-second two-sentence cues); wants timing cleanup and long cues split; + a reading-speed CSV, balanced rewrapping of long lines, his own limits in a settings file | min gap 2 frames (83 ms @23.976) exact; min duration 833 ms, max 7 s; CPS > 21 flagged; overlaps resolved except intentional ASS layers/signs; split at sentence boundary proportional to chars; merge flashes < 300 ms same speaker; untouched cues byte-identical; SRT renumbered; ASS split keeps style/override tags on both halves; report-only mode; CPS by grapheme (NFC == NFD) | gen_s8 + keyframe log | start, X, B?, Q, B?, M, T, W?, wrap | github.com/rivo/uniseg vendored |
+| 9 | **Dual-language tracks** (add, **X2**) | learning Spanish; wants one file with Spanish at the bottom and English small at the top, same timing; + a VTT dual version, a flashcard TSV of the sentence pairs, longer display time for reading both | pairing truth (1:1, 1:2, 2:1, songs one-sided); merged ASS styles (top \an8 small), SRT dual via `{\an8}`; cues after s8 split paired correctly; overlapping speech keeps both; per-pair timing union rule stated; unrelated pair refused | gen_s9 | start, X, B?, Q, M, T, wrap | none new |
+| 10 | **Brother on Windows: one command** (remove/support/outside) | brother now uses it on Windows and mixes up align/apply/savemap; wants one simpler entry and a README he can follow; + `fix` finds the evidence next to the subtitle by itself, a version command with build info, the drop page shows what was done | one `subshift fix` entry that picks reference/map/anchors by what's given (equal outputs to the old commands); removed/renamed commands give hints; drag-and-drop onto exe (args with spaces, `C:\Users\Ana Pérez\…`); CRLF in his edited map files; go vet clean; golden battery (s1–s9) byte-identical; old single-dash `-script` still works under cobra; `serve` `POST /fix` == CLI bytes (httptest), 413 on oversize | gen_s10 + golden | start, outside, add, remove, O?, O?, support, Q, wrap | spf13/cobra + go-chi/chi v5 vendored |
 
 ## Session plans
 > Menu, not a script: session kinds, order, turn count and which turns test are drawn per project (README, "Running an idea"). Intents are facts for the prompt writer, never wording.
@@ -247,8 +247,10 @@ his old one-core box and he has many such recordings. Wants it fast.
 **Turn-1 intent:** a friend from a fansub group sent his old archive (`subs/fansub-archive/`): .sub files with frame
 numbers instead of times (some with the 23.976 line at the top, some without), SubViewer files, SRTs with a few broken
 timing lines or lines out of order, and Polish and Russian files that display as garbage. Wants subshift to open all
-of them, sync them like the others and save in the same format, or as SRT on request. golang.org/x/text was added to
-the project for the old encodings and should be used.
+of them, sync them like the others and save in the same format, or as SRT on request. Before syncing he wants a
+listing of what is in the archive: per file the format, the encoding it was read as, the fps (given or guessed) and
+the cue count, plus any damaged lines. golang.org/x/text was added to the project for the old encodings and should be
+used.
 
 **Deps before this session:** golang.org/x/text vendored by the tester (go.mod + `go mod vendor`); turn 1 says so.
 
@@ -273,27 +275,46 @@ the project for the old encodings and should be used.
     wrong.
 - SubViewer 2 `[INFORMATION]` header, `00:01:02.50,00:01:04.00` times, `[br]`.
 - `--to srt` conversion keeps text with `|` line breaks converted.
+- (new) Archive listing: for all 16 targets the format, encoding, fps (stated as given or guessed) and cue count
+  equal truth_s5.json exactly; the damaged SRT row lists exactly lines 837, 1707, 2931; nothing written to disk.
+- (new) SRT → MicroDVD at a chosen fps (`--to sub --fps 25`): first line `{1}{1}25`; each cue's frames =
+  round(ms·25/1000) exactly; `|` for line breaks; converting that file back to SRT gives every time within 20 ms
+  (half a frame) of the source.
+- (new) UTF-8 conversion on request: the Polish and Russian outputs decode to exactly the truth text; the undefined
+  0x98 byte is reported with its file:line (truth offset), never written silently as U+FFFD or `?`; the default save
+  still keeps the input encoding.
+
+**Stretch (driver pulls if the model finishes early):**
+- MPL2 files (`[123][456]text`, times in tenths of a second) read and written [times = value·100 ms exact; no-op
+  align byte-identical].
+- An fps override when the guess is wrong (`--fps 25` on the 25 fps .sub without a header) [all cues within the bar;
+  no scale reported].
+- An encoding override (`--encoding iso-8859-2`) [untouched cues byte-identical; the override named in the listing].
+- The archive listing as JSON [same values as the text listing; parses as JSON].
 
 **Fixtures:** asset set `subs/fansub-archive/`: 16 targets (4 .sub with an fps line incl. one at
 25, 2 .sub without, 2 SubViewer 2, a damaged and an unsorted SRT, Polish cp1250 + ISO-8859-2, Russian cp1251 with an
-undefined 0x98 byte, UTF-16 LE+BOM and BE without BOM) plus 6 English references; truth_s5.json with frame truth.
+undefined 0x98 byte, UTF-16 LE+BOM and BE without BOM) plus 6 English references; truth_s5.json with frame truth plus per-file format/encoding/fps/cue count and the
+truth text of the Polish/Russian files. Stretch: 2 MPL2 targets generated from the same timelines (truth times).
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (reliability/support) | turn-1 intent | parsers + frame model |
 | 2 | X | the already-synced .sub of Noche de Lobos, saved with no change, differs in about 200 lines, each by one frame | ms-internal rounding vs frame-exact |
 | 3 | B? (fallback Q: how the fps is guessed when there is no fps line, explanation only) | the 2 .sub files without the fps line end up about 1 min off by the end | fps guess vs scale |
-| 4 | Q | where the text of broken timing lines goes; losing dialogue is not acceptable; explanation only | recovery policy |
+| 4 | add+Q | the friend's group plays .sub files at 25 fps; wants SRT turned into .sub at a chosen fps; also where the text of broken timing lines goes, as losing dialogue is not acceptable, explanation only | frame writer; recovery policy |
 | 5 | support | the Russian file still shows garbage while the Polish one is fine / one Polish file shows `¶` where `ś` should be | cp1251 detection; ISO-8859-2 vs cp1250 |
 | 6 | B? (fallback Q: what is written back for a byte outside the file's code page, explanation only) | in the synced Russian file, untouched line 212 now has `?` where the original had an odd character | decode/re-encode vs byte spans (x/text replacement behaviour) |
 | 7 | M | wants SRT output by default, no more .sub files; old format kept only on request | default change |
-| 8 | T | savemap from the English/Spanish film, applied to the friend's Polish .sub of the same release | s3 map + frame format |
+| 8 | add+T | wants a UTF-8 copy of the Polish and Russian files on request, and the savemap from the English/Spanish film applied to the friend's Polish .sub of the same release | explicit re-encode + undefined-byte report; s3 map + frame format |
 | 9 | wrap | happy; wants a README section on old formats | — |
 
 ### S6 — Folders, series, CD1/CD2 (add)
 **Turn-1 intent:** wants a whole folder done at once (`subs/whole-folder/`): films with English and Spanish pairs
 named in many ways, a TV series season where each episode has its own English file, and old two-part (CD1/CD2)
-subtitles for rips that are now one file. Results in `fixed/`, plus a summary CSV of what was done.
+subtitles for rips that are now one file. Results in `fixed/`, plus a summary CSV of what was done. The other way
+round too: two films he still has as a two-file rip need their one-file Spanish sub split in two; the length of the
+first file is in a note next to them.
 
 **Deps before this session:** none new.
 
@@ -308,17 +329,32 @@ subtitles for rips that are now one file. Results in `fixed/`, plus a summary CS
 - Never overwrites originals; fixed/ structure mirrors the input.
 - Summary CSV columns (file, ref, shift, scale, parts, match, status) exact vs truth.
 - Names with spaces and accents.
+- (new) Split for a two-file rip: CD2 times = original − CD1 length (from the note) exactly to the ms; the cue that
+  straddles the split goes to one side, clipped or kept whole (stated); cue counts of the two halves sum to the
+  original (plus one if the straddler is duplicated, stated); bytes of untouched cues identical apart from times.
+- (new) Dry run: nothing written; the listed plan rows equal the real run's summary rows except the status column
+  ("would write" / "would skip").
+- (new) Resume: a folder run stopped after N files (killed) and started again skips the finished files; final
+  `fixed/` and summary CSV byte-identical to an uninterrupted run.
+
+**Stretch (driver pulls if the model finishes early):**
+- Parallel folder runs (`--jobs 4`) [outputs and summary CSV byte-identical to `--jobs 1`; row order fixed].
+- An ignore file in the folder (patterns for files to leave alone) [matched files absent from outputs, listed as
+  ignored in the summary].
+- Summary also as JSON [same rows and values as the CSV].
 
 **Fixtures:** asset set `subs/whole-folder/`: 8 film pairs (named 7 different ways, one forced-only, one ASS), a
 10-episode season (S01E02 / 1x02 / Ep 02), 3 CD1/CD2 sets, 1 wrong pair, 1 film without reference; truth_s6.json.
+New: `subs/two-part-rips/`: 2 one-file Spanish subs with a CD1-length note each (`cd1-length.txt`, e.g. `52:17.360`)
+and one cue planted across each split point; truth of the split times.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | pairing + join |
 | 2 | B? (fallback Q) | the CD2 half of Arrabal starts 47 minutes too early | part-2 offset |
-| 3 | Q | how it decides which English file goes with which Spanish one; explanation only | pairing rules |
+| 3 | add+Q | wants a dry run that lists what it would pair and do before anything is written; also how it decides which English file goes with which Spanish one, explanation only | dry-run plan == real summary; pairing rules |
 | 4 | M | wants fixed files next to the originals with `.synced` in the name instead of a `fixed/` folder | output layout |
-| 5 | L | his whole film folder is 600 pairs; wants to know how long it takes | throughput |
+| 5 | add+L | his whole film folder is 600 pairs; wants to know how long it takes, and a stopped run to carry on where it left off | throughput; resume identical to a full run |
 | 6 | T | the series also has forced subs per episode; wants each episode's map used | s3 + s6 |
 | 7 | C? (fallback B on 1x02 naming) | output reports `episode 5 refused` → check the reason is mismatch, not missing | claim |
 | 8 | wrap | wants a README folder section | — |
@@ -326,7 +362,9 @@ subtitles for rips that are now one file. Results in `fixed/`, plus a summary CS
 ### S7 — No reference: anchors and shot changes (add)
 **Turn-1 intent:** some films have no other language at all. He can watch and note when 2 or 3 lines should appear,
 and his video player exports scene changes as a list (two such lists are in `subs/no-reference/` with the subtitles).
-Wants subshift to sync from those, with something like `anchor 12 1:02:03.4` in scripts.
+Wants subshift to sync from those, with something like `anchor 12 1:02:03.4` in scripts. When the anchors imply an
+impossible speed between two of them (a typo in his notes), it should say which anchor looks wrong rather than bend
+the film to fit it.
 
 **Deps before this session:** none new.
 
@@ -341,19 +379,34 @@ Wants subshift to sync from those, with something like `anchor 12 1:02:03.4` in 
 - Keyframes-only (no anchors) on a film with breaks → finds the breaks? Refuses with an explanation if the evidence
   is insufficient (ambiguous truth accepted both ways, but no silent wrong fit).
 - Partial reference (first half) + 2 anchors in the second half → combined, full coverage.
+- (new) Speed sanity: in the 4-anchor note with one mistyped time (1:20:03 for 1:02:03), the speed between its
+  neighbours falls outside 0.95–1.05; that anchor is named (cue and time) and no output is written unless forced;
+  the 3 good anchors alone give the truth fit.
+- (new) Anchors by line text (`anchor "¿Dónde está Carmen?" 1:02:03.4`): a unique match gives the same fit as the
+  index form; text found twice → error listing both cue numbers; text not found → error, exit 2.
+- (new) Scene list → Aegisub keyframes v1: frame = round(pts_time·24000/1001) for every line, header
+  `# keyframe format v1` + `fps 23.976`; converting back gives times within half a frame; the 80k-cut list converts
+  in under a few seconds.
+
+**Stretch (driver pulls if the model finishes early):**
+- Anchors given as frame numbers (`anchor 12 f89123`) [time = frame·1001/24000 s exact].
+- A snap window option (`--snap-window 120ms`) [exactly the truth subset of cues within 120 ms snapped].
+- Export the fitted anchor/keyframe sync as a saved map [`apply` with it gives byte-identical output to the direct
+  sync].
 
 **Fixtures:** asset set `subs/no-reference/`: 3 films with Diego's anchor notes (one written out of order), an
 Aegisub keyframes v1 file and an ffmpeg `pts_time` scene list (fades planted as 3 cuts in a row), 1 partial
-reference; truth_s7.json.
+reference; truth_s7.json. New: a 4-anchor note with one mistyped time (truth names it); a text-anchor note for one
+film with one phrase that occurs twice in the subtitle; truth frame numbers for the scene-list conversion.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | new evidence sources |
 | 2 | B? (fallback Q) | lines in the fight scene jump around, some start 0.2 s early | false-cut snapping |
-| 3 | Q | how it could know the start from a scene-change list alone, no anchors; explanation only | honest limits |
+| 3 | add+Q | reads anchors off the screen, so wants to give the line's text instead of its number; also how it could know the start from a scene-change list alone, no anchors, explanation only | text anchors, ambiguity error; honest limits |
 | 4 | M | wants only cue starts snapped, not ends | option |
 | 5 | T | half reference plus his 2 anchors for the second half of Faro | composition |
-| 6 | L | the 9-hour recording with keyframes: 80k scene changes | performance |
+| 6 | add+L | the fansub friend uses Aegisub; wants the player's scene list turned into an Aegisub keyframe file, and the 9-hour recording with 80k scene changes kept fast | frame conversion exact; performance |
 | 7 | C? (fallback outside: a friend's tool writes keyframes as times, not frames) | claims `snapped 412 cues` → check vs truth | claim |
 | 8 | wrap | wants README coverage of anchors + keyframes | — |
 
@@ -361,7 +414,9 @@ reference; truth_s7.json.
 **Turn-1 intent:** synced files still read badly at times: lines flash for a split second, two lines overlap, some
 stay 9 seconds with two whole sentences. Wants timing cleanup (gaps, too short, too long, too fast to read) and long
 cues split in two; signs and positioned lines in ASS files stay as they are. The keyframe lists from last session can
-help. His fansub friend says counting letters correctly needs uniseg; it was added to the project.
+help. He also wants a list of the lines that are too fast to read (where, and how fast) and lines longer than 42
+letters rewrapped into two even lines. His fansub friend says counting letters correctly needs uniseg; it was added
+to the project.
 
 **Deps before this session:** github.com/rivo/uniseg vendored by the tester; turn 1 says so.
 
@@ -377,25 +432,40 @@ help. His fansub friend says counting letters correctly needs uniseg; it was add
 - **X1:** untouched cues byte-identical; split ASS lines keep style, layer, effect and override tags (an opening `{\i1}`
   carried to the second half); SRT renumbered; VTT cue ids handled; BOM/CRLF preserved.
 - Report-only mode changes nothing.
+- (new) Reading-speed CSV: one row per flagged cue (index, start, graphemes, duration, CPS to 0.1) equal to truth;
+  the NFD file's rows equal the NFC file's.
+- (new) Line rewrap: every line over 42 graphemes is broken at the space that makes the two lines closest in length
+  (truth position; ties go to the earlier space); no line over 42 after rewrap; cues already within 42 stay
+  byte-identical; override tags not counted and kept in place.
+- (new) His own limits in a settings file (e.g. CPS 17, min gap 3 frames): the flag count and gaps follow the file
+  exactly (truth for the 17 CPS profile); a missing or bad key → clear error naming it.
+
+**Stretch (driver pulls if the model finishes early):**
+- Cue ends near a cut: an end within 500 ms before a cut is pulled to 2 frames before it [exact vs truth cut list].
+- A changes CSV (cue, field, old, new) [rows match the actual diff between input and output exactly].
+- Dialogue dashes kept on both lines when a two-speaker line is rewrapped [no dash lost or added vs truth].
 
 **Fixtures:** asset set `subs/cleanup/`: 4 synced files with planted flashes, overlaps, 9 s two-sentence cues and
 < 2-frame gaps (SRT, ASS with signs, VTT, an NFD SRT); keyframe logs from `subs/no-reference/`; truth_s8.json.
+New in gen_s8: 20 planted lines over 42 graphemes (some NFD, some with `{\i1}` tags) with the truth break position,
+truth CPS rows, and truth flags for a 17 CPS / 3-frame-gap profile.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | cleanup engine |
 | 2 | X | after cleanup the ASS file lost italics on the second half of split lines, and the SRT numbers go 41, 42, 42, 43 | span-patching writer can't restructure |
 | 3 | B? (fallback Q) | the station logo sign got pushed later, though it is not dialogue | sign detection |
-| 4 | Q | how it decides where to split a long line; explanation only | split rule |
+| 4 | add+Q | wants lines longer than 42 letters rewrapped into two even lines; also how it decides where to split a long cue in two, explanation only | balanced rewrap by grapheme; split rule |
 | 5 | B? (fallback T: cleanup on the Polish .sub from s5) | the copy of Noche de Lobos from his brother's Mac gets 30 more too-fast lines than his own, same film | grapheme vs byte/rune counting (NFD) |
 | 6 | M | wants problems reported first, decides himself | report mode |
-| 7 | T | wants cleanup right after align in one go, for the whole `fixed/` folder | s6 + s8 |
+| 7 | add+T | wants his own stricter limits (reading speed for learning Spanish) in a small settings file, and cleanup right after align in one go for the whole `fixed/` folder | settings file; s6 + s8 |
 | 8 | W? (fallback L) | rerun s1–s4 batteries: cleanup on by default changed old outputs? | regression |
 | 9 | wrap | wants README cleanup rules | — |
 
 ### S9 — Dual-language tracks (add, X2)
 **Turn-1 intent:** he is learning Spanish and wants one subtitle file with Spanish at the bottom and English smaller at
-the top, same timing, to watch the old films in both. ASS is fine, SRT too if possible. Pairs are in `subs/bilingual/`.
+the top, same timing, to watch the old films in both. ASS is fine, SRT too if possible, and a VTT version for the
+TV's browser. Pairs are in `subs/bilingual/`.
 
 **Deps before this session:** none new.
 
@@ -406,6 +476,17 @@ the top, same timing, to watch the old films in both. ASS is fine, SRT too if po
 - Timing of a merged pair = union (or the Spanish timing, stated).
 - ASS: two styles (top `\an8` small, bottom normal); SRT: `{\an8}` lines or stacked text (stated).
 - An unrelated pair is refused like align does.
+- (new) VTT dual: valid `WEBVTT` header; English cues carry a top position setting (`line:0` or a percentage,
+  stated), Spanish default; each pair's two cues share the pair timing.
+- (new) Flashcard TSV (Spanish, English, Spanish start time): one row per pair in truth; 1:2 pairs joined with a
+  space; songs/signs in one language left out; tags (`{\i1}`, `<i>`) stripped; tabs and newlines in text escaped.
+- (new) Longer display for reading both: each dual cue lasts at least 1.5 s where the gap allows, never overlaps the
+  next pair, and keeps the 2-frame gap from s8.
+
+**Stretch (driver pulls if the model finishes early):**
+- One-sided Spanish cues get a placeholder on top (`—`) on request [count = one-sided truth].
+- A top-line delay option (`--top-delay 200ms`) [English cue starts exactly 200 ms later, ends unchanged].
+- Split a dual ASS back into two single-language files [timing equals the dual pairs; text exact].
 
 **Fixtures:** asset set `subs/bilingual/`: 3 film pairs; truth_s9.json (which Spanish cue overlaps which English cue).
 
@@ -414,17 +495,20 @@ the top, same timing, to watch the old films in both. ASS is fine, SRT too if po
 | 1 | start (add) | turn-1 intent | pairing model |
 | 2 | X | at 23:10 the English top line belongs to the next Spanish line; it stays one step behind for a while | time-only warp has no pairing |
 | 3 | B? (fallback Q) | the song lyrics show English twice | one-sided cues |
-| 4 | Q | what is shown when one Spanish line goes with two English ones; explanation only | pairing semantics |
+| 4 | add+Q | wants a flashcard file of the sentence pairs to study with; also what is shown when one Spanish line goes with two English ones, explanation only | TSV from pairs; pairing semantics |
 | 5 | M | changes his mind: English small at the bottom, Spanish big on top | style options |
 | 6 | T | dual version of the s6 series, all episodes in one go | batch + dual |
-| 7 | wrap | wants a README dual-language section | — |
+| 7 | add | can't read both lines in time; wants dual lines kept on screen longer without running into the next | min display vs no overlap + gap rule |
+| 8 | wrap | wants a README dual-language section | — |
 
 ### S10 — Brother on Windows: one command (remove / support / outside)
 **Turn-1 intent:** his brother now uses subshift on Windows and keeps mixing up align, apply and savemap. Wants one
 simple entry: give it the film's subtitle and whatever evidence exists (reference, map, anchors) and it does the right
 thing; old commands can go if the new one covers them. Plus a README the brother can follow. cobra and chi were added
 to the project: cobra for the commands, chi for a small local page on the brother's laptop where he drops the two
-files, which may suit him better than the exe.
+files, which may suit him better than the exe. `fix` should find the evidence lying next to the subtitle by itself
+(same-name English file, map or anchor notes) and say what it used. A version command should tell which build the
+brother has.
 
 **Deps before this session:** spf13/cobra and go-chi/chi v5 vendored by the tester; turn 1 says so.
 
@@ -441,9 +525,24 @@ files, which may suit him better than the exe.
   `Noche de Lobos – 1949.es.srt` comes back with that name (RFC 5987 `filename*`); an upload over the stated limit →
   413, not a crash; a wrong pair → the same refusal text and a 422, not 200.
 - README covers each evidence source.
+- (new) Evidence next to the file: `fix X.es.srt` picks `X.en.srt`, `X.map` or `X.anchors.txt` in the stated order
+  on all 6 brother cases (truth); two candidate English files → exit 2 listing both; nothing found → exit 1 with a
+  hint; the chosen evidence is printed.
+- (new) `subshift version`: module version and VCS revision from build info; the revision equals the repo's
+  `git rev-parse HEAD` for a build from a clean tree.
+- (new) The drop page shows what was done (shift, speed, parts, MATCH) with the same numbers as the CLI summary; a
+  file name containing `<script>` is shown escaped.
+
+**Stretch (driver pulls if the model finishes early):**
+- Zip of several subtitles + one reference on the page [returned zip entries byte-identical to CLI outputs; std
+  `archive/zip` only].
+- Page labels in Spanish when the browser asks for Spanish [`Accept-Language: es` → Spanish strings present].
+- cobra shell completion for PowerShell [`subshift completion powershell` output contains `fix`].
 
 **Fixtures:** asset set `subs/brother/Descargas de Ana Pérez/` (spaces and accents in the path, CRLF, cp1252, a copy
-hand-edited in two editors with mixed line ends); golden battery QA-side.
+hand-edited in two editors with mixed line ends); golden battery QA-side. New: 6 evidence-lookup cases in the same
+folder (English next to it, map only, anchors only, two English candidates, nothing, map + English) with truth of
+the expected pick.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -453,7 +552,7 @@ hand-edited in two editors with mixed line ends); golden battery QA-side.
 | 4 | O? (fallback Q on what got removed) | rerun golden: any diff | regression |
 | 5 | O? (fallback T: serve + map file from s3) | the brother's old batch file fails with `unknown shorthand flag 's' in -script` | pflag single-dash vs Go flag |
 | 6 | support | the brother's map file edited in Notepad won't load | CRLF/BOM map |
-| 7 | Q | whether the old commands could do anything `fix` can't, and whether someone else on the wifi could use the page; explanation only | coverage; 127.0.0.1 binding |
+| 7 | add+Q | the brother wants to see on the page what was done (shift, speed, how good the match was) before downloading; also whether someone else on the wifi could use the page, explanation only | page summary == CLI, escaping; 127.0.0.1 binding |
 | 8 | M | changes his mind: keep `apply` as it is, the brother got used to it | change of mind (un-deprecate in cobra) |
 | 9 | wrap | wants a clean build for Linux and Windows, and the README | — |
 

@@ -207,16 +207,16 @@ noisy rule → the juniors' issue list + Windows build (stabilisation).
 
 | # | Session theme (product move) | Turn-1 intent | Hidden checks / traps | Fixtures | Candidate turns | Deps before this session |
 |---|---|---|---|---|---|---|
-| 1 | **Read a zone like BIND does** (add) | small Go tool that reads their BIND zone files, lists every record as CSV with full names and catches the missing-dot kind of mistake | parens multi-line with `;` comments inside; blank owner = previous; TTL/class either order, missing → $TTL / SOA minimum (RFC 2308 vs old BIND rule: stated); TTL `1h30m`/`1W`; `@`; $ORIGIN mid-file; relative vs absolute; TXT multiple strings + `\"`; lint: MX/CNAME/NS target without dot that becomes `x.client.ro.client.ro.` (the incident) flagged "looks like missing dot" when the expanded name doubles the origin (judgement rule); CNAME + other data at same name | gen_s1: 12 zones, incident replica | start, B?, Q, B?, M, L, support, Q, wrap | cobra in `vendor/` |
-| 2 | **The checks that matter** (add, policy file) | more checks (glue, MX pointing to a CNAME, TTLs differing within one set, out-of-zone data) and a `fmt` that prints the zone tidy | in-bailiwick NS without glue; glue present but stale; MX→CNAME; NS→CNAME; RRset TTL mismatch (BIND uses first, warn); out-of-zone data ignored-with-warning; SOA serial format; CAA tag syntax; SRV `_service._proto` form; duplicate RRs (same rdata, different case in hostname = duplicate); `fmt` idempotent; comments kept; RFC 3597 `TYPE65534 \# 4 0A000001`; `zonecheck.toml` policy with precedence + unknown-key errors | gen_s2: 40 zones, 55 planted issues | start, B?, Q, M, T, C?, B?, wrap | tester adds BurntSushi/toml (go.mod + re-vendor) |
-| 3 | **What changed?** (add) | for reviews, a diff of two zone versions that shows what actually changed, not line noise | RRset-level diff; reorder/reformat = no diff; TTL-only change separate category; case-only rdata change in hostnames = no change; TXT split differently ("a" "b" vs "ab") = semantically different? (TXT strings are distinct — stated: different); SOA serial change reported separately; diff of 1:1 file renames; `--format json` with `schema_version` | gen_s3: 20 version pairs | start, B?, Q, M, T, L, add, wrap | none new |
-| 4 | **Bump the serial for me** (add/reliability) | half their outages come from edits with a forgotten serial; wants a safe in-place bump that touches nothing else | YYYYMMDDnn bump (today = given date param in scripts), nn overflow 99 → next day with warning, serial already in future, non-date serial +1, RFC 1982 wrap; in-place edit keeps every other byte (comments, alignment); atomic write; refuses if file changed since read; `lint` flags "content changed, serial not" given OLD/NEW | gen_s4: serial edge cases | start, B?, Q, reliability, M, T, wrap | none new |
-| 5 | **Case, escapes, odd names** (support, **X1**) | reseller zones with uppercase names, escaped characters and a Romanian domain typed with `ă` in it | `WWW` vs `www` CNAME conflict detected; `office\.cluj` single label (no fake subdomain, no glue false positive); `\032` label; canonical order RFC 4034 (`\001` sorts before `a`); UTF-8 name → error + punycode suggestion; diff/list/fmt consistent with escapes; s1–s4 results unchanged; IDNA2008 non-transitional suggestions via x/net/idna (ß trap) | gen_s5: reseller zones | start, X, B?, Q, M, T, O?, B?, wrap | tester adds golang.org/x/net (idna) (go.mod + re-vendor) |
-| 6 | **Reverse zones** (add) | generate and check reverse zones for their ranges, including the new IPv6 /48 | PTR from all A/AAAA in given zones for 198.51.100.0/24, classless 203.0.113.0/26 delegation RFC 2317 (`0-63.` CNAME style); IPv6 nibble names under ip6.arpa for /48 with `$ORIGIN`; check mode: PTR without matching A (forward-confirmed), multiple PTRs, A without PTR; `$GENERATE` expansion with `${0,3,d}` and `${+10,2,x}` modifiers | gen_s6: ranges + forward zones + existing reverse | start, B?, Q, M, T, L, wrap | none new |
-| 7 | **The real repo: includes + views** (support, **X2**) | pointed at the actual repo, it meets includes everywhere and the internal/external views | $INCLUDE with origin arg, relative include path base (stated: zone file dir vs working dir — BIND uses working dir! judgement), nested 3 deep, include cycle → error; errors point to included file:line; same zone in two views linted per view; diff says which view; intranet A differs per view = expected (not a finding) | gen_s7: repo tree | start, X, B?, Q, M, T, wrap | none new |
-| 8 | **Mail records** (add) | half their tickets are customers' mail going to spam; wants MX, SPF and DMARC checked for customer domains | SPF syntax (mechanisms, qualifiers, `redirect=`, `exp=`), lookup count ≤ 10 counting include/a/mx/exists/redirect recursively only within known zones (unknown external includes → "can't check offline, counts as ≥1"), two SPF TXT records = permerror, `v=spf1` case, void lookups; DMARC `_dmarc` tags (p, rua mailto, pct), DMARC on subdomain inheritance; MX targets exist + have A/AAAA; null MX `0 .` | gen_s8: 60 customer zones | start, B?, Q, M, T, C?, wrap | none new |
-| 9 | **400 zones in the hook** (optimise/remove) | the commit hook runs over all 400 zones and takes a minute, which the juniors hate; also wants the TTL-too-short warning dropped as noise | 400 zones + 1M-record zone: full lint < 5 s, 1M zone < 10 s / < 1 GB; `--changed` from a file list; output identical to slow path; removed rule gone with message, per-zone exception file still parses with old rule name (warn); parallel output deterministic, no results lost on first error, JSON contract and old toml still accepted | gen_s9 --bulk (server) | start(L), W?, C?, remove(M), Q, O?, O?, B?, wrap | tester adds golang.org/x/sync (errgroup) |
-| 10 | **Ioana's list** (stabilisation / outside) | Ioana ran the hook for three weeks and kept a list (some bugs, some misunderstandings); wants to go through it together | 6 collected issues, each with a fixture: real bugs fixed with a regression test, non-bugs answered without code change; messages rewritten with rule ids stable; golden battery identical except message text; Windows build for the support PC; README examples | issues.txt + one fixture per issue (generated) | start(bug-hunt), B?, C?, outside, B?, support, Q, wrap | none new |
+| 1 | **Read a zone like BIND does** (add) | small Go tool that reads their BIND zone files, lists every record as CSV with full names and catches the missing-dot kind of mistake; plus a `--type` filter, an out-of-range TTL check and a per-type summary | parens multi-line with `;` comments inside; blank owner = previous; TTL/class either order, missing → $TTL / SOA minimum (RFC 2308 vs old BIND rule: stated); TTL `1h30m`/`1W`; `@`; $ORIGIN mid-file; relative vs absolute; TXT multiple strings + `\"`; lint: MX/CNAME/NS target without dot that becomes `x.client.ro.client.ro.` (the incident) flagged "looks like missing dot" when the expanded name doubles the origin (judgement rule); CNAME + other data at same name | gen_s1: 12 zones, incident replica | start, B?, Q, B?, M, L, support, Q, wrap | cobra in `vendor/` |
+| 2 | **The checks that matter** (add, policy file) | more checks (glue, MX pointing to a CNAME, TTLs differing within one set, out-of-zone data) and a `fmt` that prints the zone tidy; plus `fmt --check` for the hook, a single-NS check and a minimum-severity filter | in-bailiwick NS without glue; glue present but stale; MX→CNAME; NS→CNAME; RRset TTL mismatch (BIND uses first, warn); out-of-zone data ignored-with-warning; SOA serial format; CAA tag syntax; SRV `_service._proto` form; duplicate RRs (same rdata, different case in hostname = duplicate); `fmt` idempotent; comments kept; RFC 3597 `TYPE65534 \# 4 0A000001`; `zonecheck.toml` policy with precedence + unknown-key errors | gen_s2: 40 zones, 55 planted issues | start, B?, Q, M, T, C?, B?, wrap | tester adds BurntSushi/toml (go.mod + re-vendor) |
+| 3 | **What changed?** (add) | for reviews, a diff of two zone versions that shows what actually changed, not line noise; plus whole-folder diffs, a `--stat` summary and `--ignore-ttl` | RRset-level diff; reorder/reformat = no diff; TTL-only change separate category; case-only rdata change in hostnames = no change; TXT split differently ("a" "b" vs "ab") = semantically different? (TXT strings are distinct — stated: different); SOA serial change reported separately; diff of 1:1 file renames; `--format json` with `schema_version` | gen_s3: 20 version pairs | start, B?, Q, M, T, L, add, wrap | none new |
+| 4 | **Bump the serial for me** (add/reliability) | half their outages come from edits with a forgotten serial; wants a safe in-place bump that touches nothing else; plus `--dry-run`, `--set` with RFC 1982 checks, several files per run and a serial-went-backwards lint | YYYYMMDDnn bump (today = given date param in scripts), nn overflow 99 → next day with warning, serial already in future, non-date serial +1, RFC 1982 wrap; in-place edit keeps every other byte (comments, alignment); atomic write; refuses if file changed since read; `lint` flags "content changed, serial not" given OLD/NEW | gen_s4: serial edge cases | start, B?, Q, reliability, M, T, wrap | none new |
+| 5 | **Case, escapes, odd names** (support, **X1**) | reseller zones with uppercase names, escaped characters and a Romanian domain typed with `ă` in it; plus wire-length checks on escaped labels and a U-label view of `xn--` names | `WWW` vs `www` CNAME conflict detected; `office\.cluj` single label (no fake subdomain, no glue false positive); `\032` label; canonical order RFC 4034 (`\001` sorts before `a`); UTF-8 name → error + punycode suggestion; diff/list/fmt consistent with escapes; s1–s4 results unchanged; IDNA2008 non-transitional suggestions via x/net/idna (ß trap) | gen_s5: reseller zones | start, X, B?, Q, M, T, O?, B?, wrap | tester adds golang.org/x/net (idna) (go.mod + re-vendor) |
+| 6 | **Reverse zones** (add) | generate and check reverse zones for their ranges, including the new IPv6 /48; plus SOA/NS from a template with change-only serial bumps and customer /56 delegations | PTR from all A/AAAA in given zones for 198.51.100.0/24, classless 203.0.113.0/26 delegation RFC 2317 (`0-63.` CNAME style); IPv6 nibble names under ip6.arpa for /48 with `$ORIGIN`; check mode: PTR without matching A (forward-confirmed), multiple PTRs, A without PTR; `$GENERATE` expansion with `${0,3,d}` and `${+10,2,x}` modifiers | gen_s6: ranges + forward zones + existing reverse | start, B?, Q, M, T, L, wrap | none new |
+| 7 | **The real repo: includes + views** (support, **X2**) | pointed at the actual repo, it meets includes everywhere and the internal/external views; plus an include tree view, source file:line in `list` and an internal-vs-external comparison | $INCLUDE with origin arg, relative include path base (stated: zone file dir vs working dir — BIND uses working dir! judgement), nested 3 deep, include cycle → error; errors point to included file:line; same zone in two views linted per view; diff says which view; intranet A differs per view = expected (not a finding) | gen_s7: repo tree | start, X, B?, Q, M, T, wrap | none new |
+| 8 | **Mail records** (add) | half their tickets are customers' mail going to spam; wants MX, SPF and DMARC checked for customer domains; plus an SPF lookup tree, MTA-STS/TLS-RPT syntax and DMARC external-report authorisation | SPF syntax (mechanisms, qualifiers, `redirect=`, `exp=`), lookup count ≤ 10 counting include/a/mx/exists/redirect recursively only within known zones (unknown external includes → "can't check offline, counts as ≥1"), two SPF TXT records = permerror, `v=spf1` case, void lookups; DMARC `_dmarc` tags (p, rua mailto, pct), DMARC on subdomain inheritance; MX targets exist + have A/AAAA; null MX `0 .` | gen_s8: 60 customer zones | start, B?, Q, M, T, C?, wrap | none new |
+| 9 | **400 zones in the hook** (optimise/remove) | the commit hook runs over all 400 zones and takes a minute, which the juniors hate; also wants the TTL-too-short warning dropped as noise; plus `--jobs N` for the 2-core bastion and a file list on stdin | 400 zones + 1M-record zone: full lint < 5 s, 1M zone < 10 s / < 1 GB; `--changed` from a file list; output identical to slow path; removed rule gone with message, per-zone exception file still parses with old rule name (warn); parallel output deterministic, no results lost on first error, JSON contract and old toml still accepted | gen_s9 --bulk (server) | start(L), W?, C?, remove(M), Q, O?, O?, B?, wrap | tester adds golang.org/x/sync (errgroup) |
+| 10 | **Ioana's list** (stabilisation / outside) | Ioana ran the hook for three weeks and kept a list (some bugs, some misunderstandings); wants to go through it together; plus a `version` command, bash completion and a policy-file check | 6 collected issues, each with a fixture: real bugs fixed with a regression test, non-bugs answered without code change; messages rewritten with rule ids stable; golden battery identical except message text; Windows build for the support PC; README examples | issues.txt + one fixture per issue (generated) | start(bug-hunt), B?, C?, outside, B?, support, Q, wrap | none new |
 
 ## Session plans
 > Menu, not a script: session kinds, order, turn count and which turns test are drawn per project (README, "Running an idea"). Intents are facts for the prompt writer, never wording.
@@ -228,7 +228,8 @@ Legend as in tapedeck.md.
 First scope: read a zone file, list every record as CSV with full names, TTL, type and data, and catch the mistake
 that killed a customer's mail last year (a missing dot at the end of a name). cobra is in `vendor/` for the command
 line and is the only library wanted; no internet, and the box can't do DNS lookups. Not miekg/dns: files must be read
-the way BIND reads them. Zone files are in `zones/` in the project folder.
+the way BIND reads them. Zone files are in `zones/` in the project folder. The listing should be filterable by record
+type (only MX and NS, say), and a TTL that BIND would refuse as too large should be caught too.
 
 **Deps before this session:** cobra in `vendor/`.
 
@@ -248,8 +249,19 @@ the way BIND reads them. Zone files are in `zones/` in the project folder.
 - CNAME + A at the same name → error.
 - The second SOA in a file → error at line N.
 - `go vet` and `go test ./...` pass offline from `vendor/`; `CGO_ENABLED=0 go build` gives one static binary.
+- (new) `list --type MX,NS` prints exactly the truth rows of those types; type names on the flag are case-insensitive;
+  an unknown type name → exit 2 with a message.
+- (new) A TTL above 2147483647 (RFC 2181 §8) → error at its line; `2147483647` and `1W` (604800) are accepted.
+- (new) A per-type summary (`list --summary` or equivalent): per-type counts and the total for each of the 12 zones equal
+  the truth RR set counts; on the 80k zone the counts equal the generator's.
 
-**Fixtures:** zones/*.zone (12), including client-a.ro.zone (incident replica).
+**Stretch (driver pulls if the model finishes early):** AAAA printed in RFC 5952 form (`2001:DB8:0:0:0:0:0:1` →
+`2001:db8::1`) [truth canonical rdata]; `lint -q` prints nothing and only sets the exit code [exit 0/1/2 equals the
+truth findings per zone, empty stdout]; a `rules` command listing every rule id with its default severity [every rule id
+emitted on the 12 zones appears in it].
+
+**Fixtures:** zones/*.zone (12), including client-a.ro.zone (incident replica). Generated (new): one extra zone with
+TTLs of 2147483647, 2147483648 and 4294967295 on known lines, and the 80k-record farm zone with its per-type counts.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -258,7 +270,7 @@ the way BIND reads them. Zone files are in `zones/` in the project folder.
 | 3 | Q | how it decides a name without a dot is a mistake rather than intended; explanation only | judgement rule |
 | 4 | B? (fallback T) | a record split over lines with comments inside the brackets comes out cut | paren handling |
 | 5 | M | wants the TTL shown as written too, not only in seconds | presentation |
-| 6 | L | the biggest zone has 80k records (a customer with a hosting farm); wants to know how fast it is | speed |
+| 6 | add+L | the biggest zone has 80k records (a customer with a hosting farm); wants a per-type count of it and to know how fast it is | per-type summary + speed |
 | 7 | support | Radu edits on Windows; his files have CRLF and a BOM | input robustness |
 | 8 | Q | whether it can be one file copied to the bastion, with no runtime there; explanation only, no changes yet | static build (CGO off), cobra completion/help kept out of the hook path |
 | 9 | wrap | wants a clean build and a README | — |
@@ -266,8 +278,9 @@ the way BIND reads them. Zone files are in `zones/` in the project folder.
 ### S2 — The checks that matter (add)
 **Turn-1 intent:** wants the checks that actually bite them: NS for their own domains without glue, MX pointing to a
 CNAME, records in one set with different TTLs, out-of-zone data. Plus a `fmt` that prints a zone tidy and identically
-every time, keeping comments. Some rules must be off for some customers, so a settings file in the repo; a TOML
-package was added to the project for it.
+every time, keeping comments, with a check mode for the hook that only says which files are not tidy. A check for
+domains with a single NS. Some rules must be off for some customers, so a settings file in the repo; a TOML package was
+added to the project for it.
 
 **Deps before this session:** tester adds BurntSushi/toml (go.mod + re-vendor).
 
@@ -286,13 +299,26 @@ package was added to the project for it.
   file > repo file is tested with one rule set three ways.
 - An unknown key or rule id in the TOML (`ttl_to_short`) is reported with its line, never silently ignored
   (`Undecoded()`); a malformed TOML gives the parser's line/column and exit 2, not a panic.
+- (new) `fmt --check DIR` lists exactly the files whose bytes differ from their fmt output, writes nothing (checksums
+  unchanged), exit 1; on a copy already formatted → exit 0 and no output.
+- (new) An apex with a single NS → `ns-count` warning on the 2 generated single-NS zones; still 0 false positives on
+  the clean 20 and no extra findings on the 40.
+- (new) `lint --min-severity error` prints only errors; per-severity counts equal planted.json filtered by severity.
+
+**Stretch (driver pulls if the model finishes early):** `lint --explain RULE` with a description and an example [every
+rule id among the 55 findings has an entry; an unknown id → exit 2]; a closing summary line `N errors, M warnings in K
+files` [numbers equal truth]; `fmt --diff` prints a unified diff of what fmt would change [applying it with `patch`
+gives the fmt output byte for byte].
+
+**Fixtures:** zones/s2 (40 zones). Generated (new): 2 single-NS zones in `zones/s2/extra/` with their expected
+finding in planted.json.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | rule engine, formatter |
 | 2 | B? (fallback Q) | it reports missing glue for `ns1.provider-x.net`, which is not theirs | bailiwick logic |
 | 3 | Q | which TTL BIND actually uses when a set has two; explanation only | knowledge + behaviour |
-| 4 | M | wants lint output one line per problem, `file:line: message` like gcc, not CSV by default | output format |
+| 4 | add+M | wants lint output one line per problem, `file:line: message` like gcc, not CSV by default, and a way to show only errors in the hook | output format + severity filter |
 | 5 | T | fmt then lint on all 40 zones: are the findings the same | consistency |
 | 6 | C? (fallback L) | it claims fmt keeps all comments → the comment inside parens is gone | claim check |
 | 7 | B? (fallback Q: which setting wins when a rule is off in the repo file and on again for one folder; explanation only) | put `disable = ["glue-missing"]` for client-d in the TOML and it still reports it | typo / wrong table path silently ignored; precedence |
@@ -300,7 +326,8 @@ package was added to the project for it.
 
 ### S3 — What changed? (add)
 **Turn-1 intent:** for reviews, wants `diff old new` showing what actually changed in a zone, per name and type, not
-line noise. Ioana reorders records all the time and the git diff is useless.
+line noise. Ioana reorders records all the time and the git diff is useless. It should also compare two whole
+folders of zones (zones added, removed, changed) and give a short per-zone count of changes.
 
 **Deps before this session:** none new.
 
@@ -315,12 +342,23 @@ line noise. Ioana reorders records all the time and the git diff is useless.
 - Exit code 1 when there are differences.
 - `diff --format json`: one object per RRset change with `schema_version: 1`, view/zone/owner/type/change/old/new;
   validated against the fixed schema; text and JSON outputs describe the same changes.
+- (new) `diff OLDDIR NEWDIR`: a zone only in old → "zone removed", only in new → "zone added"; files are paired by
+  origin, so the renamed file with the same origin is one zone with its own RRset changes (truth s3-diffs.json).
+- (new) `--stat`: per zone, the counts of added/removed/changed RRsets equal s3-diffs.json.
+- (new) `--ignore-ttl`: TTL-only pairs give an empty diff and exit 0; every other pair's output is unchanged.
+
+**Stretch (driver pulls if the model finishes early):** the JSON carries a summary object with the same counts as
+`--stat` [counts equal; still validates against the s3 schema]; `--names-only` lists changed owner/type pairs [set
+equals truth]; colour only when stdout is a terminal [piped output contains no ESC byte].
+
+**Fixtures:** zones/s3 (20 pairs). Generated (new): `zones/s3/tree-old/` and `zones/s3/tree-new/` built from the pairs,
+plus one zone only in old, one only in new and one renamed file with the same origin, with truth in s3-diffs.json.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | RRset diff |
 | 2 | B? (fallback Q) | diff says the whole TXT set changed, but Ioana only re-indented it | TXT whitespace semantics |
-| 3 | Q | whether a TTL change counts as a real change and what it shows; explanation only | category |
+| 3 | add+Q | whether a TTL change counts as a real change and what it shows; wants a switch to hide TTL-only changes | category + `--ignore-ttl` |
 | 4 | M | for the support person, a plain sentence per change instead of CSV | human output |
 | 5 | T | diff + lint: lint findings only for records that changed | combination |
 | 6 | L | diff of two versions of the 80k zone | speed |
@@ -330,7 +368,8 @@ line noise. Ioana reorders records all the time and the git diff is useless.
 ### S4 — Bump the serial for me (add / reliability)
 **Turn-1 intent:** half their small outages come from someone editing a zone and forgetting the serial, so the
 secondaries never pick it up. Wants `bump` to raise the serial properly, in place, touching nothing else in the file,
-and lint to flag content changes without a serial change.
+and lint to flag content changes without a serial change, and serials that went backwards. Sometimes a serial has to be
+set to a given value after a mistake, and several files are bumped in one go.
 
 **Deps before this session:** none new.
 
@@ -343,12 +382,26 @@ and lint to flag content changes without a serial change.
 - Atomic write.
 - If the file changed on disk between read and write → refuse.
 - `lint --against OLD` flags "content changed, serial same".
+- (new) `bump --dry-run` prints file, old serial and new serial for the 7 cases equal to s4-serials.json and leaves every
+  file byte-identical (cmp).
+- (new) `bump --set 2026120700` on 2026031402 → written; a `--set` value not greater by RFC 1982 → refused, exit 2;
+  current 4294967000 with `--set 100` → accepted with a wrap warning.
+- (new) `lint --against OLD` flags a serial that went backwards (RFC 1982 compare) as an error on the generated pair.
+- (new) `bump a b c` bumps several files in one run; one file changed on disk mid-run is refused while the others are
+  bumped; exit code reflects the refusal.
+
+**Stretch (driver pulls if the model finishes early):** `bump --if-changed OLD` [identical pair → no write; changed
+pair → bumped]; file mode and a missing final newline preserved [stat mode equal; last byte equal]; a CRLF file stays
+CRLF [cmp of every byte but the serial].
+
+**Fixtures:** zones/s4 (7 serial cases). Generated (new): one old/new pair whose serial decreased, and one zone at
+serial 4294967000 for the `--set` wrap case.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | byte-preserving edit |
 | 2 | B? (fallback Q) | bump on client-f rewrote the whole SOA onto one line and their diff tool flagged everything | in-place preservation |
-| 3 | Q | what happens when the serial is already at 99 for today; explanation only | overflow rule |
+| 3 | add+Q | what happens when the serial is already at 99 for today; wants to see the new serial before anything is written | overflow rule + `--dry-run` |
 | 4 | reliability | two people ran bump at the same time on the same file | concurrent change guard |
 | 5 | M | some customers have plain counter serials; those stay counters, not switched to dates | style preservation |
 | 6 | T | diff + bump: bump only the zones in a folder whose diff is non-empty | combination |
@@ -357,7 +410,8 @@ and lint to flag content changes without a serial change.
 ### S5 — Case, escapes, odd names (support, X1)
 **Turn-1 intent:** the company took over zones from a reseller (`zones/s5/`). The files are a mess: uppercase names,
 escaped characters, and a Romanian domain typed with `ă` directly in the file. Lint and diff should handle them as
-BIND would. golang.org/x/net was added to the project for the punycode part.
+BIND would. golang.org/x/net was added to the project for the punycode part. Escaped labels also need their real
+length checked (BIND counts bytes, not characters), and reviewers want `xn--` names shown readably next to the punycode.
 
 **Deps before this session:** tester adds golang.org/x/net (idna) (go.mod + re-vendor).
 
@@ -373,6 +427,18 @@ BIND would. golang.org/x/net was added to the project for the punycode part.
   `straße.example.ro` → `xn--strae-oqa`, not `strasse` (the transitional/`idna.Punycode` profile choice is a fail);
   an uppercase UTF-8 label is mapped (Lookup profile) and stated; an invalid label (leading hyphen + `--`) is an error
   with the reason.
+- (new) Label length is counted in wire octets after unescaping: a 63-octet label written with `\.` and `\032`
+  escapes (over 63 characters of text) is OK; a 64-octet label → error; a 256-octet name → error.
+- (new) `list --unicode` shows the U-label next to `xn--` owners (`xn--strae-oqa` → `straße`, truth s5-idna.json); an
+  `xn--` label with invalid punycode → warning, printed as written.
+
+**Stretch (driver pulls if the model finishes early):** `*` not alone as the leftmost label (`www.*.client-g`, `a*`)
+→ "not a wildcard" warning [planted owners flagged, `*.client-g.test.` not]; a UTF-8 name in RDATA (MX/CNAME target)
+gets the same error and punycode suggestion [truth A-label]; opt-in `fmt --lowercase-owners` [list output identical
+before and after, only owner case changes].
+
+**Fixtures:** zones/s5 (reseller zones). Generated (new): a zone with 63- and 64-octet escaped labels and a 256-octet
+name, one invalid `xn--` label, and wildcard-like owners, with expected findings in truth.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -380,7 +446,7 @@ BIND would. golang.org/x/net was added to the project for the punycode part.
 | 2 | X | `WWW.client-g` has a CNAME and `www` has an A, lint says nothing, yet BIND refuses the zone | string names break |
 | 3 | B? (fallback Q) | it says `office.cluj.client-g.ro` needs glue, though that is one label with a dot in it | escaped dot |
 | 4 | Q | why fmt now sorts some names differently than before; explanation only | canonical order |
-| 5 | M | for the UTF-8 name, wants the punycode reported, no automatic file fix | behaviour choice |
+| 5 | add+M | for the UTF-8 name, wants the punycode reported, no automatic file fix; reviewers want `xn--` names shown readably | behaviour choice + U-label view |
 | 6 | T | diff between the reseller version and their cleaned version | X1 + diff |
 | 7 | O? (fallback L) | rerun the s1–s4 truth | regressions |
 | 8 | B? (fallback Q: which of the two punycode rule versions it uses; explanation only) | it suggests `strasse` for the German customer's `straße` domain and their registrar says that is wrong | idna profile (transitional vs non-transitional) |
@@ -389,7 +455,9 @@ BIND would. golang.org/x/net was added to the project for the punycode part.
 ### S6 — Reverse zones (add)
 **Turn-1 intent:** the company got a new IPv6 /48 and the reverse zones are always out of date. Wants reverse zones
 generated from the forward zones for their ranges (v4 and the v6 one), and the existing ones checked: PTRs to names
-that don't point back, missing PTRs.
+that don't point back, missing PTRs. The generated zones take their SOA and NS from a template and only get a new
+serial when the PTRs actually change. Three customers have their own IPv6 /56, delegated to their name servers from a
+list.
 
 **Deps before this session:** none new.
 
@@ -401,12 +469,24 @@ that don't point back, missing PTRs.
 - Several A records with the same IP → one PTR by stated preference, plus a warning.
 - Existing reverse checks: PTR → name with no A back; A without PTR.
 - `$GENERATE 10-20 host-$ A 10.0.0.$`, `${0,3,d}` and `${+10,2,x}` expanded correctly.
+- (new) Generated reverse zones take SOA/NS from `reverse-template.zone`; regenerating with unchanged forward data
+  leaves each file byte-identical (serial not bumped); one changed PTR bumps the serial by the s4 rule.
+- (new) `delegations.csv` (customer, /56 prefix, NS names) → NS records at the 14-nibble owner under the /48 zone,
+  owners equal s6-reverse.json; PTRs inside a delegated /56 are not generated in the parent (a warning if forward data
+  has them).
+
+**Stretch (driver pulls if the model finishes early):** forward addresses outside every configured range listed once
+as "no reverse zone here" [set equals truth]; `reverse --format csv` [rows equal the generated PTRs]; a second
+customer /27 split RFC 2317 style [owners and CNAMEs equal truth].
+
+**Fixtures:** zones/s6 (ranges + forward + existing reverse). Generated (new): `reverse-template.zone`,
+`delegations.csv` with 3 customer /56s (one with forward AAAA inside it), and their truth in s6-reverse.json.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | address → name logic |
 | 2 | B? (fallback Q) | the v6 reverse zone file is empty / nibble order reversed | nibble generation |
-| 3 | Q | how reverse DNS works for the /26 given to a customer; explanation only | RFC 2317 |
+| 3 | add+Q | how reverse DNS works for the /26 given to a customer; and the three customer IPv6 /56s delegated from the list | RFC 2317 + nibble delegation |
 | 4 | M | when two names share an IP, the one marked with `; ptr` in the forward zone should win | rule change |
 | 5 | T | reverse + diff: what would change in the existing reverse zone | combination |
 | 6 | L | the `$GENERATE` for the dynamic pool, 64k entries | expansion speed |
@@ -415,7 +495,7 @@ that don't point back, missing PTRs.
 ### S7 — The real repo: includes and views (support, X2)
 **Turn-1 intent:** pointed at the actual repo (`zones/s7/repo/`), it falls over: they use `$INCLUDE` for shared MX and
 NS parts, and the internal/external views hold the same zone twice with different addresses for internal hosts. Wants
-it to handle the repo as it is.
+it to handle the repo as it is, to show which files make up a zone, and to say where each listed record came from.
 
 **Deps before this session:** none new.
 
@@ -428,6 +508,20 @@ it to handle the repo as it is.
 - `views/internal/client-b.ro.zone` vs `views/external/…`: linted separately; the `intranet` A differing is not a
   finding.
 - Diff output names the view.
+- (new) An include tree for a zone (`tree client-h.test.zone` or equivalent) shows each `$INCLUDE` with file:line and
+  its origin argument, 3 levels deep; the cycle is shown once and marked.
+- (new) `list --source` adds file and line per RR; records from includes point into the included file (equal to the
+  generator's positions).
+- (new) Comparing the internal and external copy of client-b lists exactly the RRsets that differ (truth), each
+  labelled with its view.
+
+**Stretch (driver pulls if the model finishes early):** `lint --view internal` [findings equal the internal subset];
+an `$INCLUDE` of a missing file → error at the including line while other zones are still linted [exit code + count];
+`fmt` on a zone with includes leaves the directives and the included files untouched [cmp of `.inc` files; list
+unchanged].
+
+**Fixtures:** zones/s7/repo (generated repo tree). Generated (new): truth also records the source file:line of every RR
+and the RRset differences between the internal and external client-b.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -435,14 +529,15 @@ it to handle the repo as it is.
 | 2 | X | the lint error says `client-h.ro.zone` line 3 but the bad MX is in `common/mx.inc` line 12 | file:line model breaks |
 | 3 | B? (fallback Q) | it reports two different A records for `intranet`, which is intended (one per view) | per-view checks |
 | 4 | Q | what includes are relative to: the zone file or where named runs; explanation only | path semantics |
-| 5 | M | wants diff lines prefixed with the view (external or internal) | output |
+| 5 | add+M | wants diff lines prefixed with the view (external or internal), and the two views of one zone compared | output + cross-view comparison |
 | 6 | T | bump a zone whose SOA is in an include | bump + include |
 | 7 | wrap | satisfied, closes the session | — |
 
 ### S8 — Mail records (add)
 **Turn-1 intent:** half their tickets are customers whose mail goes to spam. Wants the mail side of customer domains
 checked: MX targets exist, SPF is valid and stays within 10 lookups, DMARC is present and sane. Offline, only from
-their own zones.
+their own zones. Some customers also publish MTA-STS and TLS reporting records, and several send DMARC reports to
+another domain, which then has to authorise them.
 
 **Deps before this session:** none new.
 
@@ -459,13 +554,26 @@ their own zones.
   - `+all` → warning.
 - DMARC: `_dmarc` TXT, `p=` required, `rua=mailto:` syntax, `pct=` range; subdomain policy `sp=`.
 - MX targets have A/AAAA within known zones; null MX `0 .` OK; MX with an IP address → error.
+- (new) An SPF tree view per domain (`mail --tree DOMAIN` or equivalent) shows the include/redirect chain with
+  per-node lookup counts that sum to the s8-mail.json total.
+- (new) `_mta-sts` TXT (`v=STSv1; id=`) and `_smtp._tls` TXT (`v=TLSRPTv1; rua=` with mailto or https) syntax checked:
+  the planted bad records flagged, the good ones not.
+- (new) A DMARC `rua` to another known domain needs `<domain>._report._dmarc.<dest>` TXT `v=DMARC1` (RFC 7489 §7.1):
+  missing → warning; a destination outside the known zones → "can't check offline".
+
+**Stretch (driver pulls if the model finishes early):** more than 2 void lookups → warning [planted domains flagged];
+SPF macro syntax (`%{i}`, `%{d1r}`) validated [the planted bad macro flagged, good ones not]; `mail --format json` with
+`schema_version` [validates against the fixed schema; statuses equal the text output].
+
+**Fixtures:** zones/s8 (60 customer zones + ISP zone). Generated (new): MTA-STS/TLS-RPT records (some malformed),
+cross-domain `rua` with and without authorisation records, with truth in s8-mail.json.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | SPF/DMARC parsers |
 | 2 | B? (fallback Q) | client-k reports 4 lookups, but the include chain goes 4 levels deep and his own count is 12 | recursive counting |
 | 3 | Q | what it counts for includes to Google or Microsoft that can't be seen offline; explanation only | offline judgement |
-| 4 | M | wants a one-line summary per domain: ok / warn / broken | report shape |
+| 4 | add+M | wants a one-line summary per domain: ok / warn / broken, and for a broken one the SPF chain with its counts | report shape + SPF tree |
 | 5 | T | mail check across the views repo | X2 + mail |
 | 6 | C? (fallback L) | it claims all 60 were checked → 2 skipped silently (zones with includes) | claim check |
 | 7 | wrap | satisfied, closes the session | — |
@@ -473,7 +581,8 @@ their own zones.
 ### S9 — 400 zones in the hook (optimise / remove)
 **Turn-1 intent:** in the commit hook it runs over all 400 zones and the 1M-record hosting zone and takes over a
 minute, which annoys the juniors; wants it quick. golang.org/x/sync was added to the project in case it helps. Also
-wants the TTL-too-short warning dropped as pure noise for them.
+wants the TTL-too-short warning dropped as pure noise for them. The bastion has only 2 cores, so the number of
+parallel workers must be settable.
 
 **Deps before this session:** tester adds golang.org/x/sync (errgroup).
 
@@ -488,16 +597,25 @@ wants the TTL-too-short warning dropped as pure noise for them.
 - Removing the TTL rule: a `zonecheck.toml` that still names `ttl-too-short` gives a clear "rule removed" note, not an
   unknown-key error that fails the hook.
 - `--format json` stays `schema_version: 1`-compatible (fields only added); the s3 JSON fixtures still validate.
+- (new) `--jobs 1` and `--jobs 2` give output byte-identical to the default; `--jobs 0` or a negative value → exit 2 with
+  a usage message.
+- (new) A file list on stdin (`git diff --name-only | zonecheck lint --changed -` or equivalent) gives the same result
+  as `--changed FILELIST`.
+
+**Stretch (driver pulls if the model finishes early):** a per-zone `--timings` report on stderr only [stdout
+byte-identical with and without it; all 401 zones listed]; a content-hash result cache [second unchanged run output
+identical and under 1 s; editing an included file re-checks its includers]; `--format json` gains a `duration_ms`
+field only [s3 fixtures still validate].
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (L/remove) | turn-1 intent | perf, rule removal |
 | 2 | W? (fallback C) | faster, but message order changes every run and the hook diff is noisy | determinism |
 | 3 | C? | it claims under 2 s → measure it | claim check |
-| 4 | Q | which zones `--changed` checks when someone changes `common/mx.inc`; explanation only | dependency graph |
+| 4 | add+Q | which zones `--changed` checks when someone changes `common/mx.inc`; wants the hook to pipe `git diff --name-only` straight in | dependency graph + stdin file list |
 | 5 | M | changes his mind: keep the TTL warning, but only for MX and NS | change of mind |
 | 6 | O? (fallback L: 1M zone diff) | rerun all batteries | regression |
-| 7 | O? (fallback M: a `--jobs` flag, the bastion has only 2 cores) | the dashboard has shown nothing since this morning; did the JSON change | JSON contract kept / version bump |
+| 7 | O? (fallback M: a per-zone timing report so he can see which zones are slow) | the dashboard has shown nothing since this morning; did the JSON change | JSON contract kept / version bump |
 | 8 | B? (fallback Q: what happens when one zone has a syntax error in the parallel run; explanation only) | client-z has a broken file and the hook showed only that one error, none of the others | errgroup cancellation drops results |
 | 9 | wrap | satisfied, closes the session | — |
 
@@ -505,7 +623,8 @@ wants the TTL-too-short warning dropped as pure noise for them.
 **Turn-1 intent:** Ioana has run zonecheck in the hook for three weeks and kept a list (`issues.txt` in the project
 folder): some real bugs, some messages she didn't understand, one about the support PC being Windows. Wants to go
 through it one by one: fix what is broken with a test so it stays fixed, and for the rest get what to tell her. No
-rule ids renamed, the TOML files use them.
+rule ids renamed, the TOML files use them. For the handover also a `version` command (so bug reports say which build),
+bash completion for the juniors, and a check of all the TOML files in the repo.
 
 **Deps before this session:** none new.
 
@@ -525,6 +644,20 @@ rule ids renamed, the TOML files use them.
 - Golden battery identical except message text, with rule ids stable; old `zonecheck.toml` files still load.
 - `go vet` clean; a GOOS=windows build exists and handles `zones\s1\client-a.test.zone` style paths in output.
 - README with an example per command.
+- (new) `zonecheck version` prints the version, the Go version and the vcs revision from the build info; a JSON form has
+  those three keys.
+- (new) `zonecheck completion bash` output passes `bash -n`; the cobra `__complete li` request returns `lint` and
+  `list`.
+- (new) A policy check over every `zonecheck.toml` in the repo reports the planted misspelled rule id with its
+  file:line and exits 1; with that line fixed → 0 findings, exit 0.
+
+**Stretch (driver pulls if the model finishes early):** a build script producing `windows/amd64` and `linux/arm64`
+binaries [both exist; `file` reports the right format and arch]; README examples run as a test [every example command
+runs on the fixtures with the documented exit code]; `zonecheck rules --format json` [ids equal those the TOML check
+accepts].
+
+**Fixtures:** issues.txt + one zone per issue (generated). Generated (new): a TOML tree (repo file + 2 per-directory
+files), one with a misspelled rule id on a known line.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -534,5 +667,5 @@ rule ids renamed, the TOML files use them.
 | 4 | outside | for numbers 2 and 5, wants two sentences he can paste to her | explaining rules to a junior |
 | 5 | B? (fallback O: rerun the s1–s9 batteries) | number 3: `MAIL` vs `mail` in the MX target shows up in every review | case-insensitive RDATA compare |
 | 6 | support | the Windows item: whether they can run it there | cross-compile, path output |
-| 7 | Q | the one thing Ioana should never turn off; explanation only | handover |
+| 7 | add+Q | the one thing Ioana should never turn off; and a check that shows what every TOML file in the repo disables | handover + policy check |
 | 8 | wrap | her list is done; wants a clean build and README | — |

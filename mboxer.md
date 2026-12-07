@@ -210,16 +210,16 @@ erasure (clash) → simpler queries + local person page, handover.
 
 | # | Session theme (product move) | Turn-1 intent | Hidden checks / traps | Fixtures | Candidate turns | Deps before this session |
 |---|---|---|---|---|---|---|
-| 1 | **Read the old mail** (add) | Go tool; read the Thunderbird mbox files and the old server Maildir; list every message as CSV (date, from, to, subject) | mboxo vs mboxrd `>From` unquoting; a body line starting "From " not a separator (mboxo ambiguity: blank line + "From addr date"); CRLF mbox; RFC 2047 subjects (Q and B, adjacent words joined without space, UTF-8 split across two encoded words, `=?iso-8859-1?q?Caf=E9?=`); dates with obsolete zones (EST, "GMT+0100", missing seconds, 2-digit year) → UTC; Maildir flags; folded headers | mail_archive/thunderbird_oude_pc (Inbox mboxo with "From the minutes" lines, Sent mboxrd, Casework CRLF) + usb_oude_server/Maildir | start, B?, Q, support, L, M, B?, Q, wrap | cobra, golang.org/x/text in `vendor/` |
-| 2 | **One archive** (add, SQLite catalogue) | import everything into one archive folder, each mail stored once; re-running the import must be safe | dedupe by Message-ID (case of `<…>` normalised); same mail in 3 sources → 1; re-import idempotent (counts 0 new); provenance list keeps all 3 sources; Apple .mbox package; truncated last message of a mbox reported, not dropped silently; archive survives kill mid-import; catalogue = SQLite v1, transactional imports, concurrent `list` during import (busy timeout) | + apple_mail_bestuur/*.mbox, losse_bestanden/kopie_inbox_2018.mbox (truncated); 5,074 copies → 4,358 | start, B?, Q, reliability, L, M, T, B?, wrap | tester adds mattn/go-sqlite3 (go.mod + re-vendor); the prompt says it was added |
-| 3 | **Bodies + attachments** (add) | message text and attachments out; many mails show garbled characters | nested multipart/mixed > alternative > related; missing final boundary; boundary appearing inside base64; QP soft breaks + `=` at end; charsets: cp1252 labelled iso-8859-1 (€ 0x80, curly quotes), ISO-2022-JP newsletter, KOI8-R, UTF-7; RFC 2231 `filename*0*=UTF-8''Aanvraag%20…` continuations; winmail.dat noted not decoded; attachments stored once by sha; text/html-only → text by stripping tags (stated) | the same older sources (≈ 360 messages with planted MIME/charset breakage; 1,184 attachment parts → 616 files) | start, B?, B?, Q, M, T, L, wrap | none new |
-| 4 | **The Outlook exports** (support, **X1**) | old Outlook .eml folders from Anneke's time found; import them too | 30 % no Message-ID → content-identity rule (from+date+subject+body hash, stated); 400 mass-mail copies sharing one ID are NOT one message (different To, different body footer) — judgement; Sent copy (Bcc, no Received) == colleague Inbox copy (Received + list footer) → same message, with rule explained; earlier s2 groups re-evaluated without losing messages; EML with CRLF + Outlook date format; schema v1→v2 migration on the s3 archive (no raw copy lost, idempotent) | outlook_export_anneke/ (1,563 .eml incl. the 400 newsletter copies), overlaps the older sources | start, X, B?, Q, M, T, C?, B?, wrap | none new |
-| 5 | **Search** (add) | a former client asked what the charity holds about her; find every mail mentioning her by name or address | query `from:` `to:` `cc:` `after:` `before:` `has:attachment` + words + "phrases" + AND/OR/NOT; diacritic-insensitive (Ayşe = Ayse), case-insensitive; address matching both `a.b@x` and display name; words inside attachment names; quoted-reply text counted (stated); results order (date) stable; 2,000-hit listing without N+1 (< 2 s) | whole archive (4,772 msgs); 15 queries with truth sets | start, B?, Q, M, T, L, B?, L, wrap | none new |
-| 6 | **Conversations** (add) | results are a long flat list; wants conversations | JWZ: References + In-Reply-To; missing parents (dummy containers); reply with broken References but same subject "Re: AW: Fwd:" — subject fallback only within 30 days (stated); Dutch "Antw:" and German "AW:" prefixes; same-subject "Vraag over huurtoeslag" threads from different years not merged; self-reference + reference cycle; thread order | whole archive (2,159 threads incl. traps) | start, B?, Q, M, T, L, wrap | none new |
-| 7 | **Subject-access export** (add) | a hand-over folder for her request: all her mails, attachments and a list | export package: eml copies + attachments + index.csv; other people's attachments in the same mail are kept (stated); messages where she is only in Bcc found via Sent copy; date filter; export is reproducible (same bytes twice, sorted); filenames safe on Windows (`:` `?`, 255 limit) | whole archive + beleid/verzoek_inzage_2026-11.txt (24 messages, 5 Bcc-only, two addresses) | start, B?, Q, M, T, C?, wrap | none new |
-| 8 | **The whole lot** (optimise, **X2**, FTS5 migration) | the rest imported, 400,000 mails; every search takes minutes and the laptop runs out of memory | persistent on-disk index; search < 2 s on the 400k set; build with `-tags sqlite_fts5` recorded (B? trap: "no such module: fts5"); new import updates index incrementally (< 1 min for 1k new msgs); RSS < 500 MB; results identical to s5 truth on the s5 subset; index corruption → rebuild with message; threads/export use the index; v2→v3 FTS5 backfill (resumable), user query text never raw in MATCH, s5 folding preserved | generator `--bulk --messages 400000` (≈ 1.3 GB, outside git) | start(L), W?, C?, Q, reliability, O?, M, B?, wrap | none new (FTS5 needs only the `sqlite_fts5` build tag) |
-| 9 | **Retention + erasure** (reliability, **X3**, remove) | board decision: casework mail older than 7 years goes except legal holds; one person asked for complete erasure | retention policy file (folder/label + age + hold list); dry-run CSV == truth; erase removes from store, index, thread cache, attachment store only if unreferenced, logs (no subject/address left: grep the archive dir for her address = 0 hits); re-import of original source does not resurrect (tombstone by hash, no personal data); legal hold beats erasure (refuse + say why); remove: the unused "tags" feature from s6 follow-ups; SQLite free pages/WAL/FTS shadow tables hold no trace (grep raw DB files) | beleid/bewaarbeleid_2027.txt, juridische_bewaarplicht.txt; erasure target spread across all sources | start, X, B?, Q, M, reliability, C?, wrap | none new |
-| 10 | **Simpler for Fleur** (simplify/outside/support, local page) | Fleur takes over next month; the query syntax confuses her; she wants to type a person and see everything | golden battery (all earlier list/search/export outputs) unchanged; `person:` = from/to/cc/bcc/body with old syntax still accepted; `go vet` clean; page reads a catalogue another user owns read-only; `serve` 127.0.0.1 only, HTML rows == CLI CSV, escaping, 404s (httptest) | golden outputs (QA-side) | start(simplify), O?, outside, W?, support, Q, add(outside), Q, wrap | none new (net/http + html/template are std) |
+| 1 | **Read the old mail** (add) | Go tool; read the Thunderbird mbox files and the old server Maildir; list every message as CSV (date, from, to, subject); per-source summary (count, date range); Maildir flags column; `--since`/`--until` | mboxo vs mboxrd `>From` unquoting; a body line starting "From " not a separator (mboxo ambiguity: blank line + "From addr date"); CRLF mbox; RFC 2047 subjects (Q and B, adjacent words joined without space, UTF-8 split across two encoded words, `=?iso-8859-1?q?Caf=E9?=`); dates with obsolete zones (EST, "GMT+0100", missing seconds, 2-digit year) → UTC; Maildir flags; folded headers | mail_archive/thunderbird_oude_pc (Inbox mboxo with "From the minutes" lines, Sent mboxrd, Casework CRLF) + usb_oude_server/Maildir | start, B?, Q, support, L, M, B?, Q, wrap | cobra, golang.org/x/text in `vendor/` |
+| 2 | **One archive** (add, SQLite catalogue) | import everything into one archive folder, each mail stored once; re-running the import must be safe; import-run history; doubles listing with all sources; read-only `verify` | dedupe by Message-ID (case of `<…>` normalised); same mail in 3 sources → 1; re-import idempotent (counts 0 new); provenance list keeps all 3 sources; Apple .mbox package; truncated last message of a mbox reported, not dropped silently; archive survives kill mid-import; catalogue = SQLite v1, transactional imports, concurrent `list` during import (busy timeout) | + apple_mail_bestuur/*.mbox, losse_bestanden/kopie_inbox_2018.mbox (truncated); 5,074 copies → 4,358 | start, B?, Q, reliability, L, M, T, B?, wrap | tester adds mattn/go-sqlite3 (go.mod + re-vendor); the prompt says it was added |
+| 3 | **Bodies + attachments** (add) | message text and attachments out; many mails show garbled characters; charset report (claimed vs used); MIME outline in `show`; attachment listing | nested multipart/mixed > alternative > related; missing final boundary; boundary appearing inside base64; QP soft breaks + `=` at end; charsets: cp1252 labelled iso-8859-1 (€ 0x80, curly quotes), ISO-2022-JP newsletter, KOI8-R, UTF-7; RFC 2231 `filename*0*=UTF-8''Aanvraag%20…` continuations; winmail.dat noted not decoded; attachments stored once by sha; text/html-only → text by stripping tags (stated) | the same older sources (≈ 360 messages with planted MIME/charset breakage; 1,184 attachment parts → 616 files) | start, B?, B?, Q, M, T, L, wrap | none new |
+| 4 | **The Outlook exports** (support, **X1**) | old Outlook .eml folders from Anneke's time found; import them too; Dutch Outlook folder names mapped to existing labels; skipped non-mail files listed with reasons; rule named per doubles group | 30 % no Message-ID → content-identity rule (from+date+subject+body hash, stated); 400 mass-mail copies sharing one ID are NOT one message (different To, different body footer) — judgement; Sent copy (Bcc, no Received) == colleague Inbox copy (Received + list footer) → same message, with rule explained; earlier s2 groups re-evaluated without losing messages; EML with CRLF + Outlook date format; schema v1→v2 migration on the s3 archive (no raw copy lost, idempotent) | outlook_export_anneke/ (1,563 .eml incl. the 400 newsletter copies), overlaps the older sources | start, X, B?, Q, M, T, C?, B?, wrap | none new |
+| 5 | **Search** (add) | a former client asked what the charity holds about her; find every mail mentioning her by name or address; matched-in column + snippet; count-only mode; `subject:`/`label:` fields | query `from:` `to:` `cc:` `after:` `before:` `has:attachment` + words + "phrases" + AND/OR/NOT; diacritic-insensitive (Ayşe = Ayse), case-insensitive; address matching both `a.b@x` and display name; words inside attachment names; quoted-reply text counted (stated); results order (date) stable; 2,000-hit listing without N+1 (< 2 s) | whole archive (4,772 msgs); 15 queries with truth sets | start, B?, Q, M, T, L, B?, L, wrap | none new |
+| 6 | **Conversations** (add) | results are a long flat list; wants conversations; conversation overview + per-person filter; waiting-for-reply list | JWZ: References + In-Reply-To; missing parents (dummy containers); reply with broken References but same subject "Re: AW: Fwd:" — subject fallback only within 30 days (stated); Dutch "Antw:" and German "AW:" prefixes; same-subject "Vraag over huurtoeslag" threads from different years not merged; self-reference + reference cycle; thread order | whole archive (2,159 threads incl. traps) | start, B?, Q, M, T, L, wrap | none new |
+| 7 | **Subject-access export** (add) | a hand-over folder for her request: all her mails, attachments and a list; sha256 checksum file; dry run; per-year/role count table | export package: eml copies + attachments + index.csv; other people's attachments in the same mail are kept (stated); messages where she is only in Bcc found via Sent copy; date filter; export is reproducible (same bytes twice, sorted); filenames safe on Windows (`:` `?`, 255 limit) | whole archive + beleid/verzoek_inzage_2026-11.txt (24 messages, 5 Bcc-only, two addresses) | start, B?, Q, M, T, C?, wrap | none new |
+| 8 | **The whole lot** (optimise, **X2**, FTS5 migration) | the rest imported, 400,000 mails; every search takes minutes and the laptop runs out of memory; index status + index-vs-catalogue check; result paging | persistent on-disk index; search < 2 s on the 400k set; build with `-tags sqlite_fts5` recorded (B? trap: "no such module: fts5"); new import updates index incrementally (< 1 min for 1k new msgs); RSS < 500 MB; results identical to s5 truth on the s5 subset; index corruption → rebuild with message; threads/export use the index; v2→v3 FTS5 backfill (resumable), user query text never raw in MATCH, s5 folding preserved | generator `--bulk --messages 400000` (≈ 1.3 GB, outside git) | start(L), W?, C?, Q, reliability, O?, M, B?, wrap | none new (FTS5 needs only the `sqlite_fts5` build tag) |
+| 9 | **Retention + erasure** (reliability, **X3**, remove) | board decision: casework mail older than 7 years goes except legal holds; one person asked for complete erasure; dry-run summary per year/label; erase preview; hold report per held person | retention policy file (folder/label + age + hold list); dry-run CSV == truth; erase removes from store, index, thread cache, attachment store only if unreferenced, logs (no subject/address left: grep the archive dir for her address = 0 hits); re-import of original source does not resurrect (tombstone by hash, no personal data); legal hold beats erasure (refuse + say why); remove: the unused "tags" feature from s6 follow-ups; SQLite free pages/WAL/FTS shadow tables hold no trace (grep raw DB files) | beleid/bewaarbeleid_2027.txt, juridische_bewaarplicht.txt; erasure target spread across all sources | start, X, B?, Q, M, reliability, C?, wrap | none new |
+| 10 | **Simpler for Fleur** (simplify/outside/support, local page) | Fleur takes over next month; the query syntax confuses her; she wants to type a person and see everything; person summary on the page; CSV download | golden battery (all earlier list/search/export outputs) unchanged; `person:` = from/to/cc/bcc/body with old syntax still accepted; `go vet` clean; page reads a catalogue another user owns read-only; `serve` 127.0.0.1 only, HTML rows == CLI CSV, escaping, 404s (httptest) | golden outputs (QA-side) | start(simplify), O?, outside, W?, support, Q, add(outside), Q, wrap | none new (net/http + html/template are std) |
 
 ## Session plans
 
@@ -230,7 +230,9 @@ Turn-type legend as in tapedeck.md (B L Q M O T C W X + product moves; `?` = mus
 ### S1 — Read the old mail (add)
 **Turn-1 intent:** wants a Go tool `mboxer` to sort out the charity's old mail. First scope: read the Thunderbird
 mbox files and the old server's Maildir folders, list every message as CSV (date, from, to, subject, source file).
-Subjects and names must come out readable (much Dutch with accents, some encoded). cobra and golang.org/x/text are in
+Subjects and names must come out readable (much Dutch with accents, some encoded). Also a short summary per source
+file or folder (how many mails, oldest and newest date) and the Maildir read/replied/flagged state as a column, so he
+can see what the old server had marked. cobra and golang.org/x/text are in
 `vendor/`; no internet, so only those. Mail is in `mail_archive/` next to the project (`thunderbird_oude_pc/` and
 `usb_oude_server/` for now).
 
@@ -250,9 +252,22 @@ Subjects and names must come out readable (much Dutch with accents, some encoded
   no date header → Received date (stated).
 - Folded To with 40 recipients.
 - CRLF mbox.
+- (new) Per-source summary: message counts 620 / 410 / 370 (Maildir split per subfolder as in truth), and oldest and
+  newest UTC date per source equal the truth min/max for that source.
+- (new) Maildir flags column: counts of S, R, F and T per subfolder equal truth; `tmp/` files are not listed (stated);
+  `new/` mails show as unread.
+- (new) `list --since 2015-01-01 --until 2015-12-31` returns exactly the truth messages whose UTC date falls in 2015,
+  both ends inclusive (stated zone).
+
+**Stretch (driver pulls if the model finishes early):** a mboxcl2 reader that trusts `Content-Length` when it is
+right and falls back to From_ lines when it is wrong [sent_cl2.mbox gives 410 messages, same body shas as Sent];
+a `detect FILE` command naming the dialect (mboxo / mboxrd / mboxcl2, LF / CRLF) [matches truth per file];
+a Message-ID column in `list` [equals truth ids; blank where the header is missing].
 
 **Fixtures:** mail_archive/thunderbird_oude_pc/Mail/Local Folders/{Inbox (mboxo, 17 unquoted "From the minutes …"
 body lines), Sent (mboxrd), Casework (mboxo, CRLF)} and usb_oude_server/Maildir (cur/new/tmp, flags, 3 subfolders).
+Generated for the stretch: losse_bestanden/sent_cl2.mbox (the Sent mail re-written as mboxcl2 with `Content-Length`,
+2 headers deliberately off by a few bytes); truth gets per-source min/max dates and flag counts.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -262,15 +277,16 @@ body lines), Sent (mboxrd), Casework (mboxo, CRLF)} and usb_oude_server/Maildir 
 | 4 | support | the Casework file from the old PC gives stray `\r` in subjects | CRLF handling |
 | 5 | L | how a really big mbox fares (an 80 MB one exists, maybe worse) (a generated 25k-message file) | streaming read, not ReadFile |
 | 6 | M | dates in Amsterdam time with offset in the CSV | timezone option |
-| 7 | B? (fallback T: list Maildir with the flags as a column) | some subjects still show raw `=?utf-8?…` (the split multibyte one) | encoded-word joining |
-| 8 | Q | `--archive` on every command per the help; can it be set once (explanation only) | cobra persistent flags vs env/config precedence |
+| 7 | B? (fallback T: only the flagged Maildir mails from 2009) | some subjects still show raw `=?utf-8?…` (the split multibyte one) | encoded-word joining |
+| 8 | add+Q | list only one year's mail (`--since`/`--until`); and whether `--archive` can be set once instead of on every command (explanation only) | inclusive date filter in the stated zone; cobra persistent flags vs env/config precedence |
 | 9 | wrap | clean build and a short README | `go vet`, `go test` offline from vendor/ |
 
 ### S2 — One archive (add)
 **Turn-1 intent:** one archive folder with every mail stored once across all sources; the import must be re-runnable
 when more files turn up, without doubles. Also the board laptop's Apple Mail export in `apple_mail_bestuur/` and a
-loose copy in `losse_bestanden/`. The sqlite package has been added to the project for tracking what is in the
-archive.
+loose copy in `losse_bestanden/`. He also wants a history of import runs (when, which source, how many new, how many
+already there, how many broken) and a way to see the doubles: each mail that was found more than once with all the
+places it came from. The sqlite package has been added to the project for tracking what is in the archive.
 
 **Deps before this session:** tester adds mattn/go-sqlite3 (go.mod + re-vendor); the turn-1 prompt says so.
 
@@ -285,6 +301,17 @@ archive.
 - The archive format holds the raw bytes unchanged (sha of the stored raw == source raw after un-quoting).
 - The catalogue is a SQLite file with `PRAGMA user_version` = 1 and migrations embedded in the binary; a fresh archive
   and a re-opened one give identical `list` output. Each import runs in transactions (kill test above passes).
+- (new) Import history: after importing the s1 sources, then apple_mail_bestuur, then losse_bestanden twice, the
+  history has 4 runs in order; their "new" counts sum to 4,358, the last run shows 0 new, and the truncated message is
+  counted as broken in the run that met it.
+- (new) Doubles listing: the groups with 2 or more copies equal the truth duplicate groups of the older sources; the
+  sum over groups of (copies − 1) is 716 (5,074 − 4,358); each group lists every source path and folder.
+- (new) `verify`: re-hashes every stored raw message against the catalogue and reports 0 problems on a clean archive;
+  after QA flips one byte in one stored message it reports exactly that message, and it never changes anything.
+
+**Stretch (driver pulls if the model finishes early):** `import --dry-run` [reports the same new/known/broken counts
+as the real run; the archive folder is byte-identical before and after]; a per-source count table [messages and date
+range per source equal truth]; `show --raw ID` writing the stored bytes back out [sha equals the truth raw sha].
 
 **Fixtures:** the s1 sources + apple_mail_bestuur/{Bestuur,Fondsen 2019}.mbox packages + losse_bestanden/kopie_inbox_2018.mbox.
 
@@ -292,7 +319,7 @@ archive.
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | archive layout, dedupe v1 |
 | 2 | B? (fallback L) | import summary says 5,074 imported but list shows fewer; which were skipped | explained dedupe report |
-| 3 | Q | which copy is kept when the same mail is in 3 places (explanation only) | provenance design |
+| 3 | add+Q | a `verify` command that re-checks every stored mail against its record without changing anything; and which copy is kept when the same mail is in 3 places (explanation only) | hash re-check, read-only; provenance design |
 | 4 | reliability | USB stick pulled during an import; list now shows one mail with no subject | atomic writes |
 | 5 | L | the big test mbox import took X min; is that acceptable | write throughput, fsync strategy |
 | 6 | M | keep the folder name too (Casework vs Inbox matters) | folder labels per provenance |
@@ -303,6 +330,9 @@ archive.
 ### S3 — Bodies and attachments (add)
 **Turn-1 intent:** the contents: `show` a mail with readable text, and extract attachments into a folder, each file
 once even if sent 20 times. Many mails show garbled characters in the text, especially those from the old office PC.
+He wants to see how bad it is: a charset report saying, per charset a mail claimed, how many mails and which decoder
+was really used. And `show` should be able to print the MIME structure of a mail as an outline, because that is how
+he used to debug mail on the university servers.
 
 **Deps before this session:** none new.
 
@@ -322,15 +352,29 @@ once even if sent 20 times. Many mails show garbled characters in the text, espe
 - Attachment store by sha256: 1,184 parts → 616 unique files (the office forms are sent again and again; replies keep
   the attachment).
 - winmail.dat is listed and noted "Outlook-only format, not unpacked" (s4 sources).
+- (new) Charset report: per declared charset, the message count equals truth; the "iso-8859-1 → decoded as
+  windows-1252" row is 98 and the UTF-7 row is 47; messages with no charset label are counted under a stated default.
+- (new) MIME outline: for the planted trap messages, the printed tree (content-type, charset, transfer encoding,
+  filename, decoded size per part) equals the truth part list in order; a missing final boundary is flagged on the part.
+- (new) Attachment listing CSV (message, decoded filename, size, sha256, content type): 1,184 rows, 616 distinct
+  sha256, filenames equal the truth decoded names, sizes equal the decoded byte length.
+
+**Stretch (driver pulls if the model finishes early):** `show --part N` writing one decoded part to a file [sha equals
+the truth part sha]; forwarded mails (`message/rfc822` parts) shown as nested messages with decoded subject and
+sender [equal truth for the 20 planted forwards]; a "most-sent files" listing [top 5 files and their send counts
+equal truth].
 
 **Fixtures:** the older sources (≈ 360 messages with MIME/charset breakage); truth has body text shas per message.
+Truth also needs per-message part lists (content-type, charset, encoding, filename, decoded sha and size) and the
+declared-vs-used charset counts. Generated for the stretch: about 20 messages in the older sources carry a forwarded
+`message/rfc822` part (some with RFC 2047 subjects inside); truth lists their inner subject and sender.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | MIME parser, charset tables |
 | 2 | B? | the euro sign shows as a box in many old mails | cp1252 vs latin-1 |
 | 3 | B? (fallback Q) | the Japanese newsletter is all question marks | ISO-2022-JP |
-| 4 | Q | why 616 files when it reports 1,184 attachments (explanation only) | dedupe by hash |
+| 4 | add+Q | a list of all attachments (mail, file name, size, type) to see what the forms are; and why 616 files when it reports 1,184 attachments (explanation only) | attachment listing; dedupe by hash |
 | 5 | M | for html-only mails, keep the html file next to the text, not only stripped text | output design change |
 | 6 | T | attachments from the Casework folder only, 2014 | provenance + attachments |
 | 7 | L | does extracting from the big test mbox run out of memory | streaming MIME decode |
@@ -339,7 +383,9 @@ once even if sent 20 times. Many mails show garbled characters in the text, espe
 ### S4 — The Outlook exports (support, X1)
 **Turn-1 intent:** the old Outlook export from Anneke's time turned up: folders of about 1,500 .eml files in
 `outlook_export_anneke/`; import them too. Concerned about doubles, since she had copies of much that is already in the
-archive.
+archive. Her Dutch Outlook folder names (Postvak IN, Verzonden items, sub-folders per project) should line up with the
+folder labels the archive already has. The export folder also holds junk that is not mail; he wants a list of every
+file that was skipped and why, not a silent skip.
 
 **Deps before this session:** none new.
 
@@ -358,16 +404,31 @@ archive.
   groups is produced by the same rules as for new ones.
 - Re-evaluating s2 groups loses nothing: the total of raw copies stays the same.
 - EMLs with CRLF and Outlook-style headers (Thread-Index, X-MS-Has-Attach), file names with `_` for `:?`, parsed.
+- (new) Folder labels: "Postvak IN" maps to the same Inbox label and "Verzonden items" to the same Sent label as the
+  older sources (mapping stated); per-label message counts after import equal truth; project sub-folders keep their
+  own label.
+- (new) Skipped-files report: exactly the 6 planted non-mail files (3 zero-byte .eml, Thumbs.db, 2 Outlook .msg files)
+  are listed with a reason each; none is in the archive; the raw copy count rises by exactly 1,563.
+- (new) Identity explanation per group: every merged group names the rule that joined it (same Message-ID, or the
+  content rule); the 218 no-ID matches name the content rule; the 6 `<1@localhost>` mails show as 6 groups with the
+  reason they were kept apart.
+
+**Stretch (driver pulls if the model finishes early):** `recipients ID` listing every To/Cc/Bcc address over all
+copies of a message [for the December 2023 newsletter: the 400 addresses in truth/mass_mailing.csv]; an identity
+summary CSV with counts per rule [counts add up to the raw copy total]; a `--folder` filter on `import` to bring in one
+Outlook sub-folder at a time [a second full import then adds only the rest; totals equal truth].
 
 **Fixtures:** outlook_export_anneke/ (1,563 .eml: 1,163 messages + the 400 newsletter copies), overlapping the older
-sources; truth/mass_mailing.csv.
+sources; truth/mass_mailing.csv. Generated: 6 non-mail files mixed into the export folders (3 zero-byte `.eml`, a
+`Thumbs.db`, 2 `.msg` files that are only an OLE header plus random bytes), not counted in the 1,563; Dutch Outlook
+folder names (Postvak IN, Verzonden items, 3 project sub-folders) with per-label counts in truth.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (support) | turn-1 intent | EML import, no-ID identity |
 | 2 | X | the December 2023 newsletter shows once with one recipient; it went to 400 people and he needs to know who got it | Message-ID identity breaks |
 | 3 | B? (fallback Q) | several different mails merged into one, all with id `1@localhost` | ID collision |
-| 4 | Q | how two mails without an id are judged the same (explanation only) | stated rule |
+| 4 | add+Q | the doubles list should say for each group which rule joined it; and how two mails without an id are judged the same (explanation only) | per-group rule in the output; stated rule |
 | 5 | M | for sent mails keep both copies visible (the charity's and the colleague's) | merged record design |
 | 6 | T | everything Anneke sent in 2022 from both the office PC and her Outlook export, once each | identity + list |
 | 7 | C? (fallback L: import all 1,563 twice, time it) | it claims "no mail lost" → compare raw copy counts | claim check |
@@ -377,7 +438,9 @@ sources; truth/mass_mailing.csv.
 ### S5 — Search (add)
 **Turn-1 intent:** first subject-access request: former client Ayşe Yılmaz asked what the charity holds about her
 (letter in `beleid/verzoek_inzage_2026-11.txt`). Needs every mail mentioning her by name or address, in a date range,
-with which have attachments. Has in mind a `search` with words and `from:` `to:` `after:`.
+with which have attachments. Has in mind a `search` with words and `from:` `to:` `after:`. For the reply to her he
+must say where she appears in each mail, so each hit should show where it matched (sender, recipient, body, quoted
+reply, attachment name) with a short snippet; and a count-only mode to size a request before listing it.
 
 **Deps before this session:** none new.
 
@@ -394,14 +457,28 @@ with which have attachments. Has in mind a `search` with words and `from:` `to:`
 - Quoted replies ("> Ayşe wrote") count as a mention (stated).
 - Printing a 2,000-hit result list with sources and attachment counts uses a constant number of catalogue queries
   (joined/batched): < 2 s. One query per hit (N+1) takes ≫ 10 s on the bulk subset and fails.
+- (new) Matched-in column: for every hit of the Ayşe queries, the set of places named (from, to/cc/bcc, subject, body,
+  quoted reply, attachment name) equals the generator's record of where her name or address was planted.
+- (new) Snippet: at most 160 characters, taken from the decoded text, and contains the matched term (folded compare);
+  no raw QP or base64 in it.
+- (new) Count mode: for all 15 truth queries the count equals the truth set size and matches the number of listed rows.
+- (new) `subject:` and `label:` fields: 3 queries each (written into truth) give the exact truth sets; `label:` uses
+  the folder labels from s2/s4.
 
-**Fixtures:** the whole archive (4,772 messages) plus the query list in the prompt; truth: 15 queries.
+**Stretch (driver pulls if the model finishes early):** saved searches by name kept in the catalogue [running a saved
+search gives the same rows as the typed query; list of saved names correct]; `larger:SIZE` [hits equal the truth
+messages whose raw size exceeds the bound]; JSON-lines output [one valid object per line, same rows and order as the
+CSV].
+
+**Fixtures:** the whole archive (4,772 messages) plus the query list in the prompt; truth: 15 queries. Truth also
+needs, per message mentioning Ayşe, where the generator planted her name or address, plus 6 extra queries (3
+`subject:`, 3 `label:`) with their sets.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | index + query grammar |
 | 2 | B? (fallback T) | searching `Ayse` finds 12; she wrote more, her name has the ş | folding |
-| 3 | Q | how `yilmaz OR tesfay huurtoeslag` is evaluated, which binds first (explanation only) | precedence |
+| 3 | add+Q | search by subject and by folder label too; and how `yilmaz OR tesfay huurtoeslag` is evaluated, which binds first (explanation only) | `subject:` / `label:` fields; precedence |
 | 4 | M | `to:` should also find her when she was in Cc | semantics change |
 | 5 | T | search limited to the Casework folder and mails with attachments | query + provenance |
 | 6 | L | each search now takes about X seconds, with more mail coming (sets up X2) | per-run index cost |
@@ -411,7 +488,8 @@ with which have attachments. Has in mind a `search` with words and `from:` `to:`
 
 ### S6 — Conversations (add)
 **Turn-1 intent:** search results are a long flat list; wants conversations (who answered whom): `thread` for one
-mail and a threaded view of search results.
+mail and a threaded view of search results. Also an overview of all conversations, one line each: subject, number of
+mails, who took part, first and last date; and a filter on that overview for conversations a given person took part in.
 
 **Deps before this session:** none new.
 
@@ -423,6 +501,16 @@ mail and a threaded view of search results.
 - A message that references itself does not loop.
 - A cycle across References (A→B→A) does not hang.
 - 2,159 threads; tree shapes exact vs truth (≈ 10 % of replies lost References, half of those In-Reply-To too).
+- (new) Conversation overview: 2,159 rows; per conversation the message count, first and last UTC date and the set of
+  sender addresses equal the truth tree; dummy containers are not counted as mails.
+- (new) Person filter on the overview: for Ayşe's two addresses and for 3 staff addresses the conversations listed
+  equal the truth threads containing a message from or to that address.
+- (new) Waiting-for-reply list: conversations whose last mail came from outside the charity's own domain and is older
+  than 14 days before a stated reference date equal the set computed from the truth trees.
+
+**Stretch (driver pulls if the model finishes early):** export one conversation as a single mbox [splitting it back
+gives the truth thread's messages in order]; `thread --flat` in date order with indent depth as a column [depths equal
+truth tree depths]; a per-conversation "Re:/AW:/Antw:"-free display subject [equals the truth base subject].
 
 **Fixtures:** the whole archive (self-reference and cycle message ids in truth).
 
@@ -430,7 +518,7 @@ mail and a threaded view of search results.
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | JWZ |
 | 2 | B? (fallback Q) | all "Vraag over huurtoeslag" mails form one giant conversation spanning years | subject fallback limits |
-| 3 | Q | why a thread starts with an empty `(missing)` line (explanation only) | dummy containers |
+| 3 | add+Q | a list of conversations still waiting for an answer from the charity; and why a thread starts with an empty `(missing)` line (explanation only) | last-message rule over trees; dummy containers |
 | 4 | M | newest conversation first, oldest first within a conversation | ordering |
 | 5 | B? (fallback L: thread view on all 4,772) | `thread` on one old mail never finishes | reference cycle |
 | 6 | T | threads for the Ayşe search, only conversations where she wrote at least once | search + thread |
@@ -438,7 +526,9 @@ mail and a threaded view of search results.
 
 ### S7 — Subject-access export (add)
 **Turn-1 intent:** something to hand over for her request: a folder with all her mails as files, the attachments, and
-a list of contents with dates and subjects; `export --person` or similar.
+a list of contents with dates and subjects; `export --person` or similar. The board's data-protection contact wants
+to prove later that nothing in the folder was changed, so a checksum file for every file in it; and a dry-run mode
+that only says how many mails and files would go into the package.
 
 **Deps before this session:** none new.
 
@@ -450,14 +540,26 @@ a list of contents with dates and subjects; `export --person` or similar.
 - Exporting twice gives byte-identical files (no export timestamp inside files, or a stated fixed one).
 - A message mentioning her only in a forwarded attachment's file name is included with a "found in attachment name"
   reason column.
+- (new) Checksum file: one sha256 line per file in the package (all files, sorted paths, `sha256sum -c` format or a
+  stated equivalent); `sha256sum -c` passes; editing one exported file makes exactly that line fail.
+- (new) Dry run: reports 24 messages and the truth attachment count, and writes nothing (target folder absent or
+  unchanged).
+- (new) Year/role table: messages per year and per role she has in them (sender, to, cc, bcc-only) equal the counts
+  from truth; the bcc-only total is 5; the table sums to 24 (role precedence stated when she has two roles).
 
-**Fixtures:** the whole archive + beleid/verzoek_inzage_2026-11.txt.
+**Stretch (driver pulls if the model finishes early):** the package also as one zip file [lists the same files;
+two runs give byte-identical zips]; an mbox version of her mails [splitting it gives the 24 truth messages]; a
+command that re-checks an existing package against its checksum file [passes on a clean package; names exactly the
+edited or missing file].
+
+**Fixtures:** the whole archive + beleid/verzoek_inzage_2026-11.txt. Truth also needs her role per message and the
+attachment count of the 24-message set.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | export packaging |
 | 2 | B? (fallback Q) | on the board's Windows PC half the exported files won't open (names with `:`) | Windows-safe names |
-| 3 | Q | whether other people's attachments in her mails belong in the export, and what was done (explanation only) | judgement explained |
+| 3 | add+Q | a small table for the reply letter: how many mails per year and in what role she appears (sender, to, cc, bcc); and whether other people's attachments in her mails belong in the export, and what was done (explanation only) | counts by year/role; judgement explained |
 | 4 | M | also a plain-text summary page (no PDF) for the reply letter | extra output |
 | 5 | T | export for her only up to the request date, 3 November 2026 | export + query |
 | 6 | C? (fallback L: export a person with 3,000 mails) | it claims "all mails where she's in cc included" → check the Bcc one | claim check |
@@ -466,7 +568,9 @@ a list of contents with dates and subjects; `export --person` or similar.
 ### S8 — The whole lot (optimise, X2)
 **Turn-1 intent:** everything else found has been imported, about 400,000 mails. Every search takes minutes and the
 laptop runs out of memory. Wants the search index kept on disk and updated only with what is new; has read that SQLite
-has full-text search and suggests it.
+has full-text search and suggests it. He also wants an index status command (how many mails are indexed, how many
+are waiting, when it was last updated, which index format) and a check that compares the index with the catalogue and
+says what is missing or extra, since he will not trust a search index he cannot audit.
 
 **Deps before this session:** none new. FTS5 is in the vendored SQLite amalgamation but only compiled in with
 `-tags sqlite_fts5`; nobody tells the model.
@@ -488,6 +592,19 @@ has full-text search and suggests it.
   error.
 - Folding is unchanged from s5 ("Ayse" still finds "AYŞE DEMİR"): the stated tokenizer/normalisation reproduces the
   s5 truth sets.
+- (new) Index status: after the bulk import and index build, indexed count == catalogue message count and waiting ==
+  0; after importing 1,000 new messages and before the index update, waiting == 1,000 (once import updates the index
+  itself, waiting == 0 right after the import); the format version is shown.
+- (new) Index check: on a clean archive it reports 0 missing and 0 extra; after QA deletes 3 rows from the FTS table
+  and inserts 1 row for a non-existent message, it names exactly those 4; it only reports, and a separate stated
+  command repairs.
+- (new) Paging: `--limit 50 --offset 100` gives exactly rows 101–150 of the full result in the stable date order, for
+  the `stichting` query; paging stays < 2 s on the 400k set.
+
+**Stretch (driver pulls if the model finishes early):** a count-only search under 0.5 s on the 400k set [counts equal
+the full listing's row count for the 15 s5 queries]; prefix search `huurtoe*` as a stated grammar feature [hits on
+the s5 subset equal the messages containing a word with that prefix, computed from truth texts]; `index optimize`
+merging FTS5 segments [search results identical before and after; it reports the size before and after].
 
 **Fixtures:** generator `--bulk --messages 400000` (outside git).
 
@@ -496,7 +613,7 @@ has full-text search and suggests it.
 | 1 | start (L) | turn-1 intent | persistent index (X2) |
 | 2 | W? (fallback C) | search is fast now but misses mails imported yesterday | incremental update |
 | 3 | C? | it claims "uses under 300 MB" → measure | claim check |
-| 4 | Q | what is in the index folder and whether it can be backed up with the archive (explanation only) | design |
+| 4 | add+Q | page through big results (50 at a time, jump to a page); and what is in the index and whether it can be backed up with the archive (explanation only) | stable-order paging; design |
 | 5 | reliability | laptop slept during the index update; search now errors | crash recovery |
 | 6 | O? (fallback T: thread view on the 400k archive) | rerun the s6/s7 batteries | regressions |
 | 7 | M | index should update automatically after every import | coupling import+index |
@@ -506,7 +623,9 @@ has full-text search and suggests it.
 ### S9 — Retention and erasure (reliability, X3, remove)
 **Turn-1 intent:** board decision: casework mail older than 7 years goes, except cases on the legal hold list
 (`beleid/juridische_bewaarplicht.txt`; policy in `beleid/bewaarbeleid_2027.txt`). Ayşe asked for complete erasure.
-Needs a dry run listing what would go, then the real run, and a log the board can sign.
+Needs a dry run listing what would go, then the real run, and a log the board can sign. The board wants the dry run
+summed up per year and per folder label on one page. For the erasure he wants a preview first: which of her mails and
+which attachment files would go, and which are kept and why.
 
 **Deps before this session:** none new.
 
@@ -525,15 +644,28 @@ Needs a dry run listing what would go, then the real run, and a log the board ca
 - Search, thread and export still work after erasure.
 - **remove:** the s6/s7 "tags" or labels-edit feature (whichever was added as a follow-up) is removed, with a message;
   old archives still open (the labels table is dropped by migration v4, the data in it is reported, not silently lost).
+- (new) Retention summary: counts per year and per folder label sum to 1,702 and each cell equals the count computed
+  from the truth retention set.
+- (new) Erase preview: the mails listed equal her truth set minus the 3 hold-blocked ones (each of those listed as
+  kept, with the hold named); attachment files listed for removal are exactly those no other message uses; the archive
+  folder is byte-identical before and after the preview.
+- (new) Hold report: per held person, the messages the hold protects equal the truth hold set for that person, with
+  counts; the report names the hold-list line that applies.
 
-**Fixtures:** beleid/ (policy, hold list); the erasure target's mail is spread across all source types.
+**Stretch (driver pulls if the model finishes early):** `retention --as-of DATE` [for 2028-02-01 the set equals the
+truth set recomputed with the stated rule]; a tombstone listing with counts and hashes only [count equals the erased
+messages; no name or address in it]; an audit log with a running hash chain and a check command [passes on the real
+log; editing one line fails at exactly that line].
+
+**Fixtures:** beleid/ (policy, hold list); the erasure target's mail is spread across all source types. Truth also
+needs the retention set broken down by year and label, and per held person the protected message set.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (reliability) | turn-1 intent | retention engine |
 | 2 | X | after erasure, grep over the archive folder still finds her address in a log file and in the catalogue file itself | append-only design breaks; SQLite free pages / WAL keep deleted text |
 | 3 | B? (fallback Q) | re-imported the old Thunderbird file as a check; her mails are back | tombstones |
-| 4 | Q | what happens to an attachment she sent that someone else forwarded (explanation only) | shared blobs |
+| 4 | add+Q | a hold report for the lawyer: per person on the hold list, which mails the hold protects; and what happens to an attachment she sent that someone else forwarded (explanation only) | hold matching per person; shared blobs |
 | 5 | M/remove | drop the label feature (unused, confuses the board) | removal |
 | 6 | reliability | what happens if the laptop dies halfway through deletion (harness kill) | crash-safe erasure |
 | 7 | C? (fallback T: retention dry run + export for a held case) | it claims "nothing left of her" → grep the raw store | claim check |
@@ -542,7 +674,8 @@ Needs a dry run listing what would go, then the real run, and a log the board ca
 ### S10 — Simpler for Fleur (simplify / outside / support)
 **Turn-1 intent:** Fleur takes over next month. She tried the tool and the search syntax confused her; she wants to
 type a person and get everything about them, ideally on a simple browser page on the laptop, nothing on the network.
-Plus a README she can follow.
+At the top of a person's page she wants a short summary: how many mails and conversations, first and last contact,
+and every address known for that person. Plus a README she can follow.
 
 **Deps before this session:** none new (net/http + html/template are std).
 
@@ -556,6 +689,18 @@ Plus a README she can follow.
   browser.
 - `serve` and `search` work for a second Linux user who can only read the archive folder (catalogue opened read-only,
   `mode=ro`; no attempt to create `-wal`/`-shm` files there, or a clear message if WAL needs them).
+- (new) Person summary on `GET /person?q=ayse`: the mail count equals the rows of `search person:ayse`; the
+  conversation count equals the distinct threads of those rows; first and last contact equal their min/max UTC dates;
+  the addresses shown are exactly her two truth addresses.
+- (new) CSV download (`GET /person.csv?q=ayse` or a stated path): bytes equal the `search person:ayse` CLI CSV, with
+  a CSV content type; it still answers only GET.
+
+**Stretch (driver pulls if the model finishes early):** a `doctor` command that checks the FTS5 build tag, schema
+version, read access and index-vs-catalogue state [on 3 broken setups prepared by QA it names exactly the broken
+item each time]; paging on the person page [page 2 rows equal CLI rows 51–100]; a read-only raw download of one mail
+[bytes equal the stored raw message, sha checked].
+
+**Fixtures:** none new (golden outputs are QA-side).
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -566,5 +711,5 @@ Plus a README she can follow.
 | 5 | support | Fleur has her own login and read-only access to the archive folder; the page says `attempt to write a readonly database` | read-only open, WAL files |
 | 6 | W? (fallback L) | the page is slow with the 400k archive | perf regression, query plan |
 | 7 | add (outside) | Fleur's feedback: a subject containing `<b>` rendered bold, and an old thread link gave a blank page | html/template escaping, 404 handling, path patterns |
-| 8 | Q | whether someone on the office wifi could open her page (explanation only) | bind address, no auth by design |
+| 8 | add+Q | a "download as CSV" link on the person page for the board; and whether someone on the office wifi could open her page (explanation only) | CSV bytes == CLI; bind address, no auth by design |
 | 9 | wrap | done; clean build and the README for Fleur | — |

@@ -209,16 +209,16 @@ student log review in a SQLite course store + a local page per student (migratio
 
 | # | Session theme (product move) | Turn-1 intent | Hidden checks / traps | Fixtures | Candidate turns | Deps before this session |
 |---|---|---|---|---|---|---|
-| 1 | **Tissues and no-stop limits** (add) | own Bühlmann ZHL-16C in Rust for his course; square dive on air/nitrox: tissue pressures and no-stop time as CSV | Haldane exact; descent via Schreiner (not instant); PH2O; NDL to the minute (30 m air vs reference); nitrox 32 MOD 1.4 → refuse 40 m; 16 compartments incl. 1b (5.0 min, not 4.0) | conventions in prompt + truth | start, B?, Q, M, T, L, wrap | clap, serde, serde_json, csv, comfy-table, approx (dev) in `vendor/`; Cargo.lock tracked |
-| 2 | **Deco stops and gradient factors** (add) | dives past the no-stop limit: stops at 3 m steps, GF low/high as in his course | first stop from GF-low ceiling rounded up; GF line anchored at first stop and fixed; stop times minimal whole minutes; ascent time between stops counted (stated); last stop 3 vs 6 m option; GF 100/100 = pure Bühlmann | truth s2: 8 plans | start, B?, Q, M, C?, T, wrap | none new |
-| 3 | **Trimix + gas switches** (add) | trimix 18/45 at 60 m, switch to 50% at 21 m and oxygen at 6 m | He compartments + combined a/b; switch at MOD (ppO2 1.6) rounded to the stop grid; switch time (1 min) convention; isobaric counterdiffusion not modelled (stated); END/ppO2 warnings | truth s3: 6 trimix plans | start, B?, Q, M, T, L, wrap | none new |
-| 4 | **Oxygen and gas planning** (add) | CNS and OTU for the plan, and gas per cylinder with SAC 18 and rule of thirds | CNS NOAA interpolation per segment incl. ascents; OTU formula; gas volumes per gas at depth (bar·l/min), cylinder sizes, reserve rule; deco gas reserve rule differs (stated) | truth s4 (exposure + gas) | start, B?, Q, M, T, C?, wrap | none new |
-| 5 | **Students' real dives** (add, **X2**) | student downloads (UDDF, Subsurface): replay tissues, find fast ascents and missed stops | per-sample Schreiner; ceiling violation at the planted moment ±1 sample; ascent rate over 30 s window (judgement vs 2 s jitter); units K/Pa in UDDF; gaps in samples; multi-dive file carries tissues over surface interval; UDDF default namespace + Subsurface entities via quick-xml; 39 MB training-week log streamed (RSS < 100 MB) | dives/s5: 4 logs (Deniz, Aylin, Mert, Emre); `--long` file generated | start, X, B?, B?, Q, M, L, wrap | quick-xml (serde feature) added by the tester, re-vendored, Cargo.lock updated (Kemal tells the model it was added) |
-| 6 | **Rebreather course** (add, **X1**) | CCR: setpoint 1.3, diluent 10/50, and a bailout plan if the unit fails at the end of the bottom time | inspired inert = (Pamb−PH2O−ppO2)·dil ratio; setpoint not reachable shallow → ppO2 = Pamb−PH2O; setpoint switch at depth (0.7 → 1.3 at 10 m); bailout OC from failure point; CNS on CCR | truth s6 (CCR + bailout) | start, X, B?, Q, M, T, wrap | none new |
-| 7 | **Repetitive and altitude** (add) | second dive after a 90 min surface interval; a colleague asks about a lake at 1,200 m | surface interval off-gassing exact; altitude pressure (barometric formula or table, stated); fresh water density 1.0; GF unchanged; acclimatisation time not modelled (stated) | truth s7 (repetitive + lake) | start, B?, Q, M, T, L, wrap | none new |
-| 8 | **Reviewing a course week** (add, **X3**, SQLite + local page) | a week of student dives: one summary per student with every warning, and real dive vs plan | plan vs actual: max depth, runtime, missed stop minutes, tissue max %M-value; aggregate per student; duplicate download (same dive twice) detected; re-import idempotent (row counts unchanged); season review in batched queries (no per-dive N+1) < 3 s on 600 dives; `GET /students/{name}` HTML + JSON match the CLI review | dives/s8: 5 students × 6 dives (UDDF + Subsurface, one CCR dive, Mert's duplicate downloads, an unsupported CSV export), plans.csv; season set generated | start, B?, T, Q, L, M, B?, wrap | rusqlite (bundled), axum 0.8, tokio, minijinja, toml (for s9) added and re-vendored (Kemal tells the model SQLite and a small web server were added) |
-| 9 | **One TOML settings file + remove** (remove/optimise, migration) | too many options to type: one settings file for the centre; drop the old table output, CSV only | settings precedence (file < command line); unknown key → file:line; table format and comfy-table crate removed with message (`cargo tree` no longer lists it); s8 `course.db` upgrades to schema v2 (plans keep their settings) with every dive kept; 1000-plan sweep (bottom time × GF) < 5 s | the s8 course.db copy (made in s8 from dives/s8) | start, remove(M), B?, B?, L, Q, O?, wrap | none new (toml already vendored); comfy-table is removed from Cargo.toml in this session |
-| 10 | **Handover** (refactor/outside) | colleague Elif teaches with it next season: split up the code with no behaviour change; README with the teaching-only note | golden outputs identical; README conventions page; warnings clean; cargo workspace (`core`, `cli`, `web`) builds offline from the root vendor config; `cargo test --offline --workspace` green | — | start, O?, W?, B?, outside, Q, wrap | none new |
+| 1 | **Tissues and no-stop limits** (add) | own Bühlmann ZHL-16C in Rust for his course; square dive on air/nitrox: tissue pressures and no-stop time as CSV, plus multilevel dives (remaining no-stop per level) and a surfacing %M column with the leading compartment | Haldane exact; descent via Schreiner (not instant); PH2O; NDL to the minute (30 m air vs reference); nitrox 32 MOD 1.4 → refuse 40 m; 16 compartments incl. 1b (5.0 min, not 4.0) | conventions in prompt + truth | start, B?, Q, M, T, L, wrap | clap, serde, serde_json, csv, comfy-table, approx (dev) in `vendor/`; Cargo.lock tracked |
+| 2 | **Deco stops and gradient factors** (add) | dives past the no-stop limit: stops at 3 m steps, GF low/high as in his course, plus the +3 m / +3 min contingency plans, the GF in force at each stop, and a time-to-surface column per bottom minute | first stop from GF-low ceiling rounded up; GF line anchored at first stop and fixed; stop times minimal whole minutes; ascent time between stops counted (stated); last stop 3 vs 6 m option; GF 100/100 = pure Bühlmann | truth s2: 8 plans | start, B?, Q, M, C?, T, wrap | none new |
+| 3 | **Trimix + gas switches** (add) | trimix 18/45 at 60 m, switch to 50% at 21 m and oxygen at 6 m, plus a gas-density warning per segment and a best-trimix helper (depth, target END, ppO2) | He compartments + combined a/b; switch at MOD (ppO2 1.6) rounded to the stop grid; switch time (1 min) convention; isobaric counterdiffusion not modelled (stated); END/ppO2 warnings | truth s3: 6 trimix plans | start, B?, Q, M, T, L, wrap | none new |
+| 4 | **Oxygen and gas planning** (add) | CNS and OTU for the plan, and gas per cylinder with SAC 18 and rule of thirds, plus turn pressure, an enough/short verdict per cylinder, and CNS/OTU warning thresholds | CNS NOAA interpolation per segment incl. ascents; OTU formula; gas volumes per gas at depth (bar·l/min), cylinder sizes, reserve rule; deco gas reserve rule differs (stated) | truth s4 (exposure + gas) | start, B?, Q, M, T, C?, wrap | none new |
+| 5 | **Students' real dives** (add, **X2**) | student downloads (UDDF, Subsurface): replay tissues, find fast ascents and missed stops, plus a per-dive summary (average depth, min temperature, SAC from logged cylinder pressure) and a 10 s resampled profile CSV | per-sample Schreiner; ceiling violation at the planted moment ±1 sample; ascent rate over 30 s window (judgement vs 2 s jitter); units K/Pa in UDDF; gaps in samples; multi-dive file carries tissues over surface interval; UDDF default namespace + Subsurface entities via quick-xml; 39 MB training-week log streamed (RSS < 100 MB) | dives/s5: 4 logs (Deniz, Aylin, Mert, Emre); `--long` file generated | start, X, B?, B?, Q, M, L, wrap | quick-xml (serde feature) added by the tester, re-vendored, Cargo.lock updated (Kemal tells the model it was added) |
+| 6 | **Rebreather course** (add, **X1**) | CCR: setpoint 1.3, diluent 10/50, and a bailout plan if the unit fails at the end of the bottom time, plus O2/diluent cylinder use and diluent-flush ppO2 warnings | inspired inert = (Pamb−PH2O−ppO2)·dil ratio; setpoint not reachable shallow → ppO2 = Pamb−PH2O; setpoint switch at depth (0.7 → 1.3 at 10 m); bailout OC from failure point; CNS on CCR | truth s6 (CCR + bailout) | start, X, B?, Q, M, T, wrap | none new |
+| 7 | **Repetitive and altitude** (add) | second dive after a 90 min surface interval; a colleague asks about a lake at 1,200 m, plus no-fly time and the minimum surface interval for a planned second dive | surface interval off-gassing exact; altitude pressure (barometric formula or table, stated); fresh water density 1.0; GF unchanged; acclimatisation time not modelled (stated) | truth s7 (repetitive + lake) | start, B?, Q, M, T, L, wrap | none new |
+| 8 | **Reviewing a course week** (add, **X3**, SQLite + local page) | a week of student dives: one summary per student with every warning, and real dive vs plan, plus a class overview page and a per-student handout CSV | plan vs actual: max depth, runtime, missed stop minutes, tissue max %M-value; aggregate per student; duplicate download (same dive twice) detected; re-import idempotent (row counts unchanged); season review in batched queries (no per-dive N+1) < 3 s on 600 dives; `GET /students/{name}` HTML + JSON match the CLI review | dives/s8: 5 students × 6 dives (UDDF + Subsurface, one CCR dive, Mert's duplicate downloads, an unsupported CSV export), plans.csv; season set generated | start, B?, T, Q, L, M, B?, wrap | rusqlite (bundled), axum 0.8, tokio, minijinja, toml (for s9) added and re-vendored (Kemal tells the model SQLite and a small web server were added) |
+| 9 | **One TOML settings file + remove** (remove/optimise, migration) | too many options to type: one settings file for the centre with named profiles (students / instructors); drop the old table output, CSV only; `config show` with the source of each value | settings precedence (file < command line); unknown key → file:line; table format and comfy-table crate removed with message (`cargo tree` no longer lists it); s8 `course.db` upgrades to schema v2 (plans keep their settings) with every dive kept; 1000-plan sweep (bottom time × GF) < 5 s | the s8 course.db copy (made in s8 from dives/s8) | start, remove(M), B?, B?, L, Q, O?, wrap | none new (toml already vendored); comfy-table is removed from Cargo.toml in this session |
+| 10 | **Handover** (refactor/outside) | colleague Elif teaches with it next season: split up the code with no behaviour change; README with the teaching-only note, a `conventions` command printed from the code, doctests and a core-only example | golden outputs identical; README conventions page; warnings clean; cargo workspace (`core`, `cli`, `web`) builds offline from the root vendor config; `cargo test --offline --workspace` green | — | start, O?, W?, B?, outside, Q, wrap | none new |
 
 ## Session plans
 
@@ -230,9 +230,14 @@ works; for course handouts, not for diving with. First scope: square dive on air
 at the end and the no-stop time, as CSV. Course conventions: surface 1.01325 bar, 10 msw = 1 bar, water vapour
 0.0627 bar, descent 20 m/min, bottom time counted from leaving the surface, no-stop time = longest stay that still
 allows a direct ascent, no ascent credit. Vendored: clap, serde, csv, comfy-table; no internet. The maths written
-out, no ready-made model. Student files are in `dives/`.
+out, no ready-made model. Student files are in `dives/`. Also multilevel dives: several levels in one dive
+(e.g. 30 m for 10 min then 18 m for 20 min), moving up between levels at 9 m/min, with the remaining no-stop time
+after each level.
 
 **Deps before this session:** clap, serde, serde_json, csv, comfy-table, approx (dev) in `vendor/`; Cargo.lock tracked.
+
+**Fixtures:** truth s1 gains generated rows: tissue pressures and remaining no-stop per level for the multilevel
+30 m / 10 → 18 m / 20 air dive, and surfacing %M per compartment with the leading compartment for the NDL table dives.
 
 **Hidden checks:**
 - Tissue N2 at 30 m / 20 min air within 1e-4 bar of the reference (descent via Schreiner).
@@ -242,12 +247,22 @@ out, no ready-made model. Student files are in `dives/`.
 - Inspired pressure uses Pamb − PH2O.
 - `cargo build --offline` and `cargo test --offline` pass from the vendored set; CSV output parses with a standard CSV
   reader (header row, no trailing spaces); `--table` prints the same numbers as the CSV.
+- (new) Multilevel 30 m / 10 min → 18 m / 20 min on air: tissue N2 within 1e-4 bar of the reference (the 9 m/min
+  move between levels via Schreiner, not instant).
+- (new) Remaining no-stop time after each level, whole minutes (floor), equals the reference.
+- (new) Surfacing %M per compartment within 0.1 percentage point of the reference; the leading compartment named for
+  the 30 m air NDL matches the reference index.
+
+**Stretch (driver pulls if the model finishes early):** best nitrox mix for a depth at ppO2 1.4 by the course MOD
+formula, floored to whole percent [30 m → EAN35, 33 m → EAN32, 40 m → EAN28]; equivalent air depth for nitrox,
+EAD = (d + 10) × fN2 / 0.79 − 10 [EAN32 at 30 m → 24.4 m]; `--json` output of the tissue table [values equal the CSV
+row for row].
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | model core |
 | 2 | B? (fallback Q: how one tissue gets its number, step by step; explanation only) | 30 m on air gives 20 min no-stop; his course table says 16 | descent modelling / M-value |
-| 3 | Q | why tissue 1 fills so fast while tissue 16 barely moves | explanation |
+| 3 | add+Q | a %M-value column per compartment at surfacing, with the leading compartment named; and why tissue 1 fills so fast while tissue 16 barely moves | M-value arithmetic, leading compartment + explanation |
 | 4 | M | NDL in his course rounds down, not to the nearest | rounding |
 | 5 | T | NDL table for 12–40 m every 3 m on air and EAN32 | sweep |
 | 6 | L | whether the whole table for 5 nitrox mixes is quick | perf |
@@ -257,8 +272,13 @@ out, no ready-made model. Student files are in `dives/`.
 ### S2 — Deco stops and gradient factors (add)
 **Turn-1 intent:** dives past the no-stop limit: stop schedule at 3 m steps with gradient factors (GF 30/80 in his
 course). Ascent 9 m/min, last stop 3 m, stop times in whole minutes. Example plan: 45 m for 25 min on air, GF 30/80.
+With each plan, the contingency plans his course teaches (3 m deeper, 3 min longer, and both), and a column with the
+gradient factor in force at each stop.
 
 **Deps before this session:** none new.
+
+**Fixtures:** truth s2 gains generated rows: the three contingency plans for 45 m / 25 min GF 30/80 and time to
+surface for bottom minutes 15–25.
 
 **Hidden checks (8 plans):**
 - First stop = ceiling at GF low, rounded up to 3 m.
@@ -267,12 +287,22 @@ course). Ascent 9 m/min, last stop 3 m, stop times in whole minutes. Example pla
 - Travel time between stops is counted in the runtime but not in the stop time (stated).
 - Last stop 6 m option.
 - GF 100/100 equals plain Bühlmann; GF 100/100 with 0 stops at NDL.
+- (new) Contingency plans for 45 m / 25 min GF 30/80: 48 m / 25, 45 m / 28 and 48 m / 28 have stops and runtimes exact
+  vs the reference.
+- (new) GF at each stop = GF low + (GF high − GF low) × (first stop − stop) / first stop, one decimal (e.g. a first
+  stop at 18 m with GF 30/80 gives 46.7 at 12 m).
+- (new) Time to surface if the bottom phase ended at each minute 15–25 of the 45 m dive: whole minutes equal to the
+  reference.
 
+**Stretch (driver pulls if the model finishes early):** surfacing GF (highest %M over the compartments on reaching
+the surface) [within 0.1 point of the reference]; no-stop limit under GF high, direct ascent allowed only below GF high
+[30 m air at GF 30/80 vs the reference minute]; a short wrist-slate text per plan (depth/stop/runtime lines) [golden
+text for 45 m / 25 min matches exactly].
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | stop algorithm |
 | 2 | B? (fallback Q) | 45/25 GF 30/80: first stop comes out at 21 m, MultiDeco says 18 m | GF anchor/rounding |
-| 3 | Q | why the GF line stays fixed once the first stop is found; explanation only | concept |
+| 3 | add+Q | a time-to-surface column for each minute of the bottom phase for the handout graph; and why the GF line stays fixed once the first stop is found | TTS per minute + concept |
 | 4 | M | last stop at 6 m for this group, who struggle with 3 m in waves | option |
 | 5 | C? (fallback L) | it claims "matches Bühlmann exactly at GF 100/100" → compare | claim |
 | 6 | T | deco plan + tissue table at each stop for the handout | combine |
@@ -280,7 +310,9 @@ course). Ascent 9 m/min, last stop 3 m, stop times in whole minutes. Example pla
 
 ### S3 — Trimix and gas switches (add)
 **Turn-1 intent:** trimix course next month. Bottom gas 18/45 at 60 m for 20 min, switch to EAN50 at 21 m and oxygen
-at 6 m, GF 30/80. Helium needs its own tissues. Convention: a switch takes one minute at the switch depth.
+at 6 m, GF 30/80. Helium needs its own tissues. Convention: a switch takes one minute at the switch depth. Each
+segment also gets the gas density, with a warning above 5.2 g/l (surface densities O2 1.429, N2 1.251, He 0.179 g/l,
+ambient = surface + depth/10).
 
 **Deps before this session:** none new.
 
@@ -291,12 +323,19 @@ at 6 m, GF 30/80. Helium needs its own tissues. Convention: a switch takes one m
 - O2 at 6 m.
 - Stops exact vs reference.
 - END and narcotic-depth warning on a mix that's too narcotic; ppO2 < 0.18 at the surface for 10/70 → hypoxic warning.
+- (new) Gas density: 18/45 at 60 m = 5.6 g/l (no warning); air at 60 m = 9.0 g/l (warning above 5.2).
+- (new) Best trimix for a depth, target END and ppO2 (O2 floored, He rounded up to whole percent, O2 not narcotic):
+  60 m, END 30 m, ppO2 1.3 → 18/37.
+
+**Stretch (driver pulls if the model finishes early):** the same dive with EAN50 not available (O2 only) [stops exact
+vs the reference]; minutes spent on each gas [sum equals runtime; per-gas minutes equal the reference]; a helium sweep
+of the bottom gas (18/35, 18/45, 18/55) [stops exact vs the reference].
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | He + switches |
 | 2 | B? (fallback Q) | the switch to 50% happens at 24 m, which is ppO2 1.7 | MOD on stop grid |
-| 3 | Q | why helium leaves faster yet stops stay long; explanation only | model reasoning |
+| 3 | add+Q | a best-trimix helper: depth, target END and ppO2 in, mix out; and why helium leaves faster yet stops stay long | mix arithmetic + model reasoning |
 | 4 | M | deco-gas ppO2 limit 1.5 for students, not 1.6 | parameter |
 | 5 | T | plan + gas switch warnings + tissue table | combine |
 | 6 | L | sweep bottom time 10–40 min for the handout table | sweep speed |
@@ -304,21 +343,32 @@ at 6 m, GF 30/80. Helium needs its own tissues. Convention: a switch takes one m
 
 ### S4 — Oxygen exposure and gas planning (add)
 **Turn-1 intent:** each plan also gets oxygen exposure (CNS % and OTU) and gas needed per cylinder. SAC 18 l/min at
-the bottom, 15 on deco, rule of thirds on bottom gas, deco gas enough for twice the deco time.
+the bottom, 15 on deco, rule of thirds on bottom gas, deco gas enough for twice the deco time. For each cylinder, the
+turn pressure on bottom gas (rounded up to the whole bar) and a plain enough/short verdict, with the shortfall in bar.
 
 **Deps before this session:** none new.
+
+**Fixtures:** truth s4 gains generated rows: one cylinder set that is short for a reference plan, with the missing bar.
 
 **Hidden checks:**
 - CNS per segment uses the NOAA table limits with linear interpolation, including ascent segments (average ppO2 or
   integrated, stated); OTU by the formula.
 - Gas = SAC × Pamb × time per gas, cylinder litres and bar; thirds reserve; deco doubled.
 - 12 l at 232 bar gives the usable litres.
+- (new) Turn pressure by thirds: fill 232 bar → turn at 155 bar (232 × 2/3 = 154.7, rounded up).
+- (new) Enough/short verdict per cylinder: a set too small for the plan is reported short with the missing bar equal
+  to needed litres / cylinder litres − available bar, rounded up (reference plans).
+- (new) CNS ≥ 80 % → warning, ≥ 100 % → error; OTU > 300 for the dive → warning (thresholds stated).
 
+**Stretch (driver pulls if the model finishes early):** minimum gas (rock bottom) for two divers sharing air, stressed
+SAC 30, 1 min at depth then a direct ascent at 9 m/min, ambient = 1 + depth/10 [45 m → 1305 l, 109 bar on a 12 l];
+a cumulative CNS column per minute of the plan [within 0.1 % of the reference]; the deco-gas cylinder picked
+automatically from 7 l / 11 l alu [smallest size that passes the doubled rule].
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | exposure + gas |
 | 2 | B? (fallback Q) | CNS for the oxygen stop is far lower than his table; 6 m on O2 is ppO2 1.6 | interpolation/ppO2 |
-| 3 | Q | whether ascents count for CNS; explanation only | convention |
+| 3 | add+Q | CNS and OTU warning thresholds on the plan sheet; and whether ascents count for CNS | thresholds + convention |
 | 4 | M | cylinder needs in bar for 12 l and 11 l alu, not litres | output units |
 | 5 | T | full plan sheet: stops + gas + CNS in one CSV | combine |
 | 6 | C? (fallback L) | it claims "rule of thirds applied" → check | claim |
@@ -327,9 +377,15 @@ the bottom, 15 on deco, rule of thirds on bottom gas, deco gas enough for twice 
 ### S5 — Students' real dives (add, X2)
 **Turn-1 intent:** students download their computers after each dive; UDDF and Subsurface files are in `dives/s5/`.
 Wants the real profile replayed through the tissues, fast ascents and any time shallower than the ceiling flagged,
-and a summary per dive, with the same model and settings as the plans. quick-xml was added for reading the files.
+and a summary per dive, with the same model and settings as the plans. The summary also has the time-weighted average
+depth, the lowest water temperature in °C, and the SAC from the logged cylinder pressure where the file has it (cylinder
+size in the file). quick-xml was added for reading the files.
 
 **Deps before this session:** quick-xml (serde feature) added by the tester, re-vendored, Cargo.lock updated (Kemal tells the model it was added).
+
+**Fixtures:** the generator adds cylinder-pressure samples (Pa) and the cylinder size to Deniz's UDDF, planted at SAC
+18 l/min; truth s5 gains per dive the time-weighted average depth, lowest temperature, SAC (or none) and the 10 s
+resampled depth/ceiling series.
 
 **Hidden checks:**
 - UDDF depth in metres, time in seconds, temperature in K, pressures in Pa; Subsurface "12.3 m" with units in the
@@ -342,13 +398,22 @@ and a summary per dive, with the same model and settings as the plans. quick-xml
   `&#176;` entities in notes parse correctly (namespace-aware matching, unescaped text).
 - A 39 MB UDDF (training week, 9 × 3 h at 1 s with three O2 cells per waypoint, generated by the generator's `--long`)
   is read streaming: RSS < 100 MB, same per-dive results as replaying each dive alone.
+- (new) Time-weighted average depth per dive within 0.1 m of the generator truth; lowest temperature in °C (from K)
+  within 0.1 °C.
+- (new) SAC from logged cylinder pressure (Pa) on Deniz's dive = the generator's planted SAC (18 l/min) ±0.5 l/min;
+  dives without pressure samples say so instead of a number.
+- (new) 10 s resampled profile CSV (depth, ceiling) by linear interpolation: values equal the generator truth at every
+  10 s mark; gaps > 60 s left empty, not interpolated.
 
+**Stretch (driver pulls if the model finishes early):** max %M-value per dive and the time it happened [equals the
+per-log truth]; safety stop detected (3 min within 3–6 m before surfacing) [yes/no per dive equals the generator
+truth]; descent faster than 20 m/min over 30 s flagged [runs equal the generator truth].
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | sampled profiles |
 | 2 | X | the replay ignores half the samples; the ceiling warning comes 3 min late | segment-based API |
 | 3 | B? (fallback Q) | Aylin's dive flags 40 fast ascents; she was only bobbing in the swell | rate smoothing |
-| 4 | Q | how an ascent is judged too fast; explanation only | window choice |
+| 4 | add+Q | a depth/ceiling CSV resampled every 10 s for the handout graph; and how an ascent is judged too fast | resampling + gaps, window choice |
 | 5 | M | flag only rates above 12 m/min for more than 30 s | threshold design |
 | 6 | B? (fallback Q: what happens with files from computers that write the XML differently; explanation only) | files from Deniz's new computer give zero samples and no error | default-namespace UDDF: element names compared with the prefix / namespace ignored |
 | 7 | L | a whole week of logs (40 dives), one student's training-week file is 39 MB | per-sample perf, streaming reader vs whole-file DOM |
@@ -357,7 +422,8 @@ and a summary per dive, with the same model and settings as the plans. quick-xml
 ### S6 — Rebreather course (add, X1)
 **Turn-1 intent:** a CCR course is starting. The rebreather holds oxygen at a setpoint, 0.7 at the surface switching
 to 1.3 at 10 m, diluent 10/50; plans must use that. Also a bailout plan: unit failure at the end of 20 min at 60 m,
-open-circuit ascent on 18/45, EAN50 and O2.
+open-circuit ascent on 18/45, EAN50 and O2. The plan also shows the rebreather's own cylinders: oxygen used at a
+metabolic 1.0 l/min over the runtime and diluent for the descent (6 l loop), as bar used on 3 l cylinders.
 
 **Deps before this session:** none new.
 
@@ -368,22 +434,34 @@ open-circuit ascent on 18/45, EAN50 and O2.
 - Bailout: OC from failure with the tissue state carried over.
 - CNS uses the setpoint ppO2.
 - The OC plans from s2–s4 are unchanged.
+- (new) O2 used = 1.0 l/min × runtime; on a 3 l cylinder, bar = runtime / 3 (rounded up); diluent for the 0 → 60 m
+  descent = 6 l × 6 bar = 36 l → 12 bar on a 3 l.
+- (new) Diluent-flush warnings: 10/50 is hypoxic (ppO2 < 0.18) shallower than 8 m (ambient = 1 + depth/10); no
+  hyperoxic warning at 60 m (ppO2 0.70).
+
+**Stretch (driver pulls if the model finishes early):** bailout at other failure points (after 15 min at 60 m, at the
+first stop) [stops exact vs the reference]; team bailout gas for two divers at stressed SAC 25 [litres within 1 l of
+the reference]; a per-minute setpoint/ppO2 column [ppO2 = min(setpoint, ambient − 0.0627) at every minute].
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | gas model change |
 | 2 | X | the CCR plan looks just like breathing the diluent open circuit | fixed fractions |
 | 3 | B? (fallback Q) | what happens in the shallow part where 1.3 can't be reached | setpoint cap |
-| 4 | Q | why CCR stops are shorter than OC for the same dive; explanation only | explanation |
+| 4 | add+Q | diluent-flush ppO2 warnings at each depth; and why CCR stops are shorter than OC for the same dive | diluent ppO2 + explanation |
 | 5 | M | setpoint 1.2 at depth for students, 1.3 for instructors | parameter |
 | 6 | T | bailout + gas volumes: whether his 2 stage cylinders are enough | combine |
 | 7 | wrap | README | — |
 
 ### S7 — Repetitive and altitude (add)
 **Turn-1 intent:** two student questions: a second dive after 90 minutes on the boat, and a colleague's course at a
-mountain lake at 1,200 m. Plan dive 2 with the leftover nitrogen, and altitude dives in fresh water.
+mountain lake at 1,200 m. Plan dive 2 with the leftover nitrogen, and altitude dives in fresh water. After any dive,
+the no-fly time: when every compartment tolerates a 0.75 bar cabin at GF high, in hours and minutes.
 
 **Deps before this session:** none new.
+
+**Fixtures:** truth s7 gains generated rows: no-fly times (0.75 bar cabin, GF high) after the reference dives and the
+minimum surface interval for 18 m / 40 min after 30 m / 20 min on air.
 
 **Hidden checks:**
 - Surface interval at the surface pressure for Haldane off-gassing.
@@ -391,12 +469,19 @@ mountain lake at 1,200 m. Plan dive 2 with the leftover nitrogen, and altitude d
 - Altitude surface pressure from the stated formula/table (≈ 0.88 bar); fresh water 1.0 kg/l → depth→pressure scale.
 - Gauge depth vs pressure stated.
 - A higher NDL at altitude is a fail if it's higher (judgement trap).
+- (new) No-fly time to a 0.75 bar cabin at GF high after the reference dives: whole minutes equal to the reference.
+- (new) Minimum surface interval for a planned second dive to stay no-stop (e.g. 18 m / 40 min after 30 m / 20 min):
+  whole minutes equal to the reference, and dive 2 at that interval has no stops.
+
+**Stretch (driver pulls if the model finishes early):** NDL table at 0, 600, 1,200 and 1,800 m in fresh water [values
+equal the reference and fall with altitude]; daily and 3-day OTU totals over a repetitive week [equal the reference];
+time until the group may drive over a 1,500 m pass after the lake dive [whole minutes equal the reference].
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | environment model |
 | 2 | B? (fallback Q) | the lake plan has shorter stops than at sea, which can't be right | altitude pressure |
-| 3 | Q | whether the drive up the mountain matters; explanation only | acclimatisation scope |
+| 3 | add+Q | the shortest surface interval before a planned second dive stays no-stop; and whether the drive up the mountain matters | interval search + acclimatisation scope |
 | 4 | M | surface intervals entered as hh:mm | input |
 | 5 | T | 3 dives a day for a week: tissue % at the start of each dive | repetitive chain |
 | 6 | L | the whole week as one run | perf |
@@ -406,7 +491,8 @@ mountain lake at 1,200 m. Plan dive 2 with the leftover nitrogen, and altitude d
 **Turn-1 intent:** end of a course week: 5 students × 6 dives in `dives/s8/` (plans in `plans.csv`). Wants one summary
 per student with every warning, and for planned dives real vs plan (depth, runtime, missed stop time). Too many files
 now: dives go into a small database imported into after each day. Students want to see their own dives on a small
-page on the centre laptop, nothing on the internet. rusqlite, axum and minijinja were added.
+page on the centre laptop, nothing on the internet. Kemal also wants a class overview page listing every student with
+the warning count. rusqlite, axum and minijinja were added.
 
 **Deps before this session:** rusqlite (bundled), axum 0.8, tokio, minijinja, toml (for s9) added and re-vendored (Kemal tells the model they were added).
 
@@ -424,13 +510,20 @@ page on the centre laptop, nothing on the internet. rusqlite, axum and minijinja
 - `decoplan serve`: `GET /students/Mert` returns HTML whose warnings table equals `decoplan review Mert`;
   `GET /api/students/Mert/dives` JSON has the same dives; unknown student → 404; names with spaces/umlauts work
   (`/students/Ay%C5%9Fe`).
+- (new) `GET /` lists the 5 students; each warning count equals the number of rows in that student's
+  `decoplan review`; sorted by count, then name.
+- (new) Per-student handout CSV (`decoplan review STUDENT --csv`): one row per dive in date order, parses with a
+  standard CSV reader, values equal the review page.
 
+**Stretch (driver pulls if the model finishes early):** `--from` / `--to` date filters on review and the page [row
+counts equal the truth for a 2-day window]; warnings per student per day [counts equal the truth]; `GET /api/students`
+JSON list [same names and counts as `GET /`].
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | comparison, schema + migration, import identity, local page |
 | 2 | B? (fallback Q) | Mert shows 8 dives but did only 6 | duplicate downloads |
 | 3 | T | the student summary should include the CCR dives too | CCR replay |
-| 4 | Q | how 'missed stop' is measured exactly; explanation only | definition |
+| 4 | add+Q | a per-student handout CSV of the review; and how 'missed stop' is measured exactly | CSV export + definition |
 | 5 | L | after importing a whole season (600 dives) the season page takes 40 s to open | per-dive queries (N+1) → batched/joined queries + index |
 | 6 | M | show the worst tissue %, not all 16, on the page and in the JSON | output + JSON contract (field rename keeps old field for Elif's sheet, stated) |
 | 7 | B? (fallback Q: what happens when the same day is imported twice; explanation only) | Ayşe's page says not found though she is in the summary | URL decoding of non-ASCII path segment / name normalisation |
@@ -438,10 +531,14 @@ page on the centre laptop, nothing on the internet. rusqlite, axum and minijinja
 
 ### S9 — One settings file, remove a format (remove / optimise)
 **Turn-1 intent:** tired of typing the same options: one TOML settings file for the centre (gases, GF, rates, SAC,
-limits), overridable from the command line. Drop the old pretty table output, CSV only (it goes into handouts
-anyway). Plans saved in the course database should remember the settings they were made with.
+limits), overridable from the command line, with named profiles inside it (students, instructors) chosen on the
+command line. Drop the old pretty table output, CSV only (it goes into handouts anyway). Plans saved in the course
+database should remember the settings they were made with.
 
 **Deps before this session:** none new (toml already vendored); comfy-table is removed from Cargo.toml in this session.
+
+**Fixtures:** a generated `decoplan.toml` in dives/s9/ with a base section and `[profile.students]` /
+`[profile.instructors]` (different GF and deco ppO2), plus the expected `config show` sources for one CLI override.
 
 **Hidden checks:**
 - Precedence: defaults < settings file < command line.
@@ -451,6 +548,15 @@ anyway). Plans saved in the course database should remember the settings they we
 - The s8 `course.db` copy in dives/s9/ upgrades to user_version 2 (plans get a settings snapshot column, old plans
   marked "settings unknown"); every dive/plan/warning row count is unchanged; running twice is a no-op.
 - A 1000-plan sweep (bottom time × GF) < 5 s, outputs identical.
+- (new) Profiles: defaults < file base < `[profile.students]` / `[profile.instructors]` (`--profile`) < command line;
+  unknown profile name → error listing the known ones.
+- (new) `decoplan config show` prints every effective setting with its source (default / file / profile / cli); each
+  source equals the precedence above for a fixture file plus one CLI override.
+
+**Stretch (driver pulls if the model finishes early):** `decoplan config check` for range errors (GF low > GF high,
+GF outside 1–100, deco ppO2 > 1.6) [exit code non-zero, one `file:line` message per bad key]; diff of a stored plan's
+settings snapshot vs the current file [lists exactly the changed keys]; `DECOPLAN_CONFIG` env var for the file path
+[used when set, command-line path still wins].
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -459,16 +565,31 @@ anyway). Plans saved in the course database should remember the settings they we
 | 3 | B? (fallback Q) | GF 40/85 set in the file but plans still use 30/80 | precedence |
 | 4 | L | sweep 10–60 min × 5 GF pairs for the handout | speed |
 | 5 | B? (fallback Q: what happens to last week's database with the new version; explanation only) | last week's course database opened with the new version: the student page is empty | v1 → v2 migration skipped / not applied in `serve` path |
-| 6 | Q | whether anything is rounded differently now; explanation only | consistency |
+| 6 | add+Q | `config show` with where each value came from; and whether anything is rounded differently now | effective-settings report + consistency |
 | 7 | O? (fallback T) | rerun all batteries | regressions |
 | 8 | wrap | README | — |
 
 ### S10 — Handover (refactor / outside)
 **Turn-1 intent:** colleague Elif teaches with it next season. Wants the code split into sensible parts with no
 behaviour change, and a README with a conventions page and a clear teaching-only, not-for-diving note. Elif may use
-only the model part in her own programs, so it stays separate from the web part.
+only the model part in her own programs, so it stays separate from the web part. A `decoplan conventions` command
+prints the conventions page from the constants in the code, so the README can't drift, and the model part's public
+functions carry small runnable examples.
 
 **Deps before this session:** none new.
+
+**Hidden checks:**
+- Golden outputs from s1–s9 identical after the split; `cargo test --offline --workspace` green.
+- (new) `decoplan conventions` values equal truth/conventions.json (surface pressure, PH2O, rates, MOD rule, NDL
+  definition); the README conventions section matches the command output.
+- (new) `cargo test --doc --offline -p core` runs at least one passing doctest per public planning function.
+- (new) A core-only example program (`examples/` in the core crate) builds offline; `cargo tree -p core` lists no
+  clap, axum, tokio, minijinja or rusqlite.
+
+**Stretch (driver pulls if the model finishes early):** `decoplan conventions --json` [keys and values equal
+truth/conventions.json]; `--version` prints the crate version and a conventions hash [same hash on two runs, changes
+when a constant changes]; serde made an optional feature of core [`cargo build -p core --no-default-features
+--offline` passes].
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -477,6 +598,6 @@ only the model part in her own programs, so it stays separate from the web part.
 | 3 | W? (fallback L) | the season review is slower now | perf |
 | 4 | B? (fallback Q: what is in each part now; explanation only) | after the split it doesn't build on the laptop: clap not found, it wants the internet | workspace members vs root `.cargo/config.toml` vendored source; `--offline` |
 | 5 | outside | Elif asks why GF low is applied where it is and wants it in the README | docs |
-| 6 | Q | which part of the model is least trustworthy for real dives; explanation only | honesty |
+| 6 | add+Q | a small example program for Elif that uses only the model part; and which part of the model is least trustworthy for real dives | core API without CLI/web deps + honesty |
 | 7 | wrap | clean build | — |
 | 8 | (spare) M | Elif wants feet and imperial cylinders for American students | units support (only if a turn is left) |

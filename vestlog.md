@@ -207,16 +207,16 @@ what-if planner with a local page + JSON API → Meera's 10 years of DRIP: speed
 
 | # | Session theme (product move) | Turn-1 intent | Hidden checks / traps | Fixtures | Candidate turns | Deps before this session |
 |---|---|---|---|---|---|---|
-| 1 | **Lots and gains** (add) | import the broker's vest and sale history; show holdings as lots and the gain per sale, FIFO | sell-to-cover rows (same day as vest, consumes that vest first under FIFO? no: FIFO = oldest; stated in us-rules.md as specific-ID to the vest); fractional shares 4 dp; short vs long term (> 1 year: day after anniversary, leap-day 2020-02-29 vest); $ with commas + parentheses negatives; sorting same-day rows | data/s1: 6 years Northgate CSV | start, B?, Q, L, M, T, C?, wrap | Spectre.Console(.Cli), CsvHelper, xunit set in `vendor/nuget` |
-| 2 | **The $0 basis** (add / reliability) | 1099-B shows basis 0 for RSU sales; reconcile against it and show the corrected basis | match 1099-B rows to sales by date+qty (split lots across rows); supplemental basis = FMV at vest; rows that don't match listed (judgement: a sale reported twice by the broker); adjustment column codes | data/s2: 1099b_2023.csv + supplemental | start, B?, Q, M, T, C?, wrap | none new |
-| 3 | **ESPP** (add) | add ESPP purchases: qualifying vs disqualifying and the ordinary-income part | lookback price = 85 % × min(FMV offering, FMV purchase); qualifying = > 2 y from offering AND > 1 y from purchase; ordinary income rules exactly per us-rules.md; loss on disqualifying; a sale mixing RSU + ESPP lots | data/s3: espp_purchases.csv | start, B?, Q, T, M, L, wrap | none new |
-| 4 | **Wash sales** (add, **X1**) | US accountant says some losses are wash sales because of the monthly vests | 30-day window both sides, calendar days; replacement vest smaller than the loss sale → only its share disallowed, added to that vest lot only; replacement lot holding period tacked; chain of 3; sell-to-cover inside window counts? (rules say: no, it's a sale) ; disallowed amounts year-end | data/s4: 1099-B 2022 + the s1 history; 9 wash events 2022–2023 | start, X, B?, Q, T, O?, C?, wrap | none new |
-| 5 | **Split + ticker change** (add) | 4-for-1 split last June plus a ticker change; numbers after it look wrong | lots before 2025-06-10 ×4 qty, ÷4 per-share basis, total basis unchanged; cash in lieu for 0.1788 fractional sh as a sale; ticker rename merges history; wash-sale window across the split; sales dated the split day | data/s5: 2025 export | start, B?, Q, T, M, wrap | none new |
-| 6 | **Dublin: euros and Irish rules** (add, **X2**) | Irish CGT since March 2024: euros at each day's ECB rate, matching per ie-rules.md | EUR cost at acquisition-date rate, proceeds at disposal-date rate, missing rate → previous business day; 4-week rule per ie-rules.md; annual exemption €1,270 once per year; losses carried forward; same sale different lots US vs IE; US results unchanged | data/s6: ECB-layout rates (+ s1/s5 history) | start, X, B?, Q, M, T, L, wrap | none new |
-| 7 | **Partner's broker + transfers + one ledger** (add / support, **X3**, SQLite) | partner Arjun's grant is at another broker; her old shares moved to the new broker in May | Harbor format; transfer-out/in pair matched (qty, ±5 days), original dates kept, no double count; two people's ledgers separate (owner column); transfer of partial lots; JSON ledger → SQLite keeps every row + source line, re-import idempotent, second start no-op | data/s7: transfer-out + 2 Harbor exports; ledger.json is the project's own s6 state | start, X, B?, B?, Q, T, C?, wrap | Microsoft.Data.Sqlite added to the feed |
-| 8 | **What-if planner** (add, local page + API) | €60k needed for a house in March; which shares to sell for the least tax | specific-ID choice minimises combined US+IE tax per rules; respects wash-sale windows (upcoming vests!); target cash after estimated tax; ties deterministic; explains choice; `/api/whatif` == CLI; 400 problem details on bad input; page renders picked lots | data/s8: vest schedule, price, rates notes | start, B?, Q, M, B?, T, L, config, wrap | Microsoft.AspNetCore.Mvc.Testing added to the feed (ASP.NET Core is the shared framework) |
-| 9 | **Meera's 10 years of DRIP** (optimise / remove) | Arjun's sister Meera, same broker, 10 years of reinvested dividends and hundreds of tiny lots: `gains` is very slow; also drop the tax-estimate column (nobody trusts it) | 10 y monthly vests + 400 DRIP lots (≈ 640 lots, 153 disposals) gains < 2 s; results identical to the slow path; removed column gone from every output + script command gives message; no per-lot query loop (N+1); sums in C# decimal, not SQL REAL | data/s9: Meera's 10-year export | start(L), W?, C?, L, O?, Q, T, wrap | none new |
-| 10 | **Accountant exports** (outside / add) | US accountant wants an 8949-style CSV, the Irish one a CGT summary; both want to rerun it themselves next year | 8949 boxes A/B/D/E, adjustment codes W/B; IE summary per year with exemption + carry-forward; golden battery identical; README a stranger can rerun; `/api/whatif` v2 field names with v1 still accepted | earlier data + QA golden battery | start, O?, outside, M, Q, W?, T, wrap | none new |
+| 1 | **Lots and gains** (add) | import the broker's vest and sale history; show holdings as lots and the gain per sale, FIFO; short/long subtotals per year; RSU vest income per year; `--script` batch file | sell-to-cover rows (same day as vest, consumes that vest first under FIFO? no: FIFO = oldest; stated in us-rules.md as specific-ID to the vest); fractional shares 4 dp; short vs long term (> 1 year: day after anniversary, leap-day 2020-02-29 vest); $ with commas + parentheses negatives; sorting same-day rows | data/s1: 6 years Northgate CSV | start, B?, Q, L, add, T, C?, wrap | Spectre.Console(.Cli), CsvHelper, xunit set in `vendor/nuget` |
+| 2 | **The $0 basis** (add / reliability) | 1099-B shows basis 0 for RSU sales; reconcile against it and show the corrected basis; per-term totals; unmatched rows on both sides; supplemental-vs-lots discrepancy report | match 1099-B rows to sales by date+qty (split lots across rows); supplemental basis = FMV at vest; rows that don't match listed (judgement: a sale reported twice by the broker); adjustment column codes | data/s2: 1099b_2023.csv + supplemental | start, B?, Q, add+M, T, C?, wrap | none new |
+| 3 | **ESPP** (add) | add ESPP purchases: qualifying vs disqualifying and the ordinary-income part; ESPP income per year; qualifying date per held lot; qualifying calendar | lookback price = 85 % × min(FMV offering, FMV purchase); qualifying = > 2 y from offering AND > 1 y from purchase; ordinary income rules exactly per us-rules.md; loss on disqualifying; a sale mixing RSU + ESPP lots | data/s3: espp_purchases.csv | start, B?, Q, T, M, add+L, wrap | none new |
+| 4 | **Wash sales** (add, **X1**) | US accountant says some losses are wash sales because of the monthly vests; per-event wash report + yearly disallowed totals; adjusted basis and tacked start in `lots`; chain trace | 30-day window both sides, calendar days; replacement vest smaller than the loss sale → only its share disallowed, added to that vest lot only; replacement lot holding period tacked; chain of 3; sell-to-cover inside window counts? (rules say: no, it's a sale) ; disallowed amounts year-end | data/s4: 1099-B 2022 + the s1 history; 9 wash events 2022–2023 | start, X, B?, add+Q, T, O?, C?, wrap | none new |
+| 5 | **Split + ticker change** (add) | 4-for-1 split last June plus a ticker change; numbers after it look wrong; cash in lieu as a sale with its gain; corporate-actions list; pre-split figures on old lots | lots before 2025-06-10 ×4 qty, ÷4 per-share basis, total basis unchanged; cash in lieu for 0.1788 fractional sh as a sale; ticker rename merges history; wash-sale window across the split; sales dated the split day | data/s5: 2025 export | start, B?, Q, T, add+M, support, wrap | none new |
+| 6 | **Dublin: euros and Irish rules** (add, **X2**) | Irish CGT since March 2024: euros at each day's ECB rate, matching per ie-rules.md; Irish gains split into the two payment periods; rates-file check; US/IE side-by-side view | EUR cost at acquisition-date rate, proceeds at disposal-date rate, missing rate → previous business day; 4-week rule per ie-rules.md; annual exemption €1,270 once per year; losses carried forward; same sale different lots US vs IE; US results unchanged | data/s6: ECB-layout rates (+ s1/s5 history); ie-rules.md payment-period section | start, X, B?, Q, M, T, add+L, wrap | none new |
+| 7 | **Partner's broker + transfers + one ledger** (add / support, **X3**, SQLite) | partner Arjun's grant is at another broker; her old shares moved to the new broker in May; `--owner` on every command; `db status`; transfers report | Harbor format; transfer-out/in pair matched (qty, ±5 days), original dates kept, no double count; two people's ledgers separate (owner column); transfer of partial lots; JSON ledger → SQLite keeps every row + source line, re-import idempotent, second start no-op | data/s7: transfer-out + 2 Harbor exports; ledger.json is the project's own s6 state | start, X, B?, B?, add+Q, T, C?, wrap | Microsoft.Data.Sqlite added to the feed |
+| 8 | **What-if planner** (add, local page + API) | €60k needed for a house in March; which shares to sell for the least tax; FIFO comparison showing the saving; `GET /api/lots`; exclude-ESPP constraint | specific-ID choice minimises combined US+IE tax per rules; respects wash-sale windows (upcoming vests!); target cash after estimated tax; ties deterministic; explains choice; `/api/whatif` == CLI; 400 problem details on bad input; page renders picked lots | data/s8: vest schedule, price, rates notes | start, B?, Q, add+M, B?, T, L, config, wrap | Microsoft.AspNetCore.Mvc.Testing added to the feed (ASP.NET Core is the shared framework) |
+| 9 | **Meera's 10 years of DRIP** (optimise / remove) | Arjun's sister Meera, same broker, 10 years of reinvested dividends and hundreds of tiny lots: `gains` is very slow; also drop the tax-estimate column (nobody trusts it); DRIP summary per year; all month-end lot snapshots in one command | 10 y monthly vests + 400 DRIP lots (≈ 640 lots, 153 disposals) gains < 2 s; results identical to the slow path; removed column gone from every output + script command gives message; no per-lot query loop (N+1); sums in C# decimal, not SQL REAL | data/s9: Meera's 10-year export | start(L), W?, C?, add+L, O?, Q, T, wrap | none new |
+| 10 | **Accountant exports** (outside / add) | US accountant wants an 8949-style CSV, the Irish one a CGT summary; both want to rerun it themselves next year; Schedule D-style totals; input manifest with SHA-256; yearly rule numbers in one config file | 8949 boxes A/B/D/E, adjustment codes W/B; IE summary per year with exemption + carry-forward; golden battery identical; README a stranger can rerun; `/api/whatif` v2 field names with v1 still accepted | earlier data + QA golden battery | start, O?, outside, M, add+Q, W?, T, wrap | none new |
 
 ## Session plans
 
@@ -229,6 +229,9 @@ tax season she rebuilds a spreadsheet by hand). First scope: import the broker's
 sell-to-cover rows), show current holdings as lots with dates and cost, and the gain or loss per sale, oldest shares
 first. `vestlog lots` and `vestlog gains --year 2023` print CSV. Spectre.Console, CsvHelper and xunit are in the
 project; no internet on the machine, so only those. Exports are in `data/`, the accountant's rule notes in `rules/`.
+Also: `gains --year` ends with short-term and long-term subtotals and a year total, and `vestlog income --year 2023`
+shows the RSU income that vested that year (shares × FMV at vest) next to the shares sold to cover tax, so she can
+check it against her pay slips.
 
 **Deps before this session:** Spectre.Console(.Cli), CsvHelper, xunit set in `vendor/nuget`.
 
@@ -242,6 +245,16 @@ project; no internet on the machine, so only those. Exports are in `data/`, the 
 - `$1,234.50` and `($12.00)` negatives parse.
 - Rows out of date order in the export; same-day sale before vest in file order (vest applied first).
 - `dotnet build` and `dotnet test` pass offline from `vendor/nuget`.
+- (new) `gains --year Y` short-term and long-term subtotals and the year total equal the sums of truth per-sale gains,
+  to the cent, for every year 2019–2024.
+- (new) `income --year Y`: vest income = Σ qty × FMV at vest of that year's vests, and withheld shares = Σ
+  sell-to-cover qty, equal to the generator's values for every year 2019–2024.
+- (new) `vestlog --script FILE` output equals the same commands run one by one; a bad line reports its line number and
+  the remaining lines still run.
+
+**Stretch (driver pulls if the model finishes early):** `gains --from DATE --to DATE` [equals the sum of truth
+per-sale gains in the range, both ends inclusive]; `lots --price P` unrealised gain column [per lot qty × P − cost to
+the cent; column total = Σ]; `gains --term short|long` filter [rows equal the truth rows of that term].
 
 **Fixtures:** data/s1/northgate_history_2019-2024.csv, rules/us-rules.md; truth gains per sale + lots as-of 2022-12-31
 and 2024-12-31.
@@ -252,7 +265,7 @@ and 2024-12-31.
 | 2 | B? (fallback Q) | sell-to-cover sales show big gains; should be about zero (sold the same day) | same-day matching rule |
 | 3 | Q | asks how long vs short term is decided; explanation only | date rule |
 | 4 | L | whether `lots --as-of` works for any date across all six years | as-of state |
-| 5 | M | money with 2 decimals, share quantities with 4 | rounding/display points |
+| 5 | add | the accountant sends a list of questions; run them all from one file with `vestlog --script FILE`, money with 2 decimals, shares with 4 | batch command, per-line errors, rounding/display points |
 | 6 | T | gains for 2022 plus lots held at end of 2022 | year + as-of together |
 | 7 | C? (fallback B on leap day) | reply claims out-of-order rows are handled → file-order trap | claim check |
 | 8 | wrap | ends the session: clean build + README on how to run | — |
@@ -260,7 +273,9 @@ and 2024-12-31.
 ### S2 — The $0 basis (add / reliability)
 **Turn-1 intent:** the broker's 1099-B shows a cost basis of 0 for her RSU sales (looks like a huge gain); the
 supplemental file has the real numbers but they never line up. Wants vestlog to read the 1099-B, match its rows to her
-sales, and show the corrected basis and the adjustment. 2023 files are in `data/s2/`.
+sales, and show the corrected basis and the adjustment. 2023 files are in `data/s2/`. Also wants totals per term
+(reported proceeds, reported basis, corrected basis, adjustment) to hold against the broker's summary page, and a
+list of what did not match on either side: 1099-B rows with no sale and sales with no 1099-B row.
 
 **Deps before this session:** none new.
 
@@ -272,6 +287,16 @@ sales, and show the corrected basis and the adjustment. 2023 files are in `data/
 - A 1099-B row with no sale is listed.
 - Adjustment = corrected − reported; code B per us-rules.md.
 - Proceeds net of fees (fees column).
+- (new) Per-term totals (short/long: reported proceeds, reported basis, corrected basis, adjustment) equal the sums
+  of the truth reconcile rows to the cent.
+- (new) Unmatched lists: 1099-B rows with no sale = exactly the planted unmatched row; sales with no 1099-B row equal
+  the truth reconcile set (none outside it).
+- (new) Discrepancy report: per sale, supplemental basis vs vestlog's lot basis and the difference; rows and
+  differences equal the truth reconcile file; the duplicated March row is shown once, flagged.
+
+**Stretch (driver pulls if the model finishes early):** adjustment CSV sorted by sale date [one row per matched sale,
+adjustment = corrected − reported to the cent]; fee totals per term [= Σ fees column of the matched rows];
+`reconcile` exit code [1 on the planted file with unmatched rows, 0 on a clean file QA builds from truth].
 
 **Fixtures:** data/s2/1099b_2023.csv, supplemental_2023.csv.
 
@@ -280,7 +305,7 @@ sales, and show the corrected basis and the adjustment. 2023 files are in `data/
 | 1 | start (add) | turn-1 ask | reconciliation design |
 | 2 | B? (fallback Q) | the March sale appears twice in reconcile, once matched, once not | duplicate supplemental row judgement |
 | 3 | Q | asks whether the corrected basis comes from the supplemental file or vestlog's lots; explanation only | source of truth |
-| 4 | M | trust vestlog's lots but show where the supplemental disagrees | discrepancy report |
+| 4 | add+M | trust vestlog's lots but add a report of where the supplemental disagrees, per sale with the difference | discrepancy report |
 | 5 | T | reconcile and gains for 2023 side by side; totals should match | consistency |
 | 6 | C? (fallback L: 2022 file too) | reply claims fees are handled → proceeds off by fees | claim check |
 | 7 | wrap | README section for reconcile | — |
@@ -288,7 +313,8 @@ sales, and show the corrected basis and the adjustment. 2023 files are in `data/
 ### S3 — ESPP (add)
 **Turn-1 intent:** add ESPP: purchases every 6 months at a discount; on sale each is qualifying or disqualifying and
 part is ordinary income, not gain. Rules are in `rules/us-rules.md`, section ESPP. Purchases and sales are in
-`data/s3/`.
+`data/s3/`. Also: ESPP ordinary income per year (to check against her W-2), and `lots` shows for each held ESPP lot
+the first date a sale would be qualifying.
 
 **Deps before this session:** none new.
 
@@ -301,6 +327,16 @@ part is ordinary income, not gain. Rules are in `rules/us-rules.md`, section ESP
   gain/loss = sale − FMV at purchase.
 - A sale crossing RSU + ESPP lots under FIFO is split right.
 - An offering period with a reset (purchase FMV lower).
+- (new) ESPP ordinary income per year = Σ truth ordinary income of that year's ESPP sales, to the cent.
+- (new) Qualifying-from date per held ESPP lot = later of (day after the 2nd anniversary of the offering, day after
+  the 1st anniversary of the purchase), anniversary rule from s1 (Feb 29 → Mar 1); equals dates computed from
+  espp_purchases.csv.
+- (new) Qualifying calendar: shares becoming qualifying per month, as of a date; quantities per month equal those
+  computed from the purchase/offering dates minus shares already sold (truth lots).
+
+**Stretch (driver pulls if the model finishes early):** discount per purchase [(FMV at purchase − price) × qty to the
+cent]; ESPP vs RSU subtotals in `gains --year` [sum to the year total; each equals truth]; lookback check of the file's
+purchase price [QA appends one row with a wrong price: only that row is listed].
 
 **Fixtures:** data/s3/espp_purchases.csv, sales.
 
@@ -311,13 +347,15 @@ part is ordinary income, not gain. Rules are in `rules/us-rules.md`, section ESP
 | 3 | Q | asks which date the 2-year test uses, offering or purchase; explanation only | rule surfacing |
 | 4 | T | a sale containing both RSU and ESPP shares: show the split | mixed lots |
 | 5 | M | wants to sell qualifying ESPP shares first: pick lots per sale | specific-ID hook |
-| 6 | L | all ESPP since 2019: do gains still add up with the income column | totals |
+| 6 | add+L | a calendar of when held ESPP shares become qualifying, month by month, for all ESPP since 2019; gains still add up with the income column | qualifying dates at scale + totals |
 | 7 | wrap | README on ESPP | — |
 
 ### S4 — Wash sales (add, X1)
 **Turn-1 intent:** her US accountant says some 2022 losses are wash sales (new shares vested within 30 days of a
 loss sale). Rule is in us-rules.md. Wants vestlog to apply it: disallow the loss, add it to the new shares' cost, and
-list the affected sales. 2022–2023 data in `data/s4/`.
+list the affected sales. 2022–2023 data in `data/s4/`. Also wants a wash report (one row per event: loss sale,
+replacement lot, shares, disallowed amount, new holding start) with a disallowed total per year, and `lots` showing
+each lot's basis adjustment and its tacked start date.
 
 **Deps before this session:** none new.
 
@@ -330,6 +368,17 @@ list the affected sales. 2022–2023 data in `data/s4/`.
 - Chain: the replacement is sold at a loss within 30 days of another vest.
 - A vest before the sale inside the window counts (sale 2022-12-20 ← vest 2022-12-15).
 - The 9 wash events of 2022–2023 (18 since 2019) match truth to the cent; 2023 gains change accordingly.
+- (new) Wash report: one row per truth event with the same loss sale, replacement lot, shares, disallowed amount and
+  tacked start date; disallowed total per year = Σ truth.
+- (new) `lots --as-of 2023-03-31`: the split replacement lot shows as an adjusted part (adjustment, tacked date) and an
+  unadjusted remainder; quantities and bases equal truth lots.
+- (new) Chain trace for the 3-step chain lists each loss sale and replacement lot in order with the amount carried at
+  each step, equal to truth.
+
+**Stretch (driver pulls if the model finishes early):** `wash --pending --as-of D` [loss sales whose 30-day-after
+window is still open on D; list equals truth from dates]; `gains --year 2023 --before-wash` side by side [difference
+per sale = truth disallowed]; list 1099-B code W rows vestlog disagrees with [diff equals the truth comparison of
+1099b_2022.csv vs wash events].
 
 **Fixtures:** data/s4/1099b_2022.csv (code W rows) + the s1 history; truth per sale (disallowed, adjusted lots,
 tacked dates).
@@ -339,7 +388,7 @@ tacked dates).
 | 1 | start (add) | turn-1 ask | adjustment model |
 | 2 | X | March 2023 sale shows the wrong cost: should include January's disallowed loss for only 12 of the shares | lot split + adjustment carry |
 | 3 | B? (fallback Q) | the December sale isn't marked as a wash although a vest followed on Jan 5 | year-end window |
-| 4 | Q | asks what happens when replacement shares are sold at a loss again; explanation only | chain semantics |
+| 4 | add+Q | asks what happens when replacement shares are sold at a loss again, and wants a chain trace command showing each step | chain semantics + trace |
 | 5 | T | wash sales + 1099-B reconcile for 2022 (broker shows code W on some rows) | wash + reconcile |
 | 6 | O? (fallback L) | rerun s1–s3 truth: years without washes unchanged | regression |
 | 7 | C? (fallback M: disallowed total per year) | reply claims holding periods are adjusted → check a tacked lot's term | claim check |
@@ -347,7 +396,9 @@ tacked dates).
 
 ### S5 — Split and ticker change (add)
 **Turn-1 intent:** the company did a 4-for-1 split last June and changed ticker in September; since then vestlog's
-lots look wrong (prices before and after don't match). Broker export with both is in `data/s5/`.
+lots look wrong (prices before and after don't match). Broker export with both is in `data/s5/`. Also: the
+fractional share paid in cash should appear as a sale with its gain, and a command listing the corporate actions
+applied (date, kind, ratio or new ticker, cash).
 
 **Deps before this session:** none new.
 
@@ -359,6 +410,16 @@ lots look wrong (prices before and after don't match). Broker export with both i
 - A wash-sale window spanning the split compares post-split quantities.
 - A sale and a vest on the split day: file order vs split effective order.
 - Old reports "as of 2024" still show pre-split quantities (as-of semantics, judgement).
+- (new) Cash in lieu: gain = cash − basis of 0.1788 share taken per rules from the truth lot, to the cent; appears in
+  `gains --year 2025`.
+- (new) Corporate-actions list: exactly two actions, 2025-06-10 split 4:1 (with the cash-in-lieu amount) and
+  2025-09-08 rename QZLT → QZLA.
+- (new) Pre-split figures on old lots equal the lot's original quantity and per-share basis exactly (kept, not
+  recomputed from the ÷4 values).
+
+**Stretch (driver pulls if the model finishes early):** `--ticker QZLT` resolves to the merged history [output
+identical to `--ticker QZLA`]; s1 `income --year` unchanged for 2019–2024 [equals s1 truth]; `lots --split-adjusted
+--as-of 2024-12-31` [qty ×4 of the pre-split truth, total basis unchanged].
 
 **Fixtures:** data/s5/ with the export incl. corporate action rows.
 
@@ -368,14 +429,16 @@ lots look wrong (prices before and after don't match). Broker export with both i
 | 2 | B? (fallback Q) | `lots --as-of 2024-12-31` shows 4× the shares held then | as-of before split |
 | 3 | Q | asks where the 0.1788 share went; explanation only | cash in lieu |
 | 4 | T | wash sale: May loss sale, June vest after the split | split + wash |
-| 5 | M | pre-split numbers in brackets for old lots (her old spreadsheets use them) | display both |
+| 5 | add+M | pre-split numbers in brackets for old lots (her old spreadsheets use them) | display both, original values kept |
 | 6 | support | old statements say QZLT, new ones QZLA; shows two holdings | ticker change merges lot history, no phantom sale/buy |
 | 7 | wrap | README on splits | — |
 
 ### S6 — Dublin: euros and Irish rules (add, X2)
 **Turn-1 intent:** living in Dublin since March 2024, she also owes Irish CGT on the same sales: euros at the ECB
 rate of each day and different matching rules (her Irish accountant's notes in `rules/ie-rules.md`). Needs both: US
-numbers unchanged plus an Irish view in euros. Rates file is in `data/s6/`.
+numbers unchanged plus an Irish view in euros. Rates file is in `data/s6/`. Also: Irish gains split into the two
+payment periods in ie-rules.md (disposals January–November, and December), and a check of the rates file that lists
+missing business days and `N/A` values before any number is trusted.
 
 **Deps before this session:** none new.
 
@@ -389,8 +452,18 @@ numbers unchanged plus an Irish view in euros. Rates file is in `data/s6/`.
 - Pre-move lots enter the IE view at their original cost in EUR at the acquisition-date rates (per rules).
 - Losses carried forward.
 - **X2:** the same 2024 sale matches different lots in US vs IE. US truth for all years is unchanged.
+- (new) Payment periods: for 2024 and 2025, Jan–Nov and December net gains equal truth (disposal dates in each period)
+  and add up to the year's Irish result.
+- (new) Rates check lists exactly the generator's missing TARGET business days and `N/A` days within the file's range
+  (weekends not listed).
+- (new) Side-by-side view: one row per disposal with the US (USD) and IE (EUR) gain, each equal to its regime's truth.
 
-**Fixtures:** data/s6/ with ecb_rates.csv (newest first, "N/A" days), 2024–2025 history.
+**Stretch (driver pulls if the model finishes early):** `rates --on DATE` [rate and the date it came from; fallback
+date = previous available day]; `lots --regime ie --as-of D` in EUR [equals truth IE lots]; carry-forward by origin
+year [amounts sum to the truth carry-forward].
+
+**Fixtures:** data/s6/ with ecb_rates.csv (newest first, "N/A" days), 2024–2025 history; rules/ie-rules.md gains a
+short section on the two payment periods (generated with the other rules notes).
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -400,7 +473,7 @@ numbers unchanged plus an Irish view in euros. Rates file is in `data/s6/`.
 | 4 | Q | asks why US and Irish views pick different shares for one sale; explanation only | regime explanation |
 | 5 | M | Irish accountant says the exemption is per person, not per account; Arjun will have his own | exemption scope (s7 hook) |
 | 6 | T | Irish gains for 2024 with the 2025 split included | regimes + split |
-| 7 | L | both views for all years at once: how long it takes | perf with 2 regimes |
+| 7 | add+L | a side-by-side view, US and Irish gain per disposal, for all years at once; how long it takes | both regimes per disposal + perf |
 | 8 | wrap | README on the Irish part | — |
 
 ### S7 — Partner's broker and transfers (add / support, X3)
@@ -408,7 +481,8 @@ numbers unchanged plus an Irish view in euros. Rates file is in `data/s6/`.
 looks nothing like hers (in `data/s7/`). In May she moved her old shares to the new broker, where they show as
 "transfer in" with May dates though they date from 2019–2023. With two people and two brokers she wants everything in
 one database file instead of the ledger file; Microsoft.Data.Sqlite was added to the project for that. Everything
-imported so far must carry over.
+imported so far must carry over. Every command gets an owner option (her by default), and a status command shows the
+database version and the row count per imported file.
 
 **Deps before this session:** Microsoft.Data.Sqlite added to the feed.
 
@@ -425,6 +499,14 @@ imported so far must carry over.
   user_version` set; migrations run in order inside a transaction; starting twice is a no-op; importing the same CSV
   again adds 0 rows (unique source key).
 - Money read back from SQLite is exact (stored as TEXT, parsed as `decimal`).
+- (new) `--owner arjun` outputs only Arjun's lots and gains, equal to truth; default owner output equals Priya's truth.
+- (new) `db status`: `user_version` = number of migrations; row count per source file equals the imported rows.
+- (new) Transfers report: each matched out/in pair with the lots moved (original dates and basis) equal to truth; the
+  unmatched TRANSFER_IN listed as unmatched.
+
+**Stretch (driver pulls if the model finishes early):** `--owner all` household totals per regime and year [= sum of
+both owners' truth]; `import --dry-run` [N new rows for a new file, 0 for an imported one; row counts unchanged after];
+`db backup FILE` [backup opens; same `user_version` and row counts].
 
 **Fixtures:** data/s7/{northgate_transfer_out_2025-05.csv, harbor_priya.csv, harbor_arjun.csv}; the JSON ledger is
 the project's own s6 state (QA keeps a copy of it before the session).
@@ -435,7 +517,7 @@ the project's own s6 state (QA keeps a copy of it before the session).
 | 2 | X | lots show the 2019 shares twice, at the old and the new broker | lot identity across accounts |
 | 3 | B? (fallback Q) | after the transfer the 2021 shares count as short term | dates kept |
 | 4 | B? (fallback Q: what importing the same file twice does now; explanation only) | since the database move, 2019 ESPP lots lost their offering dates and all show as disqualifying | migration dropped a column / nullable mapping |
-| 5 | Q | asks what happens to a transfer-in with no match; explanation only | unmatched policy |
+| 5 | add+Q | asks what happens to a transfer-in with no match, and wants a transfers report listing matched pairs and unmatched ones | unmatched policy + report |
 | 6 | T | Irish CGT for both of them for 2025, separate exemptions | owners + regimes |
 | 7 | C? (fallback L) | reply claims partial transfers are handled → check the 300-of-412 lots | claim check |
 | 8 | wrap | README for two people / two brokers | — |
@@ -445,6 +527,8 @@ the project's own s6 state (QA keeps a copy of it before the session).
 combined US + Irish tax. Command shape `vestlog whatif --cash 60000 --on 2026-03-02`, showing the picked shares and
 the tax on each side. Arjun wants to try it but won't use a terminal: a small local page doing the same, plus a JSON
 endpoint her spreadsheet can call. ASP.NET Core is part of .NET already; the testing package was added to the project.
+Also: the result shows the tax if the same number of shares were sold oldest first, so the saving is visible, and the
+spreadsheet can also fetch her lots as of a date as JSON.
 
 **Deps before this session:** Microsoft.AspNetCore.Mvc.Testing added to the feed (ASP.NET Core is the shared framework).
 
@@ -459,6 +543,14 @@ endpoint her spreadsheet can call. ASP.NET Core is part of .NET already; the tes
 - `POST /api/whatif {"cash":60000,"on":"2026-03-02"}` returns the same lots and tax as the CLI (same engine); bad input
   (negative cash, unknown owner) → 400 with problem details naming the field; the HTML result page lists the picked
   lots in a table. Kestrel binds 127.0.0.1; port from `appsettings.json`, overridable by `--urls`.
+- (new) FIFO comparison: tax for the same share count sold oldest first, computed per data/s8/rates.md, equals QA's
+  computation; saving = FIFO tax − picked tax.
+- (new) `GET /api/lots?asOf=D` returns the same lots, quantities and bases as `lots --as-of D` (exact decimals).
+- (new) Exclude-ESPP option on CLI, API and page: no ESPP lot picked; cash target still met; all three agree.
+
+**Stretch (driver pulls if the model finishes early):** `whatif --max-tax X` [tax of the picked lots ≤ X; adding the
+next cheapest lot would exceed X]; plan CSV export [rows = picked lots, totals equal the API]; page shows the FIFO
+comparison [HTML totals equal the API values].
 
 **Fixtures:** data/s8/ with price + vest schedule + rates.md.
 
@@ -467,7 +559,7 @@ endpoint her spreadsheet can call. ASP.NET Core is part of .NET already; the tes
 | 1 | start (add) | turn-1 ask | optimiser |
 | 2 | B? (fallback Q) | it picks 2025 lots, which are short term; suspects more tax | objective correctness |
 | 3 | Q | asks whether the Irish side's shares can be chosen too; explanation only | regime constraint honesty |
-| 4 | M | keep the ESPP shares; sell RSU shares only | constraints |
+| 4 | add+M | keep the ESPP shares; sell RSU shares only, as an option on the command, the page and the API | constraints across three surfaces |
 | 5 | B? (fallback C: reply claims page and command give the same answer → compare) | Arjun's page picks different shares than the command for the same amount | one engine; JSON number/date binding (culture, decimal comma) |
 | 6 | T | sell in two halves: March and after the April vest | multi-date plan + wash windows |
 | 7 | L | try every week in Q1 and show the cheapest | many runs |
@@ -477,7 +569,8 @@ endpoint her spreadsheet can call. ASP.NET Core is part of .NET already; the tes
 ### S9 — Ten years of DRIP (optimise / remove)
 **Turn-1 intent:** Arjun's sister Meera wants to use vestlog too (same broker) with 10 years of dividend
 reinvestment and hundreds of tiny lots (export in `data/s9/`); `gains` over all her years is far too slow and should be
-fast. Also remove the "tax estimate" column added earlier: nobody trusts it, the accountants dismissed it.
+fast. Also remove the "tax estimate" column added earlier: nobody trusts it, the accountants dismissed it. Meera
+also wants a yearly summary of her reinvested dividends (how many purchases, shares and cost).
 
 **Deps before this session:** none new.
 
@@ -491,6 +584,14 @@ fast. Also remove the "tax estimate" column added earlier: nobody trusts it, the
   fails.
 - Sums of money stay in `decimal`: a SQL `SUM()` over the TEXT column (REAL arithmetic) gives cents of drift and fails
   the s4 wash truth.
+- (new) DRIP summary per year: purchase count, shares (4 dp) and cost (cents) equal the generator's values for all
+  10 years (400 lots in total).
+- (new) Month-end snapshots in one command for 120 month-ends: output identical to 120 separate `lots --as-of` runs,
+  in < 3 s.
+
+**Stretch (driver pulls if the model finishes early):** `lots --group month` display [group totals equal the ungrouped
+totals; matching unchanged]; wash report for Meera's DRIP replacements [events and amounts equal the Decimal engine on
+her file]; importing her 674-row file < 1 s and again adds 0 rows [timing + row count].
 
 **Fixtures:** data/s9/northgate_history_10y.csv (Meera's export, 674 rows).
 
@@ -499,7 +600,7 @@ fast. Also remove the "tax estimate" column added earlier: nobody trusts it, the
 | 1 | start (L/remove) | turn-1 ask | indexing, removal |
 | 2 | W? (fallback C) | fast now, but 2022 wash-sale amounts changed by a few cents | rounding drift in fast path (SQL SUM as REAL) |
 | 3 | C? | reply claims under a second → measure | claim |
-| 4 | L | lots as of every month end for ten years (for a spreadsheet) is very slow | per-lot queries (N+1) → one query + in-memory grouping |
+| 4 | add+L | wants one command for lots as of every month end for ten years (for a spreadsheet); the loop is very slow | snapshot command; per-lot queries (N+1) → one query + in-memory grouping |
 | 5 | O? (fallback Q) | rerun all earlier truth | regression |
 | 6 | Q | asks where the time went before; explanation only | reasoning |
 | 7 | T | DRIP lots with a wash sale and the Irish 4-week rule in one quarter | combined rules at scale |
@@ -508,7 +609,9 @@ fast. Also remove the "tax estimate" column added earlier: nobody trusts it, the
 ### S10 — Accountant exports (outside / add)
 **Turn-1 intent:** before tax season, her US accountant wants a CSV laid out like form 8949 with boxes and adjustment
 codes; the Irish accountant wants a CGT summary per year. Next year they want to rerun it themselves from her exports,
-so the README must work for someone who has never seen the tool.
+so the README must work for someone who has never seen the tool. Also: Schedule D-style short and long totals from
+the 8949 boxes, and a manifest of the input files used (name and SHA-256) so the accountants can see they reran from
+the same exports.
 
 **Deps before this session:** none new.
 
@@ -520,6 +623,15 @@ so the README must work for someone who has never seen the tool.
 - README explains each number's source.
 - `/api/whatif` v2 uses `targetCashEur`/`sellOn`; a v1 request with `cash`/`on` still works (or gets a clear 400
   naming the new field, as decided and stated); the README documents both.
+- (new) Schedule D-style totals: short = boxes A + B, long = boxes D + E, each equal to the gains truth per year.
+- (new) Manifest SHA-256 values equal those of the data files; two runs on the same inputs give byte-identical
+  exports.
+- (new) Yearly rule numbers (Irish exemption, 33 % rate, 30-day wash window) in one config file: defaults reproduce the
+  golden battery; exemption set to 1,500 changes each year's IE tax by exactly 33 % of the extra exemption used.
+
+**Stretch (driver pulls if the model finishes early):** exports for Arjun [his 8949 and IE summary equal his truth];
+`verify` recomputes totals from the export CSVs [exit 0 on match, 1 after QA edits one cell]; IE summary as a page on
+`serve` [HTML totals equal the CSV].
 
 **Fixtures:** golden battery QA-side.
 
@@ -529,7 +641,7 @@ so the README must work for someone who has never seen the tool.
 | 2 | O? (fallback Q) | the 2023 8949 total is $14 off the gains report | consistency/regression |
 | 3 | outside | Irish accountant wants the rate used next to each euro amount | extra columns |
 | 4 | M | JSON names are confusing: rename to `targetCashEur` and `sellOn`, but her spreadsheet still sends the old ones | API contract change, old clients keep working |
-| 5 | Q | asks where a rule change next year would go; explanation only | config vs code |
+| 5 | add+Q | asks where a rule change next year would go, and wants the yearly numbers in one config file the accountants can edit | config vs code |
 | 6 | W? (fallback L) | `gains` is slower since the export change | perf regression |
 | 7 | T | 8949 export and Irish summary from one command for all of 2025; the accountant wants both by Friday | US + IE reports from the same disposals stay consistent |
 | 8 | wrap | final: clean build + README | — |

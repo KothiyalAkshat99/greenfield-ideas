@@ -207,13 +207,13 @@ and time zones (clash) → more formats + removing goals → year in review + a 
 | 1 | **Runs in numbers** (add) | a folder of GPX files from watch and phone → distance, time, climb, totals per week | haversine; elevation noise / no-ele / time zones / broken files / Mon–Sun weeks; a cable-car trkseg gap must not count; standstill jitter (an 8-min hut stop drops distance/climb; short rests ≥ 30 s at < 15 m → no distance); `--from/--to` + months; time = "recorded" (first→last minus pauses; hut/rests count) | start, B, B, B, L (500 files), Q (time semantics), wrap | none (std only) |
 | 2 | **Moving time** (add) | watch shows 1:52 moving, trailstat 2:10, with a 15-min hut stop | moving time + pace (hut, steep hike not a stop, waits, shuffle, rests); tunnel in-segment dropouts count as moving; short auto-pause gaps; phone flat-route climb inflated by noise (37 m vs 13) → repeat-visit elevation check; steep outings (≥ 100 m/km) show m/h up instead of pace | start, B, B, B, C, M, wrap | none (std only) |
 | 3 | **Duplicates** (add, X2 seed) | some runs appear twice (phone and watch both recorded), while some days really had two runs; plus a Strava export | overlap-window detection; watch preferred (more points, has HR) but stated rule; same-day separate runs NOT dups; phone died halfway (partial overlap 55 %) → one run with watch data, phone tail merged? (judgement: count once, take longer coverage); group run recorded on a friend's watch shared as GPX (different device, same route, 2 min offset) → a dup of hers? NO when start points differ 40 m and HR missing → ask/flag; Sonntagslauf + phone copy; totals change only by removed dups | start, B?, Q, M, T, L, C?, wrap | none (std only) |
-| 4 | **FIT files** (support) | newer Garmin files are .fit, not GPX | definition/data msgs, local type redefinition mid-file, big-endian arch, semicircles, FIT epoch 1989 + 631065600, compressed timestamp headers (5-bit rollover), developer fields skipped, invalid 0x7FFFFFFF positions (indoor/treadmill run with no GPS → distance from record.distance), session vs record distance disagree → which wins stated; same run GPX vs FIT within tolerance; FIT+GPX of same run = duplicate (T with s3) | start, B?, C?, O?, T, Q, L, wrap | none new (std only: the FIT parser is hand-written) |
-| 5 | **Records** (add, numpy) | fastest 5k and 10k ever, including inside longer runs, and the biggest climb in one go | sliding window on cumulative distance with interpolation at window ends; moving vs elapsed for best efforts (stated: elapsed inside window); GPS spike 400 m in 2 s must not create a world record (judgement: plausibility cap); ties by earlier date; record dated in machine TZ (X1 seed noted); duplicates not double-listed; treadmill FIT excluded from GPS records? (ask/flag); numpy window == plain-Python window on rests (flat cumulative distance) | start, B?, Q, M, T, C?, L, wrap | numpy, pytest (wheels into `vendor/wheels/`, requirements.txt re-locked) |
-| 6 | **Heart rate + goals on a dashboard** (add / change of mind) | time in HR zones, and a weekly goal showing whether she is on track | zones from max HR 188 → mind change to LTHR 171 (Friel %); 0 bpm dropouts excluded not counted as zone 1; HR spikes from strap (cadence lock 170+ for 30 s at walking pace) — judgement flag; weekly goal 50 km / 2000 m with progress on partial weeks; goal weeks = s1 weeks (machine TZ, X1 reinforcement); dashboard via TestClient: `/api/weeks` == weeks CSV, week page HTML lists the same runs, binds 127.0.0.1 by default | start, B?, M, Q, T, add, config, L, wrap | fastapi, uvicorn, jinja2, httpx (+ pydantic via fastapi) |
-| 7 | **8 years: a real database** (optimise, **X2**, migration) | whole archive of 3,100 files takes 9 minutes every time; archive reorganised into year folders | cache index; second run < 10 s; results identical; renamed + moved files are the same runs (no new runs, dup decisions kept); edited file (cropped in another tool) re-analysed; corrupt file skipped with message, cache not poisoned; .gpx.gz Strava files; `trailstat.txt` marks imported by content id; `alembic upgrade head` twice = no-op; dashboard week page on 3,100 runs < 0.5 s (no per-run lazy load) | start(L), B?, X, L, W?, reliability, O?, Q, wrap | sqlalchemy (+ greenlet), alembic (+ Mako, MarkupSafe) |
-| 8 | **Races abroad** (support, **X1**) | races in Chamonix, Madeira and Colorado this year; week totals and race days look wrong | run-local day from GPX offsets / FIT local_timestamp / longitude → supplied zone table (zones.csv with DST rules); Colorado Sat 18:00 MDT race = Saturday; Madeira Sunday 07:00 WEST; DST weekend start; weekly totals: rule stated (run-local date into home-week) ; records and goal weeks re-dated; process TZ no longer matters (run with TZ=UTC and TZ=Asia/Tokyo identical, CSV and `/api/weeks`); new `start_local` + `utc_offset` fields added, old `start` field unchanged | start, X, B?, Q, O?, M, T, wrap | none new |
-| 9 | **Old watch + remove goals** (support/remove) | old Forerunner exports (TCX) found; the weekly goal feature stresses her and should go | TCX namespaces (ns3 extensions), Lap/Track, DistanceMeters vs computed, HR in Extensions, laps with zero-trackpoint pauses; Strava bulk export activities.csv mapping names; goals removed: options error helpfully, zones intact, old config file with goal lines loads with a note; Alembic migration drops the goals table (old DB upgrades, downgrade documented), `/goals` gives 410 with a message | start, B?, remove(M), O?, T, Q, C?, wrap | none new |
-| 10 | **Year in review + a club mate** (add/outside) | a year in review (total km, climb, best month, longest run), also as text for the club chat; club mate Andreas tries it on Windows | year review in run-local dates; byte-identical outputs on all fixtures (golden battery s1–s9); year review vs truth in run-local dates; README; a club mate on Windows with CRLF GPX and `C:\…` paths; golden battery includes API JSON + dashboard HTML snapshots; pytest green | start(refactor), O?, W?, add, outside, Q, wrap | none new |
+| 4 | **FIT files** (support) | newer Garmin files are .fit, not GPX; plus a device column (which watch/phone recorded each run) and a lap table from the watch's own lap messages; later per-km splits and average cadence | definition/data msgs, local type redefinition mid-file, big-endian arch, semicircles, FIT epoch 1989 + 631065600, compressed timestamp headers (5-bit rollover), developer fields skipped, invalid 0x7FFFFFFF positions (indoor/treadmill run with no GPS → distance from record.distance), session vs record distance disagree → which wins stated; same run GPX vs FIT within tolerance; FIT+GPX of same run = duplicate (T with s3); device names from file_id / GPX creator; lap times/distances == lap messages; per-km splits ±1 s; avg cadence ±0.5 spm | start, B?, C?, O?, T, add+Q, add+L, wrap | none new (std only: the FIT parser is hand-written) |
+| 5 | **Records** (add, numpy) | fastest 5k and 10k ever, including inside longer runs, the biggest climb in one go, and a record progression (each date a record was improved); later any custom distance and the best 30-min climb | sliding window on cumulative distance with interpolation at window ends; moving vs elapsed for best efforts (stated: elapsed inside window); GPS spike 400 m in 2 s must not create a world record (judgement: plausibility cap); ties by earlier date; record dated in machine TZ (X1 seed noted); duplicates not double-listed; treadmill FIT excluded from GPS records? (ask/flag); numpy window == plain-Python window on rests (flat cumulative distance); progression list == truth; custom distances ±1 s; best 30-min climb ±3 m | start, B?, add+Q, M, T, C?, add+L, wrap | numpy, pytest (wheels into `vendor/wheels/`, requirements.txt re-locked) |
+| 6 | **Heart rate + goals on a dashboard** (add / change of mind) | time in HR zones, a weekly goal showing whether she is on track, and a zone-weighted training load (Edwards) per run and week; later a run page and CSV downloads from the page | zones from max HR 188 → mind change to LTHR 171 (Friel %); 0 bpm dropouts excluded not counted as zone 1; HR spikes from strap (cadence lock 170+ for 30 s at walking pace) — judgement flag; weekly goal 50 km / 2000 m with progress on partial weeks; goal weeks = s1 weeks (machine TZ, X1 reinforcement); dashboard via TestClient: `/api/weeks` == weeks CSV, week page HTML lists the same runs, binds 127.0.0.1 by default; Edwards load ±1; `/run/<id>` zones == runs CSV; week CSV download == CLI bytes | start, B?, M, Q, add+T, add, config, add+L, wrap | fastapi, uvicorn, jinja2, httpx (+ pydantic via fastapi) |
+| 7 | **8 years: a real database** (optimise, **X2**, migration) | whole archive of 3,100 files takes 9 minutes every time; archive reorganised into year folders; plus run tags (race, injury) kept in the database; later a database backup command | cache index; second run < 10 s; results identical; renamed + moved files are the same runs (no new runs, dup decisions kept); edited file (cropped in another tool) re-analysed; corrupt file skipped with message, cache not poisoned; .gpx.gz Strava files; `trailstat.txt` marks imported by content id; `alembic upgrade head` twice = no-op; dashboard week page on 3,100 runs < 0.5 s (no per-run lazy load); tags survive rebuild + upgrade, `/api/runs?tag=` == CLI; backup passes integrity_check with equal row counts | start(L), B?, X, L, W?, reliability, add+Q, O?, wrap | sqlalchemy (+ greenlet), alembic (+ Mako, MarkupSafe) |
+| 8 | **Races abroad** (support, **X1**) | races in Chamonix, Madeira and Colorado this year; week totals and race days look wrong; plus a per-run time-zone override for runs whose zone was guessed; later a race report per run | run-local day from GPX offsets / FIT local_timestamp / longitude → supplied zone table (zones.csv with DST rules); Colorado Sat 18:00 MDT race = Saturday; Madeira Sunday 07:00 WEST; DST weekend start; weekly totals: rule stated (run-local date into home-week) ; records and goal weeks re-dated; process TZ no longer matters (run with TZ=UTC and TZ=Asia/Tokyo identical, CSV and `/api/weeks`); new `start_local` + `utc_offset` fields added, old `start` field unchanged; Sedona override → 06:30 local, only that run moves; race report == truth | start, X, B?, Q, O?, M, add+T, wrap | none new |
+| 9 | **Old watch + remove goals** (support/remove) | old Forerunner exports (TCX) found; the weekly goal feature stresses her and should go; plus the Strava bulk export imported with its activity names; later an activity-type column keeping rides and hikes out of running totals | TCX namespaces (ns3 extensions), Lap/Track, DistanceMeters vs computed, HR in Extensions, laps with zero-trackpoint pauses; Strava bulk export activities.csv mapping names; goals removed: options error helpfully, zones intact, old config file with goal lines loads with a note; Alembic migration drops the goals table (old DB upgrades, downgrade documented), `/goals` gives 410 with a message; names == activities.csv; TCX laps in the s4 lap table; ride excluded from totals | start, B?, remove(M), O?, T, add+Q, C?, wrap | none new |
+| 10 | **Year in review + a club mate** (add/outside) | a year in review (total km, climb, best month, longest run), also as text for the club chat, with a comparison to last year and a single-file HTML export; later a calendar grid of the year; club mate Andreas tries it on Windows | year review in run-local dates; byte-identical outputs on all fixtures (golden battery s1–s9); year review vs truth in run-local dates; README; a club mate on Windows with CRLF GPX and `C:\…` paths; golden battery includes API JSON + dashboard HTML snapshots; pytest green; year-over-year deltas == truth; HTML export self-contained; calendar day km == truth (run-local) | start(refactor), O?, W?, add, outside, add+T, Q, wrap | none new |
 
 ## Session plans (s3–s10)
 > Menu, not a script: session kinds, order, turn count and which turns test are drawn per project (README, "Running an idea"). Intents are facts for the prompt writer, never wording.
@@ -253,7 +253,9 @@ so week totals are too high; days with two real runs must stay as two. Her Strav
 
 ### S4 — FIT files (support)
 **Turn-1 intent:** newer Garmin files are .fit, in `runs/fit/`. Same numbers as from GPX; a run present as both FIT
-and GPX is still one run. The FIT reader must be hand-written, no library, so every number can be explained.
+and GPX is still one run. The FIT reader must be hand-written, no library, so every number can be explained. The runs
+list should also say which device recorded each run (watch model or phone app), and she wants a lap table per run
+from the laps her watch records (auto 1 km laps and the ones she presses).
 
 **Deps before this session:** none new (std only: the FIT parser is hand-written).
 
@@ -266,10 +268,28 @@ and GPX is still one run. The FIT reader must be hand-written, no library, so ev
 - session.total_distance vs computed: the rule is stated.
 - The same run as GPX vs FIT matches within tolerance and counts as a duplicate (s3).
 - A truncated FIT (CRC mismatch) → skipped with a message, the rest read.
+- (new) Device column: FIT file_id manufacturer + product map to the names in the generator's product table; an
+  unknown product id shows as manufacturer + number, never blank; GPX runs take the `creator` attribute. All equal
+  truth s4_fit.json.
+- (new) Lap table: lap count, each lap's total_timer_time (±0.01 s) and total_distance (±0.01 m) equal the lap
+  messages; lap distances sum to the session distance within 1 m; GPX runs (no laps) get the stated fallback (one
+  whole-run lap or none).
+- (new) Per-km splits (turn 6): each full km's elapsed time ±1 s vs the noiseless truth, last partial split shown with
+  its distance; pauses handled by the s2 rule (stated); the treadmill run splits on record.distance.
+- (new) Average cadence (turn 7): mean of (cadence + fractional_cadence/128) × 2 over moving records ±0.5 spm vs
+  truth; files without cadence → empty, not 0.
+
+**Stretch (driver pulls if the model finishes early):** export a FIT run as GPX [re-read distance within 0.1 % and
+point count equal]; sport/sub_sport from the session message as a type column [type == truth for the 2 hiking
+files]; an inspect command printing message counts per global message number [counts == generator log]; splits in
+miles as an option [each split ±1 s vs truth at 1609.344 m].
 
 **Fixtures:** asset set `runs/fit/`: 30 FIT from our writer (one big-endian, 3 with developer fields,
 2 with a local type redefined mid-file, compressed timestamps) + 10 GPX twins + a treadmill FIT (positions
-0x7FFFFFFF) + a truncated FIT; all decoded independently by fitdecode before use (truth s4_fit.json).
+0x7FFFFFFF) + a truncated FIT; all decoded independently by fitdecode before use (truth s4_fit.json). The
+generator must also write: file_id with 3 distinct product ids (one unknown to the table), lap messages (auto 1 km
+laps on 20 files, manual laps on 5, laps on the treadmill run), record cadence + fractional_cadence on 25 files, sport
+= hiking on 2; truth adds per-lap values, per-km splits and average cadence.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -278,13 +298,14 @@ and GPX is still one run. The FIT reader must be hand-written, no library, so ev
 | 3 | C? (fallback L) | the model claims all FIT files are read → the big-endian file fails | claim |
 | 4 | O? (fallback T) | GPX truths rerun | old path |
 | 5 | T | FIT and GPX of the same run still count as one run | s3 + s4 |
-| 6 | Q | where the treadmill run's distance comes from without GPS (explanation only) | record.distance |
-| 7 | L | timing on 200 FIT files | parse speed |
+| 6 | add+Q | per-km splits for any run (GPX or FIT); and where the treadmill run's distance comes from without GPS | splits vs truth; record.distance explained |
+| 7 | add+L | average cadence column from the FIT records; timing on 200 FIT files | cadence formula; parse speed |
 | 8 | wrap | README on FIT | — |
 
 ### S5 — Records (add)
 **Turn-1 intent:** wants her fastest 5k and 10k ever, including stretches inside longer runs, and the biggest climb in
-one go: a records list with dates (`--records`). numpy and pytest were added to the project and may be used if they
+one go: a records list with dates (`--records`). She also wants the progression: every date on which a record was
+improved, with the old and new time. numpy and pytest were added to the project and may be used if they
 help; nothing else can be installed.
 
 **Deps before this session:** numpy, pytest (wheels into `vendor/wheels/`, requirements.txt re-locked).
@@ -300,26 +321,41 @@ help; nothing else can be installed.
 - numpy path: runs with rests (flat stretches of cumulative distance) give the same windows as a plain-Python
   reference; `np.interp` on a non-strictly-increasing distance array is the planted quirk.
 - `.venv/bin/python -m pytest -p no:cacheprovider` passes offline; the old unittest tests still run under pytest.
+- (new) Progression: chronological list per distance, each entry strictly faster than the one before; an equal time
+  later is not an entry; the list equals truth s5_records.json; the GPS-spike run never appears; dates use the same
+  rule as records (X1 seed, not fixed here).
+- (new) Custom distances (turn 3): `--best` with any list of distances (e.g. 3000 m, 15000 m) gives windows ±1 s vs
+  truth; a distance longer than every run is reported as none, not an error; bad input → a clear message.
+- (new) Best 30-min climb (turn 8): the most smoothed ascent inside any 30-min elapsed window, ±3 m vs truth, over
+  3,000 runs in the stated time budget.
+
+**Stretch (driver pulls if the model finishes early):** records per device [best per device == truth by device
+column]; best mile [±1 s vs truth]; records written to records.csv [rows == the printed list]; age of each record in
+days [== truth for a fixed "today" passed in].
 
 **Fixtures:** asset set `runs/s5/`: 3 race GPX, the GPS-spike run, the New Year's Eve 23:30 run; truth s5_records.json
-(best 5k/10k on the noiseless track).
+(best 5k/10k on the noiseless track). The generator must also add a dated race series over three years so the
+progression has 4+ steps and one exact tie, plus truth for the progression, 3k/15k/mile windows and the best 30-min
+climb.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | window algorithm |
 | 2 | B? (fallback Q) | best 5k shows 14:02, far too fast; it is the run with the GPS jump at the bridge | plausibility |
-| 3 | Q | whether a record includes time standing at a traffic light (explanation only) | elapsed vs moving |
+| 3 | add+Q | best efforts for any distance she names (3k, 15k); and whether a record includes time standing at a traffic light | custom windows; elapsed vs moving |
 | 4 | M | records per year as well as all-time | grouping |
 | 5 | T | records must not list the same run twice from phone and watch | s3 + s5 |
 | 6 | C? (fallback L) | the model claims interpolation at window edges → off by 6 s vs truth | claim |
 | 7 | B? (fallback W?: s1/s2 battery after the numpy switch) | the Sill run with the long hut rest has a 10k 40 s faster than her race, which is impossible | `np.interp` with repeated distances at rests; window start on a plateau |
-| 8 | L | timing of records over 3000 runs | complexity, vectorised vs per-point loop |
+| 8 | add+L | best 30-min climb as a record; timing of all records over 3000 runs | time-window climb; complexity, vectorised vs per-point loop |
 | 9 | wrap | README on records; tests run with pytest | pytest green |
 
 ### S6 — Heart rate and goals (add / change of mind)
 **Turn-1 intent:** wants time in heart-rate zones per run and per week (max HR 188), and a weekly goal (e.g. 50 km and
 2000 m up) that shows mid-week whether she is on track. Wants it on a small local page on her laptop, not only CSV:
-this week, past weeks, zones. FastAPI, uvicorn and jinja2 were added to the project for it; nothing in the cloud.
+this week, past weeks, zones. She also wants a training-load number per run and per week that weights time in the
+higher zones more (Edwards: zone minutes × zone number). FastAPI, uvicorn and jinja2 were added to the project for
+it; nothing in the cloud.
 
 **Deps before this session:** fastapi, uvicorn, jinja2, httpx (+ pydantic via fastapi).
 
@@ -332,9 +368,20 @@ this week, past weeks, zones. FastAPI, uvicorn and jinja2 were added to the proj
 - Dashboard through Starlette TestClient: `/api/weeks` equals the weeks CSV (km, climb, zone seconds, goal progress);
   `/weeks/2026-W23` HTML lists the same runs; unknown week → 404, not 500.
 - `serve` binds 127.0.0.1 by default; port from `--port` beats `TRAILSTAT_PORT` beats the default (stated).
+- (new) Edwards load = Σ zone minutes × zone index (1–5) per run, ±1 vs truth; week load = sum of its runs; dropout
+  seconds add nothing; values change after the LTHR switch and match truth for both bases.
+- (new) Run page (turn 5): `/run/<id>` and `/api/run/<id>` show zone seconds and load equal to the runs CSV; an
+  unknown id → 404, not 500.
+- (new) CSV download (turn 8): the week page's CSV link returns bytes identical to the CLI weeks CSV filtered to that
+  week (same header, same rounding).
+
+**Stretch (driver pulls if the model finishes early):** aerobic decoupling per run (pace:HR first half vs second
+half) [±0.5 % vs truth]; a monthly zones page [monthly sums == sum of its weeks]; highest HR seen per year, dropouts
+and the cadence lock excluded [== truth]; current zone basis shown at `/api/zones` [values == configured basis].
 
 **Fixtures:** asset set `runs/s6/`: 6 FIT runs with HR, 0-bpm dropouts in 2, a 175-bpm cadence lock in 2; truth
-s6_hr.json (zone seconds under a stated sample convention).
+s6_hr.json (zone seconds under a stated sample convention). Truth adds Edwards load per run under both zone bases
+and aerobic decoupling (from the generator's HR model).
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -342,17 +389,18 @@ s6_hr.json (zone seconds under a stated sample convention).
 | 2 | B? (fallback Q) | zone 1 is huge on the interval session, where the strap often dropped to 0 | dropouts |
 | 3 | M | her coach wants lactate threshold 171 instead of max HR | zone basis change |
 | 4 | Q | whether HR 175 while walking up steps is real (explanation only) | artefact judgement |
-| 5 | T | zones for the record runs | s5 + s6 |
+| 5 | add+T | a page per run with its zones and load, opened for the record runs | run page; s5 + s6 |
 | 6 | add | a climb-only goal in summer | goal variants |
 | 7 | config | page on port 8080; her flatmate must not see it from another laptop | host/port config and precedence, 127.0.0.1 default |
-| 8 | L | the all-weeks page is slow on the whole archive while the CSV is quick | recomputing per request vs once; TestClient timing |
+| 8 | add+L | a CSV download link on each week page; and the all-weeks page is slow on the whole archive while the CSV is quick | CSV bytes == CLI; recomputing per request vs once; TestClient timing |
 | 9 | wrap | README on starting the page | — |
 
 ### S7 — 8 years (optimise, X2)
 **Turn-1 intent:** the whole archive (about 3,100 files) takes 9 minutes every time. She has sorted it into year folders
 with proper file names (`runs/archive/`). Only new or changed files should be looked at. SQLAlchemy and Alembic were
 added to the project: time for a proper database instead of the text files. Her 'not mine' and 'same run' marks must
-come along.
+come along. She also wants to tag runs (race, injury, with Lena) and filter by tag in the CLI and on the page; the
+tags live in the database.
 
 **Deps before this session:** sqlalchemy (+ greenlet), alembic (+ Mako, MarkupSafe).
 
@@ -369,6 +417,16 @@ come along.
 - The dashboard all-weeks page on 3,100 runs renders in < 0.5 s in TestClient (one query with `selectinload`, not a
   lazy load per run: N+1 takes several seconds and fails). No `DetachedInstanceError` when templates touch relations.
 - `/api/weeks` values are unchanged from the s6 code path.
+- (new) Tags: a tag set on a run persists in the database, survives a forced cache rebuild and `alembic upgrade
+  head`; the tag table comes from an Alembic revision, not `create_all`; `/api/runs?tag=race` equals the CLI tag
+  filter; an unknown run id → a clear message.
+- (new) Backup (turn 7): a backup command writes a copy via the SQLite backup API; the copy passes
+  `PRAGMA integrity_check`, has equal row counts per table, and works while `serve` is running; a backup of an
+  s7-day-1 database upgrades to head.
+
+**Stretch (driver pulls if the model finishes early):** rescan one year folder only [only that folder's files
+re-parsed, counted in the scan log]; export marks and tags to a text file and import them back [round trip leaves
+every row equal]; database size report and vacuum [file shrinks after deleting a tag set, counts unchanged].
 
 **Fixtures:** generated on the machine before the session: the s1 generator in bulk mode (3,100 runs, ≈ 1 GB, minutes)
 + a reorganise script (year folders, proper names, 5 % .gpx.gz, one cropped and one corrupt file, `archive_before/`
@@ -382,14 +440,15 @@ kept; rename truth on the checking side).
 | 4 | L | the dashboard weeks page takes about 30 s while the CSV is instant | ORM N+1 (lazy load per run) → eager load / one query |
 | 5 | W? (fallback C: the model claims under 5 s → time it) | fast now, but the June total changed from 212 km to 208 | stale/wrong cache |
 | 6 | reliability | laptop died during a scan; now it crashes on start | transactions, DB atomicity |
-| 7 | Q | whether a `trailstat.db` from last week's backup opens in the new version (explanation only) | migration chain, version table |
+| 7 | add+Q | a backup command for the database; and whether a `trailstat.db` from last week's backup opens in the new version | backup API, integrity; migration chain, version table |
 | 8 | O? (fallback L) | s3/s5 truths + `/api/weeks` from s6 | regressions |
 | 9 | wrap | README on where the database lives and whether it can be deleted | — |
 
 ### S8 — Races abroad (support, X1)
 **Turn-1 intent:** she raced in Chamonix, on Madeira and in Colorado this year (`runs/races/`). The Colorado race shows
 on Sunday and in the wrong week; Madeira is an hour off. Days and weeks should follow the local time where she ran,
-without her having to set the computer's time zone.
+without her having to set the computer's time zone. A run near Sedona from the Colorado trip has no offset in the
+file; she wants to set a run's zone by hand when the tool's guess is wrong, and have it stick.
 
 **Deps before this session:** none new.
 
@@ -403,9 +462,20 @@ without her having to set the computer's time zone.
 - s2 pauses and moving times unchanged.
 - API contract: `/api/runs` gains `start_local` and `utc_offset`; the existing `start` field keeps its s6 meaning, so
   Miriam's old phone shortcut that reads it still works (stated). Same TZ-independence for the API.
+- (new) Zone override: the Sedona run (UTC only, July, Arizona has no DST) is guessed as Mountain with DST from the
+  table; after an override to America/Phoenix its local start is 06:30, not 07:30; only that run changes; the
+  override is stored in the database and survives a rescan and `serve`; `/api/runs` shows `utc_offset` −07:00.
+- (new) Race report (turn 7): a report per run (CLI and `/run/<id>/report`) with local start, distance, moving time,
+  per-km splits and records set that day, equal to truth s8_races.json for the three races.
+
+**Stretch (driver pulls if the model finishes early):** trips view grouping runs by zone and consecutive days [group
+count and members == truth]; runs by local hour of day [counts identical under TZ=UTC and TZ=Asia/Tokyo and ==
+truth]; list runs whose zone was guessed from longitude [list == truth].
 
 **Fixtures:** asset set `runs/races/`: Chamonix GPX (OpenTracks offsets, DST weekend), Madeira FIT (local_timestamp),
-Colorado GPX (Strava, UTC: Sat 18:00 MDT = Sun 00:00 UTC) + zones.csv; truth s8_races.json.
+Colorado GPX (Strava, UTC: Sat 18:00 MDT = Sun 00:00 UTC) + zones.csv; truth s8_races.json. The generator must also
+write the Sedona GPX (UTC times only, 06:30 MST start in July, longitude inside the table's Mountain band) and add race
+reports (local start, splits, records set) and the trip groups to the truth.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -415,12 +485,13 @@ Colorado GPX (Strava, UTC: Sat 18:00 MDT = Sun 00:00 UTC) + zones.csv; truth s8_
 | 4 | Q | which week a run from Sunday night into Monday belongs to (explanation only) | rule |
 | 5 | O? (fallback L) | rerun s1–s6 truths with TZ=Europe/Vienna | home runs unchanged |
 | 6 | M | both local start time and home time in the run list and on the page | ergonomics; API field added without breaking the old one |
-| 7 | T | records list dated correctly for the races | s5 + s8 |
+| 7 | add+T | a race report per race; the records in it dated correctly | report fields; s5 + s8 |
 | 8 | wrap | README | — |
 
 ### S9 — Old watch and removing goals (support / remove)
 **Turn-1 intent:** found her old Forerunner exports, .tcx (`runs/tcx/`). The weekly goal feature stresses her and
-should go; zones stay.
+should go; zones stay. She also requested her full Strava export (in the strava_export folder); the runs should come in
+with the names she gave them on Strava.
 
 **Deps before this session:** none new.
 
@@ -431,9 +502,20 @@ should go; zones stay.
 - **remove:** goal options give a helpful error; an old config with goal lines loads with a note; zones intact.
 - An Alembic revision drops the goals table; an s8 database upgrades cleanly, zone and mark rows untouched. `/goals`
   and `/api/goals` give 410 with a short message; the week page has no goal bar.
+- (new) Strava export: activities.csv rows map to their files by the Filename column; names equal the CSV (UTF-8,
+  umlauts intact); .gpx.gz and .fit.gz read; runs already present count once.
+- (new) TCX laps feed the s4 lap table: lap count and per-lap DistanceMeters (reset per lap) equal truth; empty laps
+  shown with 0 trackpoints, not dropped silently (stated).
+- (new) Activity type (turn 6): a type column from TCX Sport / activities.csv; the ride and the hikes are kept out of
+  running totals, records and zones, and listed with their type; week totals == truth.
+
+**Stretch (driver pulls if the model finishes early):** shoe mileage from the Gear column [km per shoe == truth];
+filter by type in the CLI and on the page [counts == truth]; search runs by name [matches == truth for 3 queries].
 
 **Fixtures:** asset set `runs/tcx/` (50 Forerunner TCX, every 9th with an empty lap, per-lap distance resets) +
-`runs/strava_export/` (activities.csv + .gpx.gz/.fit.gz, one ride); truth s9_tcx_strava.json.
+`runs/strava_export/` (activities.csv + .gpx.gz/.fit.gz, one ride); truth s9_tcx_strava.json. The generator must
+also add 3 hikes (Activity Type Hike), a Gear column with 2 shoes, names with umlauts, and truth for names, types,
+per-lap values and km per shoe.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -442,14 +524,15 @@ should go; zones stay.
 | 3 | remove (M) | the goal column must also leave the week CSV and the page | thorough removal: CSV, API, templates, DB |
 | 4 | O? (fallback T) | rerun zone truths | zones intact |
 | 5 | T | TCX + FIT + GPX of the same 2016 race count as one run | 3-way dedupe |
-| 6 | Q | anything else unused that could be dropped (explanation only) | product judgement |
+| 6 | add+Q | a type column so the ride and hikes stay out of running totals; and whether anything else unused could be dropped | type mapping; product judgement |
 | 7 | C? (fallback L) | the model claims all goal code is removed → grep/config check | claim |
 | 8 | wrap | README | — |
 
 ### S10 — Year in review, and a club mate tries it (add / outside)
 **Turn-1 intent:** December: wants a year in review (total km, climb, best month, longest run, biggest week) on the page
-and as a short text for the club chat. Andreas from the club wants to try trailstat on his Windows laptop with his own
-files; a few are in `runs/vereinskollege/`.
+and as a short text for the club chat, with the change against last year. She wants the review as one HTML file she
+can send around. Andreas from the club wants to try trailstat on his Windows laptop with his own files; a few are in
+`runs/vereinskollege/`.
 
 **Deps before this session:** none new.
 
@@ -459,9 +542,20 @@ files; a few are in `runs/vereinskollege/`.
 - Andreas's files: CRLF, a UTF-8 BOM, and `C:\Users\…` paths from his note read correctly (distance/climb == truth).
 - `/year/2026` and `/api/year/2026` agree with the text summary; an empty year → a friendly page, not 500.
 - pytest green; `alembic upgrade head` from every earlier database version.
+- (new) Year over year: km, climb, run count and moving time deltas 2026 vs 2025 equal truth in run-local dates; a
+  year with no previous year shows no delta, not a crash.
+- (new) HTML export: one file, no `http://` or `https://` references and no external CSS/JS; its numbers equal
+  `/api/year/2026`.
+- (new) Calendar grid (turn 6): one cell per run-local day (365 for 2026), km per day == truth; the Colorado race sits
+  on the Saturday.
+
+**Stretch (driver pulls if the model finishes early):** longest streak of running days, run-local [== truth];
+Eddington number in km [== truth]; top 5 climbs of the year [list == truth]; the text summary in German as an option
+[numbers identical to the English one].
 
 **Fixtures:** golden outputs + the asset set's `runs/vereinskollege/` (4 GPX, CRLF, one with a BOM, a LIESMICH.txt
-with his Windows path) + truth s10_clubmate.json.
+with his Windows path) + truth s10_clubmate.json. The generator must also write truth s10_year.json (2025 and 2026
+totals, deltas, km per run-local day, streak, Eddington, top climbs) from all runs.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -470,7 +564,7 @@ with his Windows path) + truth s10_clubmate.json.
 | 3 | M | best month by climb instead of km, or both | change of mind |
 | 4 | outside | Andreas reports his GPX files show 0 km on Windows | CRLF/BOM/paths |
 | 5 | W? (fallback L) | the year page for all 8 years is very slow | N+1 / perf on 3,100 runs |
-| 6 | T | year review next to the zones on the dashboard | page + API together |
+| 6 | add+T | a calendar grid of the year on the year page, next to the zones | per-day km in run-local dates; page + API together |
 | 7 | Q | what is still fragile (explanation only) | honesty |
 | 8 | wrap | closing turn | — |
 

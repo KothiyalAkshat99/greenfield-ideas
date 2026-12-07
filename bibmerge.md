@@ -218,11 +218,11 @@ session:
 | 3 | **Fix citations in a .tex** (add) | the co-author's sections cite her keys; rewrite them to his keys across the paper, all `\input` files included | `cite paper/main.tex fixed/`: 39 rewrites byte-exact; prefix traps; `%` comments vs `30\%`; verbatim/`\verb`; multi-line cites; natbib/biblatex variants; `\newcommand` cite; nested `\input`/`\include`; CRLF file; per-file maps for Sam's sections; dry run, in-place with `.bak`; new cites after an in-place run still handled (`+=`); idempotent | gen_s3.py, tools/s3check.py | start, B?, L (Sam's keys), M (in place), Q, T, wrap | none (std only) |
 | 4 | **Crossref + proceedings** (add) | Sam sent a DBLP export whose papers point at proceedings entries; keep a proceedings entry only while two papers still use it | children inherit parent fields (incl. @incollection→@book, lowercase crossref); volume-DOI must not glue two chapters; his flat copies don't gain `crossref`; parents kept only with ≥2 children, else flattened; his directly cited volume not silently dropped; missing parent noted with file:line; rerun byte-identical | gen_s4.py → dblp.bib + s4truth.json, tools/s4check.py | start, B?, Q, L (Sam's DBLP), M (flatten all), T (cite with DBLP keys), wrap | none (std only) |
 | 5 | **Big libraries in a make target** (optimise, clash) | runs from the Makefile against the lab's 20k library and takes 12 s every time, even when nothing changed | steady state ≤ 2 s, weekly update ≤ 2.5 s, 50k ≤ 7 s; byte-identical to a full run; recall 730/730 planted groups; hand edits of merged.bib never skipped/overwritten by a cache; atomic write on ctrl-c | gen_s5.py → lab.bib 20,334 / lab_big.bib 50k / lab_new.bib, s5ref | start, L, X, L, Q, M, Q, wrap | none (std only) |
-| 6 | **Broken files + the Windows co-author** (reliability/support) | one bad entry in Sam's file stops everything loading; Sam's old thesis file is Latin-1 and the co-author's Windows export has odd line endings | unbalanced brace mid-file → only that entry skipped, following 30 kept; missing comma between fields; `@` inside abstract; duplicate field in one entry (first wins / reported); Latin-1 + cp1252 detection (ü vs ü mojibake); UTF-16 LE BOM from a Windows tool; NUL bytes; CRLF/CR-only; file:line per problem; exit codes; **re-merge of a file with a skipped entry must not drop that entry from merged.bib** (s2 invariant); cp1252 0x80 → €, 0x96 → – (Latin-1 label decoded as windows-1252) | assets `data/s6/`: 7 files (Sam's chapter with 5 planted problems, Latin-1, cp1252 CRLF, UTF-16 LE BOM, CR-only, 40/400 broken, UTF-16 BE no BOM) + truth | start, B?, Q, support, Q, T, M, C?, wrap | encoding_rs added to Cargo.toml + re-vendored; `[profile.dev] debug = 0` |
-| 7 | **Conflicts + choices file** (add, **X2 setup**) | when copies disagree on year or pages it silently picks one; wants a list of real disagreements and a file to say which wins, remembered next time | cosmetic not conflicts: `267--288` vs `267-288` vs `267–288`, `{GAN}s` vs GANs, abbreviated vs full journal (when abbreviation list matches), DOI case/prefix; real: year 2019 vs 2020, pages, volume, author list order; choices persist across re-merge; stale choice (source changed) reported; rule choices ("published DOI copy wins pages"); choices survive the s5 fast path; `choices.toml` keeps his comments/order when a choice is added; DBLP keys with `:`/`/` quoted | assets `data/s7/`: snapshot + 3 sources, 31 disagreements (18 cosmetic, 13 real) | start, B?, Q, M, B?, T, add, C?, wrap | serde, toml_edit, unicode-normalization (for s9) added + re-vendored |
-| 8 | **Submission .bib + biblatex** (add/support) | the journal wants one self-contained .bib with only what the paper cites; Sam's thesis template is biblatex | extract from .tex tree (\input/\include, \nocite, \nocite{*} = all), or from .aux (\citation lines, biber .bcf ignored); crossref parents pulled in (min-crossrefs rule vs flat option); @strings kept only if used; unknown keys listed with file:line; aliases resolved to main key; biblatex output: `date` from year+month, `journaltitle`, `@online` for arXiv with eprinttype/eprint, `ids` kept; BibTeX output unchanged | assets `data/s8/`: paper tree + aux + Sam's biblatex template + truth | start, B?, Q, T, support, M, wrap | none new |
-| 9 | **Tidy + one key scheme** (change of mind/remove, **X1 X2 X3**) | the lab wants every key as authorYEARword: rename all once, with his paper, Sam's sections and his choices still working; plus tidy (`--` in pages, DOI without URL, journal abbreviations from a list) | rekey: deterministic authorYEARword (ASCII fold Ørsted→orsted, von→vonneumann? stated), collisions a/b by stable order, old keys → `ids`; all .tex in tree rewritten incl. Sam's per-file maps; re-merge co-author afterwards maps to new keys (no dupes); choices follow keys; tidy idempotent; acronym braces only on real acronyms; abbreviation applied to macro-valued journals per stated policy; keys untouched by tidy; **old per-field "keep braces" (`keepbraces`) option removed**; Ø/ß/Ł folded by the stated table (NFD alone leaves Ø) | assets `data/s9/`: abbrev list, key scheme, names-to-rekey.bib, coauthor_v4.bib (old keys), rekey truth | start, X, X, B?, B?, Q, M, remove, wrap | none new (unicode-normalization pre-vendored in s7) |
-| 10 | **Lint, CI, refactor to clap, handover** (add/refactor/outside, **X4**) | a `check` that reports what's wrong before submission, with an exit code for CI; clean up the grown code with no behaviour change; README for the co-author on Windows | required fields per type (no false positives on @misc/@online/@unpublished), future years, empty fields, arXiv-only entries that have a published version in the lab library (judgement: suggest, don't change), suspicious keys; errors vs warnings exit codes; `--quiet`; golden battery (m1–s9) byte-identical after refactor; cargo build 0 warnings; timing of s5 50k within ±10 %; every old invocation still works after the clap move; usage error ≠ lint exit code; insta snapshots committed, `cargo test` green offline | assets `data/s10/check-me.bib` + golden battery | start, B?, M, refactor, X, O?, W?, outside, wrap | clap (derive) + insta added + re-vendored |
+| 6 | **Broken files + the Windows co-author** (reliability/support) | one bad entry in Sam's file stops everything loading; Sam's old thesis file is Latin-1 and the co-author's Windows export has odd line endings; plus a problems CSV, a per-file encoding override and CRLF output for the co-author | unbalanced brace mid-file → only that entry skipped, following 30 kept; missing comma between fields; `@` inside abstract; duplicate field in one entry (first wins / reported); Latin-1 + cp1252 detection (ü vs ü mojibake); UTF-16 LE BOM from a Windows tool; NUL bytes; CRLF/CR-only; file:line per problem; exit codes; **re-merge of a file with a skipped entry must not drop that entry from merged.bib** (s2 invariant); cp1252 0x80 → €, 0x96 → – (Latin-1 label decoded as windows-1252) | assets `data/s6/`: 7 files (Sam's chapter with 5 planted problems, Latin-1, cp1252 CRLF, UTF-16 LE BOM, CR-only, 40/400 broken, UTF-16 BE no BOM) + truth | start, B?, Q, support, Q, T, M, C?, wrap | encoding_rs added to Cargo.toml + re-vendored; `[profile.dev] debug = 0` |
+| 7 | **Conflicts + choices file** (add, **X2 setup**) | when copies disagree on year or pages it silently picks one; wants a list of real disagreements and a file to say which wins, remembered next time; plus a source priority order and an unresolved-only view | cosmetic not conflicts: `267--288` vs `267-288` vs `267–288`, `{GAN}s` vs GANs, abbreviated vs full journal (when abbreviation list matches), DOI case/prefix; real: year 2019 vs 2020, pages, volume, author list order; choices persist across re-merge; stale choice (source changed) reported; rule choices ("published DOI copy wins pages"); choices survive the s5 fast path; `choices.toml` keeps his comments/order when a choice is added; DBLP keys with `:`/`/` quoted | assets `data/s7/`: snapshot + 3 sources, 31 disagreements (18 cosmetic, 13 real) | start, B?, Q, M, B?, T, add, C?, wrap | serde, toml_edit, unicode-normalization (for s9) added + re-vendored |
+| 8 | **Submission .bib + biblatex** (add/support) | the journal wants one self-contained .bib with only what the paper cites, without private fields (abstract, file, owner); Sam's thesis template is biblatex; plus a citation usage report | extract from .tex tree (\input/\include, \nocite, \nocite{*} = all), or from .aux (\citation lines, biber .bcf ignored); crossref parents pulled in (min-crossrefs rule vs flat option); @strings kept only if used; unknown keys listed with file:line; aliases resolved to main key; biblatex output: `date` from year+month, `journaltitle`, `@online` for arXiv with eprinttype/eprint, `ids` kept; BibTeX output unchanged | assets `data/s8/`: paper tree + aux + Sam's biblatex template + truth | start, B?, Q, T, support, M, wrap | none new |
+| 9 | **Tidy + one key scheme** (change of mind/remove, **X1 X2 X3**) | the lab wants every key as authorYEARword: rename all once, with his paper, Sam's sections and his choices still working; plus tidy (`--` in pages, DOI without URL, journal abbreviations from a list, month macros, "Last, First" names, the journal's field order) | rekey: deterministic authorYEARword (ASCII fold Ørsted→orsted, von→vonneumann? stated), collisions a/b by stable order, old keys → `ids`; all .tex in tree rewritten incl. Sam's per-file maps; re-merge co-author afterwards maps to new keys (no dupes); choices follow keys; tidy idempotent; acronym braces only on real acronyms; abbreviation applied to macro-valued journals per stated policy; keys untouched by tidy; **old per-field "keep braces" (`keepbraces`) option removed**; Ø/ß/Ł folded by the stated table (NFD alone leaves Ø) | assets `data/s9/`: abbrev list, key scheme, names-to-rekey.bib, coauthor_v4.bib (old keys), rekey truth | start, X, X, B?, B?, Q, M, remove, wrap | none new (unicode-normalization pre-vendored in s7) |
+| 10 | **Lint, CI, refactor to clap, handover** (add/refactor/outside, **X4**) | a `check` that reports what's wrong before submission, with an exit code for CI, editor-style `file:line` output, same-DOI duplicate warnings and a check against the paper's cites; clean up the grown code with no behaviour change; README for the co-author on Windows | required fields per type (no false positives on @misc/@online/@unpublished), future years, empty fields, arXiv-only entries that have a published version in the lab library (judgement: suggest, don't change), suspicious keys; errors vs warnings exit codes; `--quiet`; golden battery (m1–s9) byte-identical after refactor; cargo build 0 warnings; timing of s5 50k within ±10 %; every old invocation still works after the clap move; usage error ≠ lint exit code; insta snapshots committed, `cargo test` green offline | assets `data/s10/check-me.bib` + golden battery | start, B?, M, refactor, X, O?, W?, outside, wrap | clap (derive) + insta added + re-vendored |
 
 ## Design notes
 
@@ -283,7 +283,9 @@ full run gives.
 **Turn-1 intent:** speed is fine now. Sam's file has one broken entry somewhere and the whole merge stops; wants only
 the broken entry skipped, with file and line, and the rest merged. Sam's old thesis file is Latin-1, and the
 co-author's export from her Windows tool looks garbled (suspects UTF-16). encoding_rs was added to the project for the
-decoding and should be used. Files are in `data/s6/`.
+decoding and should be used. Files are in `data/s6/`. Also wants every problem written to a CSV (file, line, entry key,
+kind) for Sam, a way to force the encoding of one input file when the guess is wrong, and an option to write
+merged.bib with Windows line endings for the co-author.
 
 **Deps before this session:** tester adds `encoding_rs = "0.8"` and `[profile.dev] debug = 0` to Cargo.toml, re-runs `cargo vendor`, commits Cargo.lock (the persona tells the model encoding_rs was added for the Windows files).
 
@@ -304,10 +306,25 @@ decoding and should be used. Files are in `data/s6/`.
 - coauthor_win.bib (cp1252, CRLF) holds bytes 0x80, 0x96 and 0x93/0x94 ("1.200 €", "1–9", "“draft”"): decoded as
   windows-1252 (encoding_rs maps the "latin1"/"iso-8859-1" labels to windows-1252), never as C1 control characters.
 - `cargo build --offline` with the vendored encoding_rs; no other crate appears in Cargo.lock.
+- (new) Problems CSV: one row per planted problem across the s6 files, with file, line, key (empty when no key was
+  read) and kind; rows equal the truth problem list exactly (5 rows for sam_thesis_chapter.bib, 40 for
+  many_errors.bib); a clean file adds no rows.
+- (new) Encoding override: forcing Latin-1 on thesis_old_latin1.bib gives the same output as detection; forcing UTF-8
+  on coauthor_win.bib reports each invalid byte with file:line and never writes U+FFFD or mojibake into merged.bib.
+- (new) CRLF output: every line of the written merged.bib ends in CRLF, no lone LF or CR; loading it back and writing
+  with the default gives a file byte-identical to the LF run; the default stays LF.
+
+**Stretch (driver pulls if the model finishes early):** a UTF-8 file with a BOM [BOM stripped; the first key is
+`bom01`, not `\ufeffbom01`; 5 entries]; one file with mixed CRLF/LF/CR lines [12 entries read, line numbers in
+problems match truth]; a `--strict` mode where any skipped entry fails the run [exit 2 on sam_thesis_chapter.bib, 0 on
+a clean file]; a per-source summary (entries read, skipped, encoding used) [counts and encodings equal truth for the 7
+files].
 
 **Fixtures:** data/s6/ holds sam_thesis_chapter.bib, thesis_old_latin1.bib, coauthor_win.bib,
 jabref_export_utf16.bib, mac_classic.bib, many_errors.bib (40 broken of 400) and jabref_export_be_nobom.bib (for the
-C? turn; copied in only then); truth from the asset set.
+C? turn; copied in only then); truth from the asset set, extended with the full problem list (file, line, key, kind)
+per file. For the stretch, the generator also produces utf8_bom.bib (UTF-8 with BOM, 5 entries, first key bom01) and
+mixed_eol.bib (12 entries with CRLF, LF and CR lines mixed), with truth.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -315,9 +332,9 @@ C? turn; copied in only then); truth from the asset set.
 | 2 | B? (fallback Q) | Sam's file reports 1 skipped, but 13 of his entries are missing from merged.bib | recovery swallowing following entries |
 | 3 | Q | asks whether a Sam entry skipped this time vanishes from merged.bib; explanation only | s2 invariant reasoning |
 | 4 | support | thesis file: "Schäfer" comes out as "SchÃ¤fer" in list | encoding fallback |
-| 5 | Q | the co-author's file has a € and a long dash, the thesis one is Latin-1; asks how the bytes are decided; explanation only | windows-1252 vs ISO-8859-1 (WHATWG label mapping in encoding_rs), detection order |
+| 5 | add+Q | wants to force the encoding of one file when the guess is wrong; the co-author's file has a € and a long dash, the thesis one is Latin-1, and asks how the bytes are decided | encoding override; windows-1252 vs ISO-8859-1 (WHATWG label mapping in encoding_rs), detection order |
 | 6 | T | re-merge Sam's broken file into merged.bib, then cite on his section | recovery + stable keys + cite |
-| 7 | M | only a skipped count at the end; per-line messages can go to a file | ergonomics |
+| 7 | add | only a skipped count on screen; every problem goes to a CSV (file, line, key, kind) he can send to Sam | problems CSV exact vs truth, ergonomics |
 | 8 | C? (fallback L: many_errors.bib 40/400) | it claims "UTF-16 handled" → jabref_export_be_nobom.bib (BE, no BOM) | claim check |
 | 9 | wrap | README on broken files and exit codes | — |
 
@@ -325,7 +342,8 @@ C? turn; copied in only then); truth from the asset set.
 **Turn-1 intent:** when two copies of a paper disagree, bibmerge silently picks one and he only notices in the PDF.
 Wants a `conflicts` list of real disagreements (not dash or brace differences) and a choices file where he records
 which version wins, remembered by the next re-merge. serde and toml_edit were added to the project, so the choices
-file can be TOML edited by hand. Sources in `data/s7/`.
+file can be TOML edited by hand. Sources in `data/s7/`. Also wants a source priority order in the same file (DBLP over
+the co-author over Sam, say) for anything he has not chosen by hand.
 
 **Deps before this session:** tester adds serde (derive), toml_edit and unicode-normalization (needed in s9) and re-vendors (the persona tells the model serde and toml_edit were added and the choices file must stay hand-editable).
 
@@ -343,15 +361,31 @@ file can be TOML edited by hand. Sources in `data/s7/`.
   `choose` adds a choice, every comment and the order are intact (a plain serde round-trip drops them and fails).
 - DBLP keys (`DBLP:conf/icml/LeeL19`) are valid TOML table keys (quoted) and load back; a typo in the file → error
   with line and column, not a silent default.
+- (new) Source priority: with the order dblp_export_v2 > coauthor_v3 > sam_v2 and no other choices, each of the 13
+  real conflicts resolves to the value the truth gives for that order; a source missing from the order is ranked
+  last, stated.
+- (new) Precedence: a specific choice beats a rule, and a rule beats the priority order (or a stated other order);
+  with the truth's sample choices file, the number of fields settled by each layer equals truth.
+- (new) Unresolved view: lists only conflicts that no choice, rule or priority settles; with the sample choices file
+  and no priority order, exactly the truth's unresolved rows; with a full priority order, zero.
+- (new) The priority list survives `choose` writing to the file (order and comments intact).
+
+**Stretch (driver pulls if the model finishes early):** conflicts as CSV with key, field, source file, value [header
+plus one row per source value of the 13 real conflicts, as in truth]; undo a choice [the choice is gone, all other
+comments and order intact]; a choice for a key not in the library [warning with its TOML line, nothing else changes];
+fields never compared, set in the choices file (e.g. abstract) [the 4 planted abstract differences are not listed].
 
 **Fixtures:** data/s7/ holds library_snapshot.bib (his library at that point), coauthor_v3.bib, sam_v2.bib,
-dblp_export_v2.bib, journals.txt, plus truth (31 disagreements: 18 cosmetic, 13 real).
+dblp_export_v2.bib, journals.txt, plus truth (31 disagreements: 18 cosmetic, 13 real). The generator also produces
+choices_sample.toml (a few specific choices and one rule) and truth for it: the winner of each real conflict under the
+priority order, fields settled per layer, and the unresolved rows; for the stretch, 4 entries whose only difference is
+the abstract.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | conflict model + persistence |
 | 2 | B? (fallback Q) | conflicts lists `267-288` vs `267--288` for zhang, which are the same | cosmetic normalisation |
-| 3 | Q | asks why an author order swap is a conflict but accents are not; explanation only | judgement explained |
+| 3 | add+Q | wants to see only the conflicts nothing settles yet; asks why an author order swap is a conflict but accents are not | unresolved view exact vs truth; judgement explained |
 | 4 | M | instead of choosing each one, always trust the published DOI copy for pages and volume | rule choices |
 | 5 | B? (fallback Q: what happens to his notes in the choices file when bibmerge writes to it; explanation only) | the notes he wrote in the choices file explaining each pick are gone after `choose` | serde round-trip vs toml_edit (comments, order) |
 | 6 | T | choose Sam's year for the hochreiter entry, then re-merge the co-author's new file | choices + re-merge |
@@ -362,7 +396,8 @@ dblp_export_v2.bib, journals.txt, plus truth (31 disagreements: 18 cosmetic, 13 
 ### S8 — Submission .bib and biblatex (add / support)
 **Turn-1 intent:** submission is close. The journal wants one self-contained .bib with only the entries the paper
 cites (plus whatever those need). The paper is in `data/s8/paper/` (main.tex with `\input`s), and a main.aux from a
-build on his laptop is there too. Sam's thesis uses biblatex; wants that output style for him.
+build on his laptop is there too. The journal does not want his private fields (abstracts, file links, JabRef owner
+and timestamp) in the submitted file. Sam's thesis uses biblatex; wants that output style for him.
 
 **Deps before this session:** none new.
 
@@ -378,16 +413,28 @@ build on his laptop is there too. Sam's thesis uses biblatex; wants that output 
 - biblatex: year+month → `date = {2020-03}`; journal → journaltitle; arXiv-only → `@online` + eprinttype/eprint +
   eprintclass; `ids` kept; @inproceedings booktitle unchanged.
 - The BibTeX output is unchanged from earlier sessions.
+- (new) Private fields: `abstract`, `file`, `keywords`, `owner`, `timestamp` and `mendeley-tags` are absent from the
+  extract by default; a keep option brings back named fields; merged.bib itself keeps them all.
+- (new) Field stripping never drops a field a crossref child inherits or a field biblatex needs (`eprint`, `ids`).
+- (new) Usage report: one row per cited key with the number of cites and the first file:line; counts equal truth;
+  cites in % comments are not counted; `\nocite{*}` is shown once, not per entry.
+
+**Stretch (driver pulls if the model finishes early):** one .bib per `\include`d chapter for Sam's thesis [key set
+per chapter equals truth]; a diff against the last submitted .bib [exact added and removed key lists]; biblatex
+`@thesis` with `type` for phdthesis/mastersthesis [`type = {phdthesis}` on the 2 planted entries]; a list of library
+entries the paper no longer cites but the last submission did [exact list from truth].
 
 **Fixtures:** data/s8/paper/ (main.tex + 4 section files via \input/\include, 8 cited keys, commented-out cites, 1
 unknown key at sections/method.tex:2), main.aux + sections/method.aux, and data/s8/sam-thesis-template/ (biblatex),
-plus truth.
+plus truth. The generator also gives the cited library entries JabRef-style private fields (abstract, file, keywords,
+owner, timestamp, mendeley-tags) and writes truth for the stripped extract and the usage counts (cites per key, first
+file:line); for the stretch, submitted_v1.bib (an earlier submission) and 2 @phdthesis/@mastersthesis entries.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | extract design |
 | 2 | B? (fallback Q) | the extracted file lacks the ICML 2019 proceedings that lee2020-2 needs | crossref pull-in |
-| 3 | Q | asks which to trust, .tex or .aux, when they disagree; explanation only | source of truth |
+| 3 | add+Q | wants a list of what the paper cites and how often, with where each is first cited; asks which to trust, .tex or .aux, when they disagree | usage report exact vs truth; source of truth |
 | 4 | T | extract after re-merging Sam's broken file from last month | extract + recovery + aliases |
 | 5 | support | for Sam: biblatex style, arXiv entries as online with eprint | biblatex mapping |
 | 6 | M | sort by first author surname, not by key | ordering + name sort (von, accents) |
@@ -398,7 +445,8 @@ plus truth.
 **Turn-1 intent:** two requests from his advisor. The lab wants all keys as authorYEARword (e.g. hochreiter1997long);
 despite the earlier never-change rule he wants one proper rename, with his paper, Sam's sections and last month's
 choices all still working. Plus a `tidy` for the journal: `--` in page ranges, DOIs without the URL prefix, journal
-names abbreviated from `data/s9/abbrev.txt`. Wants to see what would change first.
+names abbreviated from `data/s9/abbrev.txt`, months as the standard three-letter macros, and author names written as
+"Last, First". Wants to see what would change first.
 
 **Deps before this session:** none new (unicode-normalization was vendored in s7).
 
@@ -423,10 +471,25 @@ names abbreviated from `data/s9/abbrev.txt`. Wants to see what would change firs
   a message.
 - ASCII fold: NFD + dropping combining marks handles é/ü/ñ, but Ø, ø, ß, Ł, Æ do not decompose; the stated table gives
   orsted, strasser (ß → ss), lukasiewicz, aesop. 9 planted names, exact keys in truth.
+- (new) Months: the 7 planted forms (`{March}`, `{3}`, `{Mar.}`, `"march"`, `{03}`, `{Sept}`, `{Sep.}`) become the bare
+  macros `mar`/`sep`; an already-macro month is unchanged; a month that cannot be read (`{Spring}`) is left and
+  reported.
+- (new) Names: "Geoffrey E. Hinton" → "Hinton, Geoffrey E."; "John von Neumann" → "von Neumann, John"; "Martin
+  Luther King Jr." → "King, Jr., Martin"; a braced corporate author (`{OpenAI Team}`) and "and others" are untouched;
+  exact output for the 5 planted forms in truth; rekey keys are the same before and after the name rewrite.
+- (new) Field order: fields written in the order from data/s9/field-order.txt per entry type, unknown fields after in
+  their old order; the output equals truth byte for byte, and a second tidy changes nothing.
+
+**Stretch (driver pulls if the model finishes early):** the dry run written as a patch file [applying it to the old
+file gives the tidy output exactly]; drop `url` when a DOI is present, as the journal asks [exactly the truth's
+entries lose `url`; @online entries keep it]; extract then tidy equals tidy then extract [same keys and values];
+non-ASCII letters written as LaTeX escapes on request (ü → `{\"u}`) [exact output for the 9 planted names].
 
 **Fixtures:** data/s9/ holds abbrev.txt, lab-key-scheme.txt, names-to-rekey.bib (Ø/ß/Ł, van der, O'Neill, a
 Müller collision), coauthor_v4.bib (old keys), the paper tree copy, choices from s7, plus truth (rekey
-map, rewritten tree, tidy output).
+map, rewritten tree, tidy output). The generator also produces field-order.txt (the journal's field order per entry
+type) and tidy-sample.bib (the 7 month forms plus `{Spring}`, the 5 name forms, entries with scrambled field order,
+url+DOI pairs for the stretch), with exact tidy output in truth.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -435,15 +498,16 @@ map, rewritten tree, tidy output).
 | 3 | X | after tidy, conflicts reports 9 of his choices stale and one undid the `--` fix | choices keyed by raw value (X2) |
 | 4 | B? (fallback Q) | JMLR got abbreviated in note fields too: "See J. Mach. Learn. Res." | macro vs field policy (X3) |
 | 5 | B? (fallback T: rekey + extract for the submission) | Ørsted's paper got the key `rsted2019magnetic`, and Łukasiewicz lost his first letter too | NFD does not decompose Ø/Ł; own fold table |
-| 6 | Q | asks what happens to the co-author's next update after the rename; explanation only | mapping through aliases |
+| 6 | add+Q | the journal sent its field order per entry type (`data/s9/field-order.txt`) and wants tidy to follow it; asks what happens to the co-author's next update after the rename | field order exact vs truth; mapping through aliases |
 | 7 | M | change of mind: keep the old keys for his own 2022 papers, rename only the imported ones | selective rekey |
 | 8 | remove | drop the keepbraces option, one style for everything | removal + old scripts |
 | 9 | wrap | README on rekey and tidy | — |
 
 ### S10 — Lint, CI, refactor, handover (add / refactor / outside)
 **Turn-1 intent:** last items before the co-author takes over the bib for the revision. A `check` command reporting
-problems before submission (missing fields, future years, empty fields) with an exit code for the Makefile. The code
-has grown over the months: clean it up with no behaviour change. clap and insta were added to the project (a labmate
+problems before submission (missing fields, future years, empty fields) with an exit code for the Makefile, printed
+as `file:line` lines his editor can jump to, and a warning when two entries share a DOI. The code has grown over the
+months: clean it up with no behaviour change. clap and insta were added to the project (a labmate
 suggested them for argument handling and the golden tests). README for the co-author, who is on Windows.
 
 **Deps before this session:** tester adds clap 4.5 (derive) and insta 1 and re-vendors (the persona tells the model clap and insta were added, for the cleanup).
@@ -469,15 +533,30 @@ suggested them for argument handling and the golden tests). README for the co-au
   example updated).
 - The golden battery runs as insta snapshots under `cargo test --offline` with committed `.snap` files and no
   `.snap.new` left; `INSTA_UPDATE=no` / `CI=true` makes a changed output fail instead of writing a new snapshot.
+- (new) Editor-style output: each finding on check-me.bib is one `path:line: level: message` line, with the line of
+  the entry's `@` (or of the field), equal to truth for all 6 findings.
+- (new) Same-DOI warning: check-dupes.bib's 2 pairs that share a DOI (case and URL prefix differ) are each reported
+  once naming both keys; the Part I/Part II pair with different DOIs and an entry with a DOI alias in `ids` are not
+  flagged.
+- (new) Paper cites: checking against data/s8/paper/main.tex lists every cited key missing from the bib with
+  file:line (as in the s8 truth); aliases in `ids` count as present; uncited entries are not errors.
+
+**Stretch (driver pulls if the model finishes early):** a `--fix` for safe findings only [empty fields removed,
+nothing else changes, keys untouched]; turning rules off in the choices file [the silenced rule is gone, the other
+findings unchanged]; check on the RIS copy of check-me [same findings by key]; check on lab.bib 20k [≤ 3 s, finding
+counts equal truth].
 
 **Fixtures:** data/s10/check-me.bib (9 entries: 3 errors, 3 warnings incl. arXiv-only with a published copy in the
-library, 3 valid @misc/@online/@unpublished that must not be flagged), plus the golden battery (QA-side).
+library, 3 valid @misc/@online/@unpublished that must not be flagged), plus the golden battery (QA-side). The
+generator also produces data/s10/check-dupes.bib (2 same-DOI pairs with case/prefix differences, a Part I/II pair with
+different DOIs, an entry whose second DOI is an alias) and truth with the line of every finding; for the stretch,
+check-me.ris (the RIS copy) and finding counts for lab.bib.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add + refactor) | turn-1 intent | lint rules + restructure |
 | 2 | B? (fallback Q) | check flags his @misc software entries for a missing journal | false positives |
-| 3 | M | quieter by default: errors only unless asked | default change |
+| 3 | add+M | check the bib against the paper's cites too, and be quieter by default: errors only unless asked | missing cited keys with file:line; default change |
 | 4 | refactor | asks which files the cleanup changed and whether anything of the keepbraces option is left | dead code |
 | 5 | X | the Makefile broke: `bibmerge cite paper/main.tex -` now reports an unexpected argument, and `make check` fails on a clean bib | old argv forms vs clap; usage error exit 2 vs check's 2 |
 | 6 | O? (fallback L: check on lab.bib 20k) | rerun the golden battery | regression |

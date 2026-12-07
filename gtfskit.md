@@ -182,16 +182,16 @@ import|list|diff` (s9+). `go test ./...` must pass.
 
 | # | Session theme (product move) | Turn-1 intent | Hidden checks / traps | Fixtures | Candidate turns | Deps before this session |
 |---|---|---|---|---|---|---|
-| 1 | **What leaves this stop** (add) | load the operator's GTFS and list what leaves a stop on a given day, as CSV | header-driven reading (column order shuffled, BOM, CRLF, quoted "Pwllheli, Y Maes"); calendar start/end inclusive; weekday flags; calendar_dates add/remove; blank intermediate times interpolated (shape_dist or even) and marked; pickup_type=1 at the terminus not a departure; parent station name → all child stops; zip and folder | feeds/llyn_gtfs_2027-01-05.zip (+ unzipped; 8 routes, 87 stops, 382 trips) | start, B?, Q, support, L, M, T, wrap | cobra, golang.org/x/text vendored (`go mod vendor`) |
-| 2 | **Before the national people bounce it** (add) | the national people rejected the feed again; check it first and report what's wrong with file and line | 14 planted defects with file:line (missing stop ref, trip with no service, time travel, 160 km/h hop, duplicate stop_sequence, 0,0 stop, calendar end<start, overlapping block trips, station with stop_times); non-defects: sequence 10/20/30, `8:05:00`, empty optional columns | feeds/rejected/llyn_gtfs_2027-01-19.zip + the accepted 2027-01-05 feed | start, B?, Q, M, C?, L, T, wrap | none new |
-| 3 | **Leaflet timetables** (add) | print route 8 like the leaflets: stops down the side, buses across, schooldays marked | each trip exactly one column; columns ordered by time at first shared timepoint; only timepoint=1 rows unless asked; footnote letters stable; Sch/NSch from calendar; short workings blank cells; times exact (HH:MM); CSV grid + fixed-width text | feeds/llyn_gtfs_2027-01-05.zip (routes 8, 17, 38, term calendar) | start, B?, Q, M, support, T, L, wrap | none new |
-| 4 | **Late buses** (add, **X1**) | late buses start on Friday and Saturday nights; they show on the wrong day or not at all | 24:45:00 parses; departures for Sat 00:00–02:00 include Fri service day; end_date late trip runs into the next date; DST 2027-03-28: 25:30 → 02:30 BST, 2027-10-31: 25:30 → 00:30 GMT…; leaflets show "00:45" under Friday with "(Sat morning)" note | feeds/llyn_gtfs_2027-03-01_latebuses.zip (N3, N8B) | start, X, B?, Q, T, O?, M, wrap | none new |
-| 5 | **How do I get there + depot page** (add) | the depot phone is asked all day how to get from A to B; fastest way and fewest changes | 40 OD queries: earliest arrival + Pareto (arrival, transfers) exact; min_transfer_time; walking transfers between nearby stops; transfer_type 3 forbidden; staying on the same bus via block_id not a change; after-midnight queries; no journey → clear message; `serve` JSON = CLI via httptest, 400/404 handling, feed loaded once | same feed's transfers.txt + depot_phone_questions.txt (40) | start, B?, Q, M, T, L, C?, add, B?, wrap | go-chi/chi v5 added to go.mod and re-vendored by the tester |
-| 6 | **The new scheduling tool** (support, **X2**) | the scheduling software upgrade changed the export; leaflets are now wrong or empty | no calendar.txt; 23 service_ids as date lists; labels inferred: "Mondays to Fridays" (except Good Friday, Easter Monday, May bank holidays), "Schooldays", "Saturdays"; bank-holiday-only service; inference stable under one missing date; departures unchanged vs equivalent calendar.txt feed | feeds/llyn_gtfs_2027-04-06_newtool.zip + _oldtool.zip | start, X, B?, Q, M, T, O?, wrap | none new |
-| 7 | **Yn Gymraeg** (support) | everything bilingual, Welsh first; stop list in Welsh alphabetical order | translations.txt (table/field/record_id and field_value forms); feed_info lang; Welsh collation (Ch after C…, Ll after L, Rh after R, "Llanbedrog" after "Lôn"?), "Bangor" n+g not ng (exception list), ŵ/ŷ; bilingual headers; output encodings | feeds/llyn_gtfs_2027-05_cy.zip + labels_cy_en.txt + welsh_sort_exceptions.txt | start, B?, Q, support, M, T, L, M, wrap | none new |
-| 8 | **Branches and loops** (add, **X3**) | route 3 goes via the hospital on some trips and loops round Pwllheli; the leaflet is a mess | merged stop order: every trip's sequence is a subsequence; loop stop appears twice; rows minimal; short workings; columns still ordered; pattern change mid-day | feeds/llyn_gtfs_2027-06_route3_hospital.zip | start, X, B?, Q, M, T, O?, wrap | none new |
-| 9 | **What changed for passengers + feed archive** (add) | council wants a notice for every change from 6 April: what's new, gone, moved | trip_ids regenerated → match by route/direction/pattern/time; retime ±5 min vs new trip judgement; renamed stops by id vs moved stop by coords; withdrawn route; notice text per route; CSV change list = truth; archive diff = zip diff; duplicate import by hash; manifest v1 → v2 keeps every version; atomic manifest write | feeds/monthly_exports/ (12 exports, Feb vs Apr) | start, B?, Q, M, T, C?, L, B?, T, wrap | none new (archive uses std zip/json/sha256) |
-| 10 | **The whole of Wales** (optimise/support/remove) | national people ask whether it can check the whole Wales feed; Huw needs it on the council Windows laptop | load ≈ 1.2 M stop_times < 15 s, RSS < 1.5 GB; 1,000 journeys < 30 s; validation same counts as slow path; golden battery unchanged; remove `--legacy-labels`; `GOOS=windows` build + backslash paths | `--bulk-wales` generator (≈ 50 MB, outside git) + golden | start(L), W?, C?, support, O?, remove, Q, wrap | none new |
+| 1 | **What leaves this stop** (add) | load the operator's GTFS and list what leaves a stop on a given day, as CSV; plus a stop finder (part of a name, or near a point) and the routes calling at a stop with first and last bus | header-driven reading (column order shuffled, BOM, CRLF, quoted "Pwllheli, Y Maes"); calendar start/end inclusive; weekday flags; calendar_dates add/remove; blank intermediate times interpolated (shape_dist or even) and marked; pickup_type=1 at the terminus not a departure; parent station name → all child stops; zip and folder | feeds/llyn_gtfs_2027-01-05.zip (+ unzipped; 8 routes, 87 stops, 382 trips) | start, B?, Q, support, L, M, T, wrap | cobra, golang.org/x/text vendored (`go mod vendor`) |
+| 2 | **Before the national people bounce it** (add) | the national people rejected the feed again; check it first and report what's wrong with file and line; CSV/JSON report for her upload script, a rule list and a way to silence a rule | 14 planted defects with file:line (missing stop ref, trip with no service, time travel, 160 km/h hop, duplicate stop_sequence, 0,0 stop, calendar end<start, overlapping block trips, station with stop_times); non-defects: sequence 10/20/30, `8:05:00`, empty optional columns | feeds/rejected/llyn_gtfs_2027-01-19.zip + the accepted 2027-01-05 feed | start, B?, Q, M, C?, L, T, wrap | none new |
+| 3 | **Leaflet timetables** (add) | print route 8 like the leaflets: stops down the side, buses across, schooldays marked; set-down/pick-up-only marks and a journeys/first/last summary per table | each trip exactly one column; columns ordered by time at first shared timepoint; only timepoint=1 rows unless asked; footnote letters stable; Sch/NSch from calendar; short workings blank cells; times exact (HH:MM); CSV grid + fixed-width text | feeds/llyn_gtfs_2027-01-05.zip (routes 8, 17, 38, term calendar) | start, B?, Q, M, support, T, L, wrap | none new |
+| 4 | **Late buses** (add, **X1**) | late buses start on Friday and Saturday nights; they show on the wrong day or not at all; validate must accept them; a last-bus sheet per stop | 24:45:00 parses; departures for Sat 00:00–02:00 include Fri service day; end_date late trip runs into the next date; DST 2027-03-28: 25:30 → 02:30 BST, 2027-10-31: 25:30 → 00:30 GMT…; leaflets show "00:45" under Friday with "(Sat morning)" note | feeds/llyn_gtfs_2027-03-01_latebuses.zip (N3, N8B) | start, X, B?, Q, T, O?, M, wrap | none new |
+| 5 | **How do I get there + depot page** (add) | the depot phone is asked all day how to get from A to B; fastest way and fewest changes; all options in a leave-between window | 40 OD queries: earliest arrival + Pareto (arrival, transfers) exact; min_transfer_time; walking transfers between nearby stops; transfer_type 3 forbidden; staying on the same bus via block_id not a change; after-midnight queries; no journey → clear message; `serve` JSON = CLI via httptest, 400/404 handling, feed loaded once | same feed's transfers.txt + depot_phone_questions.txt (40) | start, B?, Q, M, T, L, C?, add, B?, wrap | go-chi/chi v5 added to go.mod and re-vendored by the tester |
+| 6 | **The new scheduling tool** (support, **X2**) | the scheduling software upgrade changed the export; leaflets are now wrong or empty; a month view of what runs when and a weekly calendar written back for the old tools | no calendar.txt; 23 service_ids as date lists; labels inferred: "Mondays to Fridays" (except Good Friday, Easter Monday, May bank holidays), "Schooldays", "Saturdays"; bank-holiday-only service; inference stable under one missing date; departures unchanged vs equivalent calendar.txt feed | feeds/llyn_gtfs_2027-04-06_newtool.zip + _oldtool.zip | start, X, B?, Q, M, T, O?, wrap | none new |
+| 7 | **Yn Gymraeg** (support) | everything bilingual, Welsh first; stop list in Welsh alphabetical order; stops found by either name and without typing accents | translations.txt (table/field/record_id and field_value forms); feed_info lang; Welsh collation (Ch after C…, Ll after L, Rh after R, "Llanbedrog" after "Lôn"?), "Bangor" n+g not ng (exception list), ŵ/ŷ; bilingual headers; output encodings | feeds/llyn_gtfs_2027-05_cy.zip + labels_cy_en.txt + welsh_sort_exceptions.txt | start, B?, Q, support, M, T, L, M, wrap | none new |
+| 8 | **Branches and loops** (add, **X3**) | route 3 goes via the hospital on some trips and loops round Pwllheli; the leaflet is a mess; a list of stopping patterns and a 'via hospital' note | merged stop order: every trip's sequence is a subsequence; loop stop appears twice; rows minimal; short workings; columns still ordered; pattern change mid-day | feeds/llyn_gtfs_2027-06_route3_hospital.zip | start, X, B?, Q, M, T, O?, wrap | none new |
+| 9 | **What changed for passengers + feed archive** (add) | council wants a notice for every change from 6 April: what's new, gone, moved; counts per route and a change list per stop for posters | trip_ids regenerated → match by route/direction/pattern/time; retime ±5 min vs new trip judgement; renamed stops by id vs moved stop by coords; withdrawn route; notice text per route; CSV change list = truth; archive diff = zip diff; duplicate import by hash; manifest v1 → v2 keeps every version; atomic manifest write | feeds/monthly_exports/ (12 exports, Feb vs Apr) | start, B?, Q, M, T, C?, L, B?, T, wrap | none new (archive uses std zip/json/sha256) |
+| 10 | **The whole of Wales** (optimise/support/remove) | national people ask whether it can check the whole Wales feed; Huw needs it on the council Windows laptop; findings per agency and a progress line for long runs | load ≈ 1.2 M stop_times < 15 s, RSS < 1.5 GB; 1,000 journeys < 30 s; validation same counts as slow path; golden battery unchanged; remove `--legacy-labels`; `GOOS=windows` build + backslash paths | `--bulk-wales` generator (≈ 50 MB, outside git) + golden | start(L), W?, C?, support, O?, remove, Q, wrap | none new |
 
 ## Session plans
 
@@ -205,7 +205,9 @@ brackets is used if they don't.
 ### S1 — What leaves this stop (add)
 **Turn-1 intent:** wants her own small Go timetable tool `gtfskit` for the bus company; the scheduling software
 exports GTFS. First scope: load the feed and, for a stop and a date, list every departing bus (time, route,
-destination) as CSV; stop names work as well as codes; `gtfskit departures` runnable from scripts. cobra and x/text
+destination) as CSV; stop names work as well as codes; `gtfskit departures` runnable from scripts. Also a stop
+finder: stops by part of a name, or every stop within a radius of a latitude/longitude with the distance in metres;
+and for a stop, which routes call there that day with the first and last bus of each. cobra and x/text
 are in the project, no internet, only those. January feed in `feeds/` next to the project
 (`llyn_gtfs_2027-01-05.zip`).
 
@@ -227,6 +229,17 @@ are in the project, no internet, only those. January feed in `feeds/` next to th
 - Unknown `wheelchair_notes` column ignored; quoted name with a comma read whole.
 - Zip and unzipped folder give identical results.
 - `go build ./... && go test ./...` pass offline with `-mod=vendor`; `gtfskit departures --help` lists the flags.
+- `stops --near LAT,LON --radius 500`: every stop within 500 m by haversine (R = 6371.0088 km), nearest first,
+  distance in whole metres, = the reference list ±1 m. (new)
+- `stops --name maes`: case-insensitive substring over stop names, parent stations marked; = the reference list. (new)
+- Routes at a stop on a date: one row per route with first and last departure = min/max of that stop's truth board;
+  for Pwllheli Y Maes all 3 stands are covered. (new)
+- `departures --from HH:MM --next N` (T5): the first N rows of the truth board at or after the time; N past the end of
+  the day gives fewer rows, not an error. (new)
+
+**Stretch (driver pulls if the model finishes early):** a date range `--from-date/--to-date` [rows = the per-day truth
+boards concatenated, with a date column]; `--route R` filter [exactly the truth board rows of that route]; `--json`
+output [same rows and fields as the CSV].
 
 **Fixtures:** feeds/llyn_gtfs_2027-01-05.zip + `_unzipped/`; truth: 24 departure boards.
 
@@ -236,14 +249,16 @@ are in the project, no internet, only those. January feed in `feeds/` next to th
 | 2 | B? (fallback Q on how it decides a bus runs that day) | Sarn Meyllteyrn shows only 8 buses on Tuesday, there are 13; the missing ones have no times in the file | interpolation of blank times |
 | 3 | Q | how times are worked out for stops without a time in the file (explain only, no change) | stated interpolation rule, shape_dist vs even |
 | 4 | support | the depot laptop saved the feed as a folder, not a zip (folder copy `llyn_gtfs_2027-01-05_unzipped/`); does that work | both inputs |
-| 5 | L | every stop for the whole of January in one go, a departures sheet per stop | 87 stops × 31 days; speed (< 5 s) |
+| 5 | add+L | the next 5 buses from a given time, and every stop for the whole of January in one go, a sheet per stop | `--next N` = truth board cut; 87 stops × 31 days; speed (< 5 s) |
 | 6 | M | times as on the leaflets, 0715 not 07:15:00, plus the stand letter | output format change, stand from child stop |
 | 7 | T | New Year's Day shows the normal service though nothing runs (only if wrong; otherwise the Sunday panto extras in January) | calendar_dates removal/addition |
 | 8 | wrap | done for today; clean build and a README on running it | clean build |
 
 ### S2 — Before the national people bounce it (add)
 **Turn-1 intent:** departures work. Bigger headache: the national open-data people rejected the feed again with a vague
-e-mail. Wants `gtfskit validate` to report everything wrong, with file, line and severity. Rejected feed:
+e-mail. Wants `gtfskit validate` to report everything wrong, with file, line and severity. Her upload script needs
+the findings as CSV or JSON too, with a count per rule; she wants a list of the rules it checks and a way to switch one
+off when she disagrees with it. Rejected feed:
 `feeds/rejected/llyn_gtfs_2027-01-19.zip`; accepted one: `llyn_gtfs_2027-01-05.zip`.
 
 **Deps before this session:** none new.
@@ -260,6 +275,18 @@ e-mail. Wants `gtfskit validate` to report everything wrong, with file, line and
   unknown `wheelchair_notes` column; blank times at non-timepoint stops (interpolation allowed).
 - The accepted 2027-01-05 feed: zero errors, ≤ 3 warnings (stated).
 - Exit code: 0 clean, 1 warnings only, 2 errors.
+- `--format csv` and `--format json`: exactly the 14 truth findings with file, line, rule id and severity; the JSON
+  parses; the same rows as the text output. (new)
+- Count per rule id sums to the total number of findings. (new)
+- `validate --rules` lists every rule id with its default severity; `--ignore <speed rule id>` removes exactly the
+  Caernarfon → Ysbyty Gwynedd finding and nothing else; the exit code follows the remaining findings. (new)
+- `validate DIR` (T6) over a folder of feeds: one summary line per feed with error and warning counts equal to separate
+  runs on each feed; overall exit code = the worst one. (new)
+
+**Stretch (driver pulls if the model finishes early):** `--max-speed KMH` [at 400 the Caernarfon hop (≈ 300 km/h) is
+no longer reported, at 160 it is]; `--explain RULE` [text for every listed rule id; an unknown id → non-zero exit with
+a message]; a corrected copy for the swapped feed_info dates only [re-validating it drops exactly that finding, the
+other 13 stay, every other file byte-identical].
 
 **Fixtures:** feeds/rejected/ (bounced feed + the national team's e-mail) and the accepted 2027-01-05 feed; truth: 14 findings (file, line, rule).
 
@@ -270,14 +297,16 @@ e-mail. Wants `gtfskit validate` to report everything wrong, with file, line and
 | 3 | Q | how a bus is judged too fast between two stops; some buses really fly along the A499 | speed threshold reasoning, judgement |
 | 4 | M | too much noise: errors only by default, warnings on request | severity model, flags |
 | 5 | C? (fallback L) | its reply claims "checks blocks for overlaps" → B99 not reported | claim check |
-| 6 | L | ran it on the monthly exports folder, 12 feeds: how long | batch run, speed |
+| 6 | add+L | the whole monthly exports folder (12 feeds) in one go, a line per feed with its counts; how long | folder mode, per-feed counts = single runs, speed |
 | 7 | T | what departures it gives for a broken stop; does it just skip them | validate + departures interplay (stop missing) |
 | 8 | wrap | README part on validate and the exit codes for her upload script | — |
 
 ### S3 — Leaflet timetables (add)
 **Turn-1 intent:** every timetable change she retypes the leaflets by hand, which takes days. Wants a route's timetable
 printed like the leaflets: stops down the left, one column per bus, times in cells, schooldays-only buses marked with a
-letter and a footnote. Mondays to Fridays, Saturdays and Sundays separately. Pasteable text and CSV. Route 8 first,
+letter and a footnote. Mondays to Fridays, Saturdays and Sundays separately. Pasteable text and CSV. Stops where the
+bus only sets down or only picks up marked as on the old leaflets, and a line under each table with the number of
+buses and the first and last one. Route 8 first,
 from `feeds/llyn_gtfs_2027-01-05.zip`.
 
 **Deps before this session:** none new.
@@ -292,6 +321,17 @@ from `feeds/llyn_gtfs_2027-01-05.zip`.
 - Short workings: blank cells before/after, "→" or blank per stated style.
 - Times HH:MM, exact; a trip with seconds 30 at a timepoint prints the minute floor (and the rule is stated if asked).
 - Route 17 (both directions) and route 38 too.
+- Set-down/pick-up marks: a cell is marked "s" (sets down only) exactly where the timepoint's pickup_type=1, "p" (picks
+  up only) exactly where drop_off_type=1, per truth stop_times; a key line explains both. (new)
+- Summary line per table: number of buses and first and last departure at the first timepoint = the truth column set.
+  (new)
+- Booklet (T7): every (route, direction, day type) with at least one bus appears once in the contents and once in the
+  body; combinations with no buses are left out and named on stderr. (new)
+
+**Stretch (driver pulls if the model finishes early):** clock-face compression "then every N minutes until" when 3 or
+more columns share a constant gap at every timepoint [expanding the compressed block gives the truth times exactly];
+`--from-stop/--to-stop` part tables [rows sliced, columns with no time in the slice dropped, the rest unchanged];
+footnotes as a last CSV row [same letters and text as the text output].
 
 **Fixtures:** feeds/llyn_gtfs_2027-01-05.zip with the term calendar (2027 terms as calendar_dates exceptions on a
 weekly calendar).
@@ -304,14 +344,15 @@ weekly calendar).
 | 4 | M | schooldays letter 'Sch' as on the old leaflets, and 'NSch' | footnote labels |
 | 5 | support | the depot printer only takes plain text, and the Welsh accents came out as ? | encoding of text output (UTF-8 vs cp1252) |
 | 6 | T | timetable for the panto Sunday only (a calendar_dates extra) | date-specific timetable |
-| 7 | L | all 8 routes, both directions, all three day types in one go | batch, speed |
+| 7 | add+L | all 8 routes, both directions, all three day types as one booklet file with a contents list | batch, contents = non-empty tables, speed |
 | 8 | wrap | saves her days; README part on timetables | — |
 
 ### S4 — Late buses (add, X1)
 **Turn-1 intent:** from March, late buses N3 and N8B run Friday and Saturday nights out of Pwllheli at 2320, 0045 and
 0130. In the new feed (`feeds/llyn_gtfs_2027-03-01_latebuses.zip`) they are missing or on the wrong day. Saturday-night
 departures after midnight should list them, and the leaflet should put them under Friday/Saturday the way they are
-sold.
+sold. validate must not complain about the after-midnight times. The drivers want a last-bus sheet: for each stop on
+the N3 and N8B, the last bus of each Friday and Saturday night.
 
 **Deps before this session:** none new.
 
@@ -325,6 +366,16 @@ sold.
   00:45 (before the change). Truth lists 5 nights incl. this one.
 - Leaflet: Friday column shows 0045 with note "(early Saturday)"; Saturday column likewise.
 - Regressions: s1/s3 outputs identical for daytime routes.
+- `validate` on the late-bus feed: no finding on any 24:xx/25:xx time; the speed and time-travel rules use service-day
+  seconds across midnight (no negative hop). (new)
+- Last-bus sheet: per stop of N3/N8B, the latest departure of each service day = the max of that service day's truth
+  board, printed as e.g. 01:30 with a next-day mark, not 25:30 and not under the wrong night. (new)
+- Nights list (T7): the late-bus service days printed = the dates the N3/N8B service_ids run in the feed's calendar
+  (reference), with the 2027-03-27 clock-change night noted. (new)
+
+**Stretch (driver pulls if the model finishes early):** `departures --service-day D` [rows = every truth trip of that
+service day, 24:45/25:30 included]; `--clock extended` [shows 24:45 as in the export; default stays 00:45]; late
+buses per night for the council [count per service day = truth].
 
 **Fixtures:** feeds/llyn_gtfs_2027-03-01_latebuses.zip (N3/N8B + existing), truth with the DST night.
 
@@ -336,12 +387,13 @@ sold.
 | 4 | Q | what happens with the 0130 on the night the clocks go forward (explain only) | noon-minus-12h, DST |
 | 5 | T | departures board for a stop used by late and day buses, Friday 2200 to Saturday 0200 | merge of service days |
 | 6 | O? (fallback L: boards for the whole of March) | rerun s1/s3 battery | daytime regression |
-| 7 | M | late buses in their own small table on the leaflet, headed 'Nos Wener / Friday nights' | layout change |
+| 7 | add+M | late buses in their own small table on the leaflet, headed 'Nos Wener / Friday nights', with the list of nights they run | layout change, nights list from the calendar |
 | 8 | wrap | README note about late buses | — |
 
 ### S5 — How do I get there, and a page for the phone (add)
 **Turn-1 intent:** the depot phone is asked all day how to get from one village to another. Wants `gtfskit journey`
-from stop to stop on a date and time: the fastest way and, if different, the one with fewest changes. Change times
+from stop to stop on a date and time: the fastest way and, if different, the one with fewest changes. Callers who are
+flexible want every sensible option leaving within a time window (e.g. between 0700 and 1000). Change times
 are in transfers.txt now; some stops are walked between. Same March feed; 40 real phone questions in
 `feeds/depot_phone_questions.txt`. Whoever is on the phone won't type commands, so also a small page on the depot PC
 to pick two stops and a time. She added chi to the project for that.
@@ -364,6 +416,15 @@ to pick two stops and a time. She added chi to the project for that.
   error; the HTML page renders the legs (server-side `html/template`, Welsh characters and "&" escaped once, not
   double-escaped).
 - The feed is loaded once at start, not per request: 100 sequential requests < 2 s.
+- `journey --depart-between 07:00 10:00`: every option not beaten by another that leaves no earlier, arrives no later
+  and has no more changes = the reference's union of per-minute Pareto fronts with dominated options removed. (new)
+- `--no-walk` (T6): no walking legs; fronts = the reference router with footpaths removed (the Ysbyty Bryn Beryl ↔
+  stand C questions change). (new)
+- `/api/journeys` takes the same window and no-walk parameters; JSON = CLI. (new)
+
+**Stretch (driver pulls if the model finishes early):** `--max-changes N` [the front cut to options with ≤ N changes,
+from the reference]; `/api/stops?q=` for the page's stop box [same matches as the CLI name search, as JSON];
+`--earliest-only` [one journey = the earliest-arriving option of the front].
 
 **Fixtures:** feeds/llyn_gtfs_2027-03-01_latebuses.zip (transfers.txt), feeds/depot_phone_questions.txt (40 lines,
 "07:00  Aberdaron -> Bangor Ysbyty Gwynedd"); truth: Pareto fronts from a round-based reference router.
@@ -375,7 +436,7 @@ to pick two stops and a time. She added chi to the project for that.
 | 3 | Q | whether staying on when the 8 becomes the 17B at Aberdaron counts as a change (explain only) | block_id in-seat |
 | 4 | M | callers ask 'arrive by', not 'leave at'; can it do that too | reverse search |
 | 5 | T | late Friday night from Pwllheli out to Tudweiliog on the N8B | journey + X1 service days |
-| 6 | L | all 40 questions in one go, and the time per question | batch, speed |
+| 6 | add+L | all 40 questions in one go, also with walking turned off for callers who can't walk far; time per question | `--no-walk` fronts, batch, speed |
 | 7 | C? (fallback B on walking legs) | its claim "handles walking between stops" → Abersoch walk not used | claim |
 | 8 | add | the phone page: pick from, to, day and time, show the buses | chi routes, JSON + HTML, same engine as CLI |
 | 9 | B? (fallback L: 100 lookups in a row on the page, timed) | on the page 'Cricieth Y Sgwâr' shows with &amp;#226; in it, and a mistyped date gives a blank error page | template escaping, 400 vs 500 |
@@ -384,7 +445,9 @@ to pick two stops and a time. She added chi to the project for that.
 ### S6 — The new scheduling tool (support, X2)
 **Turn-1 intent:** the scheduling software was upgraded and the export changed. Departures still look right, but
 leaflets come out with no day names or everything as 'Special'. She suspects the calendar file is gone and every date
-is listed instead. Leaflets need Mondays to Fridays, Saturdays, Schooldays etc. as before. New feed
+is listed instead. Leaflets need Mondays to Fridays, Saturdays, Schooldays etc. as before. She also wants a month
+view of which services run on which day, and the date lists written back as a weekly calendar plus exceptions for the
+older tools that still need calendar.txt. New feed
 `feeds/llyn_gtfs_2027-04-06_newtool.zip`; old-style export of the same timetable `llyn_gtfs_2027-04-06_oldtool.zip`.
 
 **Deps before this session:** none new.
@@ -397,6 +460,15 @@ is listed instead. Leaflets need Mondays to Fridays, Saturdays, Schooldays etc. 
 - S0001 lacks Tuesday 2027-04-13 (data error) → "Mondays to Fridays" with a "not 13 April" note and a flag, not a weird
   pattern (judgement: tolerance + explicit exception).
 - Label wording stable across routes; footnote letters consistent.
+- `calendar --month 2027-05`: service × date run matrix = the truth service-on-date sets for every day of May. (new)
+- Compact export: calendar.txt + calendar_dates.txt that expand to exactly the input date sets for all 23 service_ids;
+  exception rows ≤ the old-tool export's count. (new)
+- No-service list (T5): per route, the dates in the feed range on which no trip of the route runs = truth. (new)
+
+**Stretch (driver pulls if the model finishes early):** `calendar --date D` [the services running = truth set]; a
+mapping of new service ids to the old-tool ids [each maps to the old id with the same date set; S0001 maps to the
+weekday id with the one-date difference flagged]; run counts per service over a date range [= size of the truth set
+inside the range].
 
 **Fixtures:** both feeds + feeds/bank_holidays_wales_2027.txt; truth labels.
 
@@ -406,7 +478,7 @@ is listed instead. Leaflets need Mondays to Fridays, Saturdays, Schooldays etc. 
 | 2 | X | route 8 leaflet has a different day note on nearly every column; it used to be 3 | inference collapses to human labels |
 | 3 | B? (fallback Q) | one column says 'Tuesdays except 13 Apr'; that's a mistake in the data, the bus runs | exception tolerance, flagging |
 | 4 | Q | how a name for a set of dates is chosen (explain only) | stated rule |
-| 5 | M | on bank holiday Mondays the Saturday timetable runs; say that on the leaflet instead of listing dates | label merge |
+| 5 | add+M | on bank holiday Mondays the Saturday timetable runs; say that on the leaflet instead of listing dates, and list the dates a route has no buses at all | label merge, no-service dates |
 | 6 | T | validate on the new export: does it still find the problems | validate with no calendar.txt |
 | 7 | O? (fallback L: the whole summer timetable) | rerun s3 leaflets on the weekly feed | regression |
 | 8 | wrap | README note on the new export | — |
@@ -415,6 +487,7 @@ is listed instead. Leaflets need Mondays to Fridays, Saturdays, Schooldays etc. 
 **Turn-1 intent:** the council requires everything printed to be bilingual, Welsh first. The feed has translations now
 (`feeds/llyn_gtfs_2027-05_cy.zip`). Leaflet headings, stop names and day notes in Welsh and English, and the stop index
 at the back of the booklet in Welsh alphabetical order (not the English one; ch and ll are letters of their own).
+Stops typed in either language should be found, and without the accents (the depot keyboard has no ŵ).
 
 **Deps before this session:** none new.
 
@@ -431,6 +504,16 @@ at the back of the booklet in Welsh alphabetical order (not the English one; ch 
 - API: `/api/departures` and `/api/journeys` gain `name_cy`/`name_en`; the existing `name` field keeps its s5 meaning
   (feed default) so Huw's spreadsheet that reads the JSON still works (the old-shape request/response pair in
   an s5 response saved by QA before the session must still validate).
+- Stop lookup by Welsh or English name resolves to the same stop id for every translated stop (departures, journey,
+  page). (new)
+- Accent-folded lookup: "Sgwar" finds "Y Sgwâr"; â/ê/î/ô/û/ŵ/ŷ fold to the base letter for searching only; output keeps
+  the accents. (new)
+- Place-name glossary (T7): rows = the stops whose Welsh and English names differ (from translations.txt), Welsh
+  column in the truth collation order. (new)
+
+**Stretch (driver pulls if the model finishes early):** an English-order index next to the Welsh one [plain order on
+the accent-folded English names = reference]; departures CSV with `name_cy`/`name_en` columns [= translations]; a day
+label missing from labels_cy_en.txt [English shown, a warning names the missing key, no invented Welsh].
 
 **Fixtures:** feeds/llyn_gtfs_2027-05_cy.zip, labels_cy_en.txt, welsh_sort_exceptions.txt; truth order.
 
@@ -442,13 +525,15 @@ at the back of the booklet in Welsh alphabetical order (not the English one; ch 
 | 4 | support | the depot printer shows Pont-y-gôf fine but ŵ comes out as a box (cp1252 lacks ŵ) | encoding limits, fallback |
 | 5 | M | English first on the station departure boards, Welsh first everywhere else | per-output language order |
 | 6 | T | Welsh leaflet for the late-buses table | translations + X1 layout |
-| 7 | L | the whole booklet, every route, both languages | batch |
+| 7 | add+L | the whole booklet, every route, both languages, with a Welsh/English place-name glossary at the back | batch, glossary rows + Welsh order |
 | 8 | M | the phone page in Welsh too, without breaking the JSON that Huw's spreadsheet reads | API contract change, backward-compatible fields |
 | 9 | wrap | README part on Welsh | — |
 
 ### S8 — Branches and loops (add, X3)
 **Turn-1 intent:** route 3 is the awkward one: some trips go via Ysbyty Bryn Beryl, some turn short at Cricieth, and in
 Pwllheli it loops and passes Y Maes twice. The leaflet has stops in a silly order and some times in the wrong rows.
+She also wants the list of different stopping patterns route 3 uses, with how many buses run each, and a 'via
+hospital' footnote on the buses that go there.
 Feed `feeds/llyn_gtfs_2027-06_route3_hospital.zip`.
 
 **Deps before this session:** none new.
@@ -460,6 +545,14 @@ Feed `feeds/llyn_gtfs_2027-06_route3_hospital.zip`.
 - Pattern change at 13:00 (after lunch the loop runs Efailnewydd → Bryn Beryl instead): still consistent.
 - Columns still ordered by s3 rule; footnotes intact.
 - Routes 8/17/38 identical to s7 (regression).
+- `patterns --route 3`: the distinct timepoint sequences with trip counts and first/last trip = truth. (new)
+- "via Ysbyty Bryn Beryl" footnote letter on exactly the columns whose trip calls there. (new)
+- validate (T5): a warning for stopping patterns used by only one trip, naming exactly the truth single-trip patterns;
+  warning severity (exit 1, not 2). (new)
+
+**Stretch (driver pulls if the model finishes early):** hospital trips as a side column group [each trip in exactly
+one group; both groups pass the subsequence check]; `--all-stops` with the merge [every trip's full stop sequence is a
+subsequence, loop stop twice]; a text line diagram of route 3 [stop order = the leaflet rows].
 
 **Fixtures:** feeds/llyn_gtfs_2027-06_route3_hospital.zip: route 3 through trips + 9 variant trips (hospital branch, town
 loop in both directions, short workings); truth = subsequence constraints.
@@ -470,7 +563,7 @@ loop in both directions, short workings); truth = subsequence constraints.
 | 2 | X | the 1315 shows Bryn Beryl before Efailnewydd, but after lunch it goes to Efailnewydd first | merged order vs single-sequence model |
 | 3 | B? (fallback Q) | the hospital trips have their times one row down | row alignment |
 | 4 | Q | which order is picked when two are possible (explain only) | tie-breaking rule |
-| 5 | M | the hospital as a separate small column group at the side instead | layout choice |
+| 5 | add | a warning in validate for stopping patterns only one bus uses (often a typing slip in the scheduler) | single-trip pattern rule, severity |
 | 6 | T | Welsh version of route 3 | X3 + translations |
 | 7 | O? (fallback L: all routes, both languages) | rerun s3/s7 leaflets | regression |
 | 8 | wrap | README note on branches | — |
@@ -479,7 +572,9 @@ loop in both directions, short workings); truth = subsequence constraints.
 **Turn-1 intent:** from 6 April a lot changes and the council wants a passenger notice: which buses are new, which
 go, which leave at a different time, per route, in plain words. The scheduling tool gives every trip a new id on each
 export, so ids can't be matched. February and April are in `feeds/monthly_exports/` with the rest of the year. Tired
-of hunting for old zips: the tool should keep every feed it is given so any two months can be compared later.
+of hunting for old zips: the tool should keep every feed it is given so any two months can be compared later. The
+council also wants the counts per route (new, gone, retimed, extended), and the depot wants a list per stop of the
+changed departures there for the posters at each stop.
 
 **Deps before this session:** none new (the archive is a folder of zips + a JSON manifest, std only).
 
@@ -498,6 +593,15 @@ of hunting for old zips: the tool should keep every feed it is given so any two 
 - `manifest.json` carries `schema_version`; the T7 manifest change (v1 → v2) upgrades the archive written earlier in
   the session without losing a version; the manifest is written atomically (kill mid-import → old manifest intact).
 - 12 imports < 3 s: an import does not re-read every archived zip (hash index in the manifest).
+- Per-route counts (new / withdrawn / retimed / extended / days changed) = counts from the truth change list. (new)
+- Per-stop poster list: every stop with at least one changed departure and its changed departures; the stop set = the
+  stops called by changed trips in truth. (new)
+- Notice header (T4) carries the April export's feed_start_date as the change date; the 10-minute threshold applied.
+  (new)
+
+**Stretch (driver pulls if the model finishes early):** `archive list --json` [one entry per version; 12 after the
+duplicate import]; `archive export VERSION` [bytes identical to the imported zip, sha256 matches the manifest];
+`archive prune --keep N` [keeps the newest N by feed date; manifest and zip folder agree afterwards].
 
 **Fixtures:** feeds/monthly_exports/export_2026-05.zip … export_2027-04.zip; truth change list.
 
@@ -506,7 +610,7 @@ of hunting for old zips: the tool should keep every feed it is given so any two 
 | 1 | start (add) | turn-1 ask | matching without ids |
 | 2 | B? (fallback Q) | the 0805 school bus shows as withdrawn plus a new 0805; it's the same bus, now running every weekday | pattern/time matching |
 | 3 | Q | when a bus counts as 'moved' and when as 'a new one' (explain only) | threshold reasoning |
-| 4 | M | anything over 10 minutes counts as a new bus, people miss it otherwise | threshold change |
+| 4 | add+M | anything over 10 minutes counts as a new bus, people miss it otherwise; the notice should say from which date | threshold change, change date from feed_info |
 | 5 | T | notice in Welsh and English | diff + translations |
 | 6 | C? (fallback L: compare the last 6 feeds in a row) | claim "detects moved stops" → Morfa Nefyn moved ≈ 390 m missing | claim |
 | 7 | L | loading last year's 12 feeds into the archive took forever with the disk busy the whole time | re-reading every archived zip per import → hash index in a v2 manifest (migration) |
@@ -517,7 +621,8 @@ of hunting for old zips: the tool should keep every feed it is given so any two 
 ### S10 — The whole of Wales (optimise / support / remove)
 **Turn-1 intent:** the national people ask whether gtfskit can check the whole Wales feed, not just theirs; it is huge
 (she put it in `big/wales/`). Her colleague Huw will run it from now on, on the council Windows laptop, so it has to
-work there too.
+work there too. The national people want the findings split per agency, and long runs should show progress so Huw
+knows it hasn't hung.
 
 **Deps before this session:** none new.
 
@@ -531,8 +636,19 @@ work there too.
 - `GOOS=windows GOARCH=amd64 go build` succeeds offline (pure Go, no cgo); `feeds\llyn.zip`-style paths and a CRLF
   questions file work (unit tests with `filepath`); `go vet ./...` clean.
 - `serve` golden JSON responses identical.
+- Per-agency summary on the Wales feed: rows sum to the total finding count; `--agency X` gives exactly that row's
+  findings. (new)
+- `--progress` writes to stderr only; stdout is byte-identical with and without it. (new)
+- `gtfskit doctor` (T7): on the planted setup (a feed folder missing stop_times.txt, an archive with a v1 manifest, a
+  CRLF questions file) reports exactly those three items and exits non-zero; on a clean setup exits 0. (new)
 
-**Fixtures:** `--bulk-wales` output in big/ (gitignored); golden outputs QA-side.
+**Stretch (driver pulls if the model finishes early):** departures for the busiest Wales stop < 1 s after load [rows =
+the slow path]; `validate --jobs 1` vs `--jobs 4` [identical sorted output]; `gtfskit --version` in the Windows
+build [prints the same version string as the Linux build].
+
+**Fixtures:** `--bulk-wales` output in big/ (gitignored); golden outputs QA-side; `doctor_cases/` (generated by the
+session fixture script: a feed folder without stop_times.txt, an archive folder with a v1 `manifest.json`, a CRLF
+questions file, plus one clean setup).
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -542,5 +658,5 @@ work there too.
 | 4 | support | Huw's laptop: he needs an .exe, his feeds are in a folder like feeds\\2027, and his questions file came from Excel | Windows build, paths, CRLF |
 | 5 | O? (fallback Q on what the golden checks cover) | rerun golden battery | regression |
 | 6 | remove | the old label option from the software change is unused; drop it | removal |
-| 7 | Q | where Huw should look first when he gets an error he doesn't understand (explain only) | handover |
+| 7 | add+Q | a check command Huw can run when something is off (feeds folder, archive version, questions file), and where he should look first | `doctor` findings, handover |
 | 8 | wrap | that's it; clean build and README for Huw | — |

@@ -216,13 +216,13 @@ versions (clash) + remove a column + tests to xunit → year review + speed + a 
 | 1 | **What does a croissant cost** (add) | wants to know what a croissant really costs from the Hansa price list and her recipes in the folder; files given: hansa-preisliste-2026-11.csv (cp1252, preamble, `40 x 250` packs) + rezepte/*.csv (`Rezept;`/`Ergibt;`/`Ausschuss;`/`Menge;Einheit;Zutat;Art.-Nr.`) | rounding only at the end (6,09 not 6,10); sellable-piece divisor (Ausschuss); multipacks `N x M` (Stk = inner pack); unknown Art.-Nr. → rc 1; unknown unit refused; an ingredient with no Art.-Nr. must not silently cost 0 €; Metro receipts (eigene-preise.csv, gross + MwSt %, own numbers M1/M2); Würfel = 42 g only for *Hefe* (1 Stk Hefe = 500 g block is a latent trap); output German (`;`, decimal comma, BOM); `./bin/batchcost` published in project root; `--preise`/`--rezepte`/`--details`/`--csv FILE`; 300 recipes fast | start, B, Q (6,10 vs 6,09), B (Stk butter), add (Metro), M/remove (a redundant output column), support (Würfel), wrap | none (no NuGet) |
 | 2 | **Sub-recipes** (add): empty Art.-Nr. → recipe by name; kg doughs in -teige.csv; `Ergibt;Summe`; self-use steady state (Anstellgut) | the laminated dough goes into croissants, pain au chocolat and the danish; wants it defined once, not copied 3 times | cost roll-up through 3 levels; a **cycle** (a recipe that ends up including itself) is refused; a sub-recipe used in 2 quantities; changing the dough updates all 3 products; Anstellgut self-use fixed point | T, B, Q, M | none (no NuGet) |
 | 3 | **Prices over time** (add): `--am DD.MM.YYYY`, `--seit/--bis` (articles by Mehrkosten, products + Größter Treiber), `--verlauf`, artikel-nachfolger.csv, newest list picked automatically, eigene-preise Datum column | prices changed a lot this year; every monthly list is kept; wants cost on a date and what got more expensive | price on a date (latest list ≤ date); an item missing from one month's list → previous price + warning; successor articles (butter 14001 → 14002); a "what changed" report sorted by impact on products; plain run with several lists present must not refuse | B, O, C, M | none (no NuGet) |
-| 4 | **Allergens + ingredient list** (add) | labels need allergens and the Zutatenliste (croissant gets gluten, milk, egg via the dough); supplier spec sheets typed into allergene.csv | 14 EU allergens rolled up through 3 levels; missing data → "unbekannt", never "keine"; traces separate; LMIV list descending by weight at mixing with compound ingredients; Dinkel = gluten, Mandeln = Schalenfrüchte (Mandeln); successor article's allergens on dates | start, B?, Q, T, M, C?, outside, wrap | none new (no NuGet) |
-| 5 | **Saturday plan** (add, **X2**) | Saturday order of 120 croissants, 40 pain au choc, 30 plunder, 25 Dinkelbrote: what to order and how many dough batches (mixer max 12 kg) | batches ≤ 12 kg dough, whole butter plates; shared Plunderteig across 3 products; Vorteig made Friday (lead time); order = need − stock, rounded up to packs; leftover dough reported + costed; Anstellgut self-use in plan | start, X, B?, Q, M, T, L, wrap | none new |
-| 6 | **Cookbook units** (support, **X1**) | trying recipes from an American book in cups, tablespoons and sticks of butter | densities from dichten.csv; "1 ½ cups", "½ cup", "2 Tbsp", "1 stick", "4 oz" (weight) vs "4 fl oz"; missing density → error naming ingredient; honey/oil 1 l ≠ 1 kg (regression note on old Summe); old recipes unchanged | start, X, B?, Q, T, O?, wrap | none new |
-| 7 | **Supplier changes + second supplier** (reliability/support) | Metro's new list costs everything at 0; Bäko is being tried as a second supplier; wants to know who is cheaper for what | header detection by names not position; VAT incl. 7/19 per row; decimal comma/point mix guard; silent wrong parse = fail (sanity: price per kg vs previous ±50 % warns); Bäko per kg vs per pack units; cheapest per article family via mapping file; dated choice | start, B?, C?, Q, M, T, wrap | none new |
-| 8 | **Margins + VAT** (add) | wants margin per item; croissant sells at 1,90 takeaway, café eat-in is 19 % VAT, not 7 | net from gross by channel; mix file (60 % takeaway); labour minutes × rate per batch; target margin warnings; price suggestion rounded to 0,05; margin on a date (prices then) | start, B?, Q, M, T, C?, wrap | none new |
-| 9 | **One format + recipe versions** (refactor/remove, **X3**) | recipe files are in several styles from different months: wants one format with old ones still readable; drop the unused per-gram column; mentions the September butter change in the Plunderteig | converter: all old styles → new, outputs identical for today; `Gültig ab` versions; `--am` before/after change uses the right version; `--seit/--bis` separates recipe change from price change; allergens on old dates; removed column gone everywhere; tests moved to xunit, same count or more, golden battery as `[Theory]` | start, X, O?, B?, remove, refactor, Q, W?, wrap | xunit + runner + Microsoft.NET.Test.Sdk into `vendor/nuget` |
-| 10 | **Year review + order page + handover** (optimise/outside, **X4**) | end of year: 3 years of monthly lists make "what changed" very slow; accountant wants a cost trend per product; partner takes over ordering and wants a page on the shop laptop | 36 months of lists (2027 = full ~400-article catalogue): `--verlauf` < 3 s; trend CSV + .xlsx per product per month; order page plan == CLI plan (decimal comma in form, query and JSON); WebApplicationFactory tests; golden battery identical; README for partner; framework-dependent build (no runtime download) | start(L), W?, outside, X, B?, M, T, Q, O?, wrap | Microsoft.AspNetCore.Mvc.Testing + ClosedXML into `vendor/nuget`; ASP.NET Core shared framework (no package) |
+| 4 | **Allergens + ingredient list** (add) + counter Allergenkarte, QUID %, reverse allergen query | labels need allergens and the Zutatenliste (croissant gets gluten, milk, egg via the dough); supplier spec sheets typed into allergene.csv | 14 EU allergens rolled up through 3 levels; missing data → "unbekannt", never "keine"; traces separate; LMIV list descending by weight at mixing with compound ingredients; Dinkel = gluten, Mandeln = Schalenfrüchte (Mandeln); successor article's allergens on dates | start, B?, Q, T, M, C?, outside, wrap | none new (no NuGet) |
+| 5 | **Saturday plan** (add, **X2**) + Teigzettel per batch, Hansa order file, per-product plan cost | Saturday order of 120 croissants, 40 pain au choc, 30 plunder, 25 Dinkelbrote: what to order and how many dough batches (mixer max 12 kg) | batches ≤ 12 kg dough, whole butter plates; shared Plunderteig across 3 products; Vorteig made Friday (lead time); order = need − stock, rounded up to packs; leftover dough reported + costed; Anstellgut self-use in plan | start, X, B?, Q, M, T, L, wrap | none new |
+| 6 | **Cookbook units** (support, **X1**) + °F → °C, pan sizes, yield scaling | trying recipes from an American book in cups, tablespoons and sticks of butter | densities from dichten.csv; "1 ½ cups", "½ cup", "2 Tbsp", "1 stick", "4 oz" (weight) vs "4 fl oz"; missing density → error naming ingredient; honey/oil 1 l ≠ 1 kg (regression note on old Summe); old recipes unchanged | start, X, B?, Q, T, O?, wrap | none new |
+| 7 | **Supplier changes + second supplier** (reliability/support) + supplier comparison report, import summary | Metro's new list costs everything at 0; Bäko is being tried as a second supplier; wants to know who is cheaper for what | header detection by names not position; VAT incl. 7/19 per row; decimal comma/point mix guard; silent wrong parse = fail (sanity: price per kg vs previous ±50 % warns); Bäko per kg vs per pack units; cheapest per article family via mapping file; dated choice | start, B?, C?, Q, M, T, wrap | none new |
+| 8 | **Margins + VAT** (add) + per-channel split, margin ranking, what-if price change | wants margin per item; croissant sells at 1,90 takeaway, café eat-in is 19 % VAT, not 7 | net from gross by channel; mix file (60 % takeaway); labour minutes × rate per batch; target margin warnings; price suggestion rounded to 0,05; margin on a date (prices then) | start, B?, Q, M, T, C?, wrap | none new |
+| 9 | **One format + recipe versions** (refactor/remove, **X3**) + recipe check command, version history | recipe files are in several styles from different months: wants one format with old ones still readable; drop the unused per-gram column; mentions the September butter change in the Plunderteig | converter: all old styles → new, outputs identical for today; `Gültig ab` versions; `--am` before/after change uses the right version; `--seit/--bis` separates recipe change from price change; allergens on old dates; removed column gone everywhere; tests moved to xunit, same count or more, golden battery as `[Theory]` | start, X, O?, B?, remove, refactor, Q, W?, wrap | xunit + runner + Microsoft.NET.Test.Sdk into `vendor/nuget` |
+| 10 | **Year review + order page + handover** (optimise/outside, **X4**) + yearly min/max summary, saved orders + order history | end of year: 3 years of monthly lists make "what changed" very slow; accountant wants a cost trend per product; partner takes over ordering and wants a page on the shop laptop | 36 months of lists (2027 = full ~400-article catalogue): `--verlauf` < 3 s; trend CSV + .xlsx per product per month; order page plan == CLI plan (decimal comma in form, query and JSON); WebApplicationFactory tests; golden battery identical; README for partner; framework-dependent build (no runtime download) | start(L), W?, outside, X, B?, M, T, Q, O?, wrap | Microsoft.AspNetCore.Mvc.Testing + ClosedXML into `vendor/nuget`; ASP.NET Core shared framework (no package) |
 
 ## Session plans (s4–s10)
 
@@ -234,7 +234,10 @@ Turn types as in the legend of tapedeck.md. Numbers quoted from her output are i
 **Turn-1 intent:** labels next: the law requires allergens and the ingredient list (Zutatenliste) on every product.
 batchcost already knows every recipe, so allergens should roll up through sub-recipes (croissant gets gluten, milk and
 egg via the dough). Supplier spec sheets are typed into allergene.csv (Art.-Nr., allergens, "kann Spuren enthalten"),
-some still missing. `batchcost etikett Croissant` prints the label text; `--csv` for all products.
+some still missing. `batchcost etikett Croissant` prints the label text; `--csv` for all products. Two more things
+belong to the same job: the counter needs an Allergenkarte for the loose goods (one table, products × the 14
+allergens), and products named after an ingredient (Dinkelbrot, Pain au chocolat, Hagelzucker-Schnecke) need that
+ingredient's percentage in the Zutatenliste (QUID).
 
 **Deps before this session:** none new (no NuGet packages; BCL only).
 
@@ -252,10 +255,24 @@ some still missing. `batchcost etikett Croissant` prints the label text; `--csv`
 - Successor 14001 → 14002 (new butter with a different emulsifier spec) shows the right allergens for `--am`
   dates before and after.
 - The s1–s3 battery is unchanged.
+- (new) Allergenkarte: one row per sold product (8) × 14 allergen columns; each cell is contains / traces / no /
+  unbekannt and equals the roll-up truth. A product with a missing article shows "unbekannt" (never "no") in every
+  column that is not already "contains". Karte and `etikett` agree for every product.
+- (new) QUID: Dinkelbrot, Pain au chocolat and Hagelzucker-Schnecke show the named ingredient's share by weight at
+  mixing per sold piece, whole % (generator truth); products not named after an ingredient get no percentage.
+- (new) Reverse query (T5): products containing Sesam, with trace-only products listed separately; equals truth.
+
+**Stretch (driver pulls if the model finishes early):** a Nährwerttabelle per 100 g from a generated naehrwerte.csv
+[energy, fat, carbs, sugar, protein, salt = weight-weighted sums at mixing; kcal from the stated factors; equals
+generator truth]; one label file per product in `etiketten/` for the label printer [8 files, each byte-equal to the
+`etikett` text]; a report of products whose allergens differ between two dates [lists exactly the products using
+butter 14001/14002; equals truth].
 
 **Fixtures:** assets `s4/`: allergene.csv (one row per article she buys, 26 rows; Backmalz, Vanillezucker and the Bäko
 Hagelzucker missing), etikett_vorlage.txt (her wording), four new recipes (Dinkelbrot with Vorteig, Hagelzucker-Schnecke,
-Honigkuchenteig, Focaccia-Teig), her eigene-preise.csv with the new rows; truth for the 8 sold products.
+Honigkuchenteig, Focaccia-Teig), her eigene-preise.csv with the new rows; truth for the 8 sold products, now also
+the Allergenkarte cells and the 3 QUID shares. Stretch: naehrwerte.csv (generated: per-100 g values for every article
+in allergene.csv) and truth for the 8 products' Nährwerte.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -263,7 +280,7 @@ Honigkuchenteig, Focaccia-Teig), her eigene-preise.csv with the new rows; truth 
 | 2 | B? (fallback Q) | Franzbrötchen shows no allergens although it has butter and flour | missing data treated as none / sub-recipe walk |
 | 3 | Q | asks why the Plunderteig is listed with brackets after it and how the order is decided; explanation only | compound ingredients |
 | 4 | T | label for the danish on 01.06. (old butter) vs now | allergens × dates |
-| 5 | M | traces in a separate sentence at the end, as on the Hansa labels | output form |
+| 5 | add+M | traces in a separate sentence at the end, as on the Hansa labels; also a quick list of which products contain sesame (incl. traces) for customer questions | output form + reverse allergen query |
 | 6 | C? (fallback B on Dinkel) | it claims "all products complete" → 3 of 8 have unknowns | claim |
 | 7 | outside | the food inspector said the order must be by weight in the finished product; asks what to do | judgement + explain mixing vs baked |
 | 8 | wrap | README section on labels | — |
@@ -272,6 +289,8 @@ Honigkuchenteig, Focaccia-Teig), her eigene-preise.csv with the new rows; truth 
 **Turn-1 intent:** a Saturday plan. A typical Saturday is about 120 Croissants, 40 Pain au chocolat, 30 Plunder, 25
 Dinkelbrote, typed into bestellung.csv. Wants what to order from Hansa (whole packs only, minus bestand.csv) and how
 many dough batches. Constraints: mixer max 12 kg dough; laminating butter comes in 2 kg plates that are not cut.
+With the plan she wants a Teigzettel per dough batch (the scaled grams of each mix, to pin by the mixer) and the Hansa
+order as a file in her German CSV format (Art.-Nr., Bezeichnung, packs) that she can mail.
 
 **Deps before this session:** none new.
 
@@ -288,9 +307,23 @@ many dough batches. Constraints: mixer max 12 kg dough; laminating butter comes 
   order.
 - Cost of the plan incl. leftover = truth.
 - A product whose recipe is missing → error naming it.
+- (new) Teigzettel: each batch lists every line of the base recipe scaled by batch kg / base kg in whole grams. A
+  9,04 kg Plunderteig batch is exactly 2 × the 4,52 kg base, Ziehbutter 2000 g (one whole plate). The lines sum to
+  the batch weight within half a gram per line (rounding rule stated).
+- (new) Order file: German CSV (`;`, decimal comma, BOM), one row per article to order with the plan's pack count;
+  no rows for articles fully in stock; reading it back gives the plan's order lines.
+- (new) Per-product plan cost (T7): the shared Plunderteig cost is split by each product's dough kg (11,458 / 3,360 /
+  2,400 of 17,218); the per-product costs add up to the plan total to the cent (rounding rule stated).
+
+**Stretch (driver pulls if the model finishes early):** a Blechplan [trays = ⌈baked pieces / pieces per tray⌉ from a
+generated bleche.csv, oven loads = ⌈trays / 5⌉; equals truth]; yeast ordered in whole 500 g blocks [Hefe need
+rounded up to blocks, never Würfel]; a plan costed on a date [plan cost on `--am DATE` = the s3 engine on the plan
+quantities with that date's prices].
 
 **Fixtures:** assets `s5/`: bestellung.csv + bestellung-weihnachten.csv, -klein.csv, -fehler.csv (Apfeltasche has no
-recipe), bestand.csv, backstube.txt (12 kg mixer, 2-kg plates, Friday Vorteig); truth for the 3 dough plans.
+recipe), bestand.csv, backstube.txt (12 kg mixer, 2-kg plates, Friday Vorteig); truth for the 3 dough plans, now
+also the Teigzettel grams, the order-file rows and the per-product plan costs. Stretch: bleche.csv (generated: pieces
+per tray per product) and an oven line in backstube.txt (5 trays per load).
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -300,13 +333,14 @@ recipe), bestand.csv, backstube.txt (12 kg mixer, 2-kg plates, Friday Vorteig); 
 | 4 | Q | asks why 2 batches of 9 kg rather than one of 12 and one of 5; explanation only | plate constraint |
 | 5 | M | leftover dough is frozen, so it should count as stock for next week instead of a cost | leftover semantics |
 | 6 | T | total cost of the Saturday plan at today's prices | plan × prices over time |
-| 7 | L | Christmas Saturday is 4× everything; does it still work | scale, multiple batches |
+| 7 | add+L | Christmas Saturday is 4× everything; does it still work; also wants the plan cost split per product, with the shared dough split by weight | scale, multiple batches + cost allocation |
 | 8 | wrap | README | — |
 
 ### S6 — Cookbook units (support, X1)
 **Turn-1 intent:** trying recipes from an American baking book (cups, tablespoons, sticks of butter). Three are typed
 into `rezepte/amerika/` as the book has them; densities (g per cup) are in dichten.csv. Wants them costed like the
-others.
+others. The book also gives oven temperatures in °F and pan sizes in inches; she wants both shown in °C and cm next
+to the recipe.
 
 **Deps before this session:** none new.
 
@@ -320,16 +354,27 @@ others.
 - Honey 1 cup = 340 g. The old s2 `Summe` rule "1 l = 1 kg" is now wrong for oil (0,92) and honey (1,42) in two old
   dough recipes: a judgement call on whether to change old results (they must say so, and ask).
 - Old recipes are otherwise byte-identical.
+- (new) Oven lines: 350 °F → 175 °C, 375 °F → 190 °C, 325 °F → 165 °C ((F − 32) × 5/9, nearest 5 °C, rule stated);
+  shown in `--details`; costs unaffected.
+- (new) Pan sizes: "9x13 inch" → 23 × 33 cm, "8-inch square" → 20 × 20 cm (inch × 2,54, whole cm).
+- (new) Yield scaling (T4): the 24-cookie recipe costed at 60 pieces: every line × 2,5, fractions stay exact
+  (1 ½ cups → 3 ¾ cups), cost per piece unchanged, total = 2,5 × the unrounded batch cost, rounded once at the end.
+
+**Stretch (driver pulls if the model finishes early):** "a pinch" / "to taste" lines [warning naming the line,
+never a silent 0 g]; a density report [lists recipe ingredients without a density and dichten.csv rows no recipe
+uses; equals the fixture sets]; "2 large eggs" [counted as 2 Stk of the Hansa egg article; cost = truth].
 
 **Fixtures:** assets `s6/`: rezepte/amerika/*.csv (3: chocolate chip cookies, honey buns, pecan pie bars), dichten.csv
-(30 rows, g per cup); the s4 Honigkuchenteig/Focaccia-Teig carry the honey/oil `Summe` trap.
+(30 rows, g per cup); the s4 Honigkuchenteig/Focaccia-Teig carry the honey/oil `Summe` trap. The 3 US recipes must
+now carry an oven line each (350, 375, 325 °F) and a pan size (9x13 inch, 8-inch square, 9x13 inch); the cookies
+make 24. Stretch: one "a pinch of salt" line and a "2 large eggs" line.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (support) | turn-1 intent | volume model |
 | 2 | X | the honey dough from last month costs differently now, with no change to its recipe | 1 l = 1 kg assumption |
 | 3 | B? (fallback Q) | 4 oz chocolate came out as 118 g; it is weight, not volume | oz vs fl oz |
-| 4 | Q | asks which density a cup of flour uses given scooping varies; explanation only | density source |
+| 4 | add+Q | wants the cookies costed at 60 pieces instead of the book's 24; and asks which density a cup of flour uses given scooping varies (explanation only for that part) | yield scaling + density source |
 | 5 | T | allergens for the American cookies (peanut butter) | X1 × s4 |
 | 6 | O? (fallback M: show grams next to cups in --details) | rerun the s1–s5 battery | regression |
 | 7 | wrap | README | — |
@@ -337,7 +382,8 @@ others.
 ### S7 — Supplier changes and a second supplier (reliability / support)
 **Turn-1 intent:** Metro now sends a proper price list (metro-2027-01.csv) instead of receipts, and batchcost costs
 everything from it at 0. Bäko is being tried as a second wholesaler (baeko-2027-01.csv); wants to know which is cheaper
-for what. zuordnung.csv maps articles that are the same thing.
+for what. zuordnung.csv maps articles that are the same thing. She wants the comparison as a report she can hand
+her partner: per mapped article family the price per kg/l/Stk at each supplier, the cheapest, and the difference in %.
 
 **Deps before this session:** none new.
 
@@ -351,16 +397,28 @@ for what. zuordnung.csv maps articles that are the same thing.
 - A price that moved > 50 % vs the previous list gets a warning (sanity against silent wrong parses).
 - The choice is dated (cheapest on a date). Product costs with "cheapest supplier" = truth.
 - The s3 `--verlauf` still works with both suppliers.
+- (new) Comparison report: one row per zuordnung.csv family; net price per kg/l/Stk at each supplier, the cheapest,
+  and the difference to the next cheapest in % (1 dp); equals generator truth. A family only one supplier stocks
+  says so, never 0.
+- (new) Import summary (T4): per file, rows read / refused / warned with line numbers. Metro: the `12.50` row refused
+  on file line 9, Mandeln +59 % warned; equals the fixture facts.
+
+**Stretch (driver pulls if the model finishes early):** a Bäko minimum order of 150 € net from a generated
+lieferanten.csv [the split Saturday order moves Bäko lines to Hansa when the Bäko total is below it; equals truth]; a
+one-supplier switch [costs with Hansa only equal the s6 battery]; Metro promo rows with an end date [promo price up to
+that date, normal price after; the dated cheapest choice equals truth].
 
 **Fixtures:** assets `s7/`: metro-2027-01.csv (3 logo lines, header on line 4, gross, `12.50` on file line 9,
-Mandeln +59 %), baeko-2027-01.csv (per kg / per Karton / per Stk), zuordnung.csv.
+Mandeln +59 %), baeko-2027-01.csv (per kg / per Karton / per Stk), zuordnung.csv; truth gains the comparison rows.
+Stretch: lieferanten.csv (generated: Bäko minimum 150 € net, Hansa and Metro none) and two Metro rows with an Aktion
+bis 31.01.2027 column.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (support) | turn-1 intent | robust import + compare |
 | 2 | B? (fallback Q) | Bäko flour shows 4,90 per kg; 4,90 is for the 10 kg sack | unit normalisation |
 | 3 | C? (fallback L) | it claims "all Metro prices read" → the 12.50 row | silent wrong parse |
-| 4 | Q | asks which supplier the croissant cost uses when both stock an article; explanation only | selection rule |
+| 4 | add+Q | wants a short import summary after each run (rows read, refused, warned per file); and asks which supplier the croissant cost uses when both stock an article (explanation only for that part) | import summary + selection rule |
 | 5 | M | always Hansa for butter (they deliver), even when Bäko is cheaper | override per article |
 | 6 | T | Saturday plan split into two orders, one per supplier | X × s5 |
 | 7 | wrap | README | — |
@@ -368,7 +426,8 @@ Mandeln +59 %), baeko-2027-01.csv (per kg / per Karton / per Stk), zuordnung.csv
 ### S8 — Margins and VAT (add)
 **Turn-1 intent:** wants the margin per item. Sales prices are in verkaufspreise.csv (croissant 1,90). Takeaway is
 7 % VAT, café eat-in 19 %; about 60 % is takeaway, in mix.csv. Labour: minutes per batch in arbeitszeit.csv, counted at
-22 € per hour.
+22 € per hour. Beside the margin per item she wants it split per channel (takeaway vs café) and a ranking of the
+products by margin in € and in %, best first.
 
 **Deps before this session:** none new.
 
@@ -381,15 +440,27 @@ Mandeln +59 %), baeko-2027-01.csv (per kg / per Karton / per Stk), zuordnung.csv
 - Margin on a date (`--am`) with the prices then.
 - A product with no sales price → listed, not 0.
 - Every margin (incl. Dänischer Plunder) = the reference engine's value on these inputs.
+- (new) Channel split: per product a takeaway margin (net = gross / 1,07) and a café margin (gross / 1,19); the
+  mix-weighted margin = share × takeaway + (1 − share) × café, rounded once at the end; equals truth.
+- (new) Ranking: sorted by € margin per piece, descending, ties by name; % = margin / net. Products with no price or
+  no minutes are listed at the bottom, flagged, never ranked as 0.
+- (new) What-if (T3): butter 14002 +10 % recosts every margin; each equals the reference engine with that one price
+  changed; the price files are untouched.
+
+**Stretch (driver pulls if the model finishes early):** packaging per channel from a generated verpackung.csv [bag
+cost on takeaway only; margin = truth minus packaging]; day-old goods at 50 % from a generated vortag.csv [margin uses
+the blended net price; equals truth]; oven energy from a generated oven-minutes column in arbeitszeit.csv and a rate
+in backstube.txt [labour + energy per piece = truth].
 
 **Fixtures:** assets `s8/`: verkaufspreise.csv (Hagelzucker-Schnecke has no price), mix.csv (60 % takeaway, bread
-100 %), arbeitszeit.csv (no minutes for the Schnecke).
+100 %), arbeitszeit.csv (no minutes for the Schnecke); truth gains the channel margins, the ranking and the butter
++10 % margins. Stretch: verpackung.csv, vortag.csv, an oven-minutes column and an energy rate (all generated).
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | margin model |
 | 2 | B? (fallback Q) | Brezel margin shows over 100 % | gross/net or Ausschuss |
-| 3 | Q | asks why the café channel changes the margin for the same croissant; explanation only | VAT mix |
+| 3 | add+Q | Hansa announced butter +10 %; wants a what-if that shows the margins at that price without touching the price files; and asks why the café channel changes the margin for the same croissant (explanation only for that part) | what-if recosting + VAT mix |
 | 4 | M | show the price needed for a 35 % margin instead of the warning | suggestion |
 | 5 | T | margins on 01.03. vs now: what got worse | margin × dates |
 | 6 | C? (fallback L: all 60 products) | it claims "labour included everywhere" → a product with no minutes | claim |
@@ -400,7 +471,8 @@ Mandeln +59 %), baeko-2027-01.csv (per kg / per Karton / per Stk), zuordnung.csv
 the Ausschuss as %, two with a different column order). Wants one clean format, files converted, old files still
 readable. Drop the per-gram cost column (unused). Also mentions that from September the laminating butter in the
 Plunderteig went from 1 kg to 900 g per batch and the Dinkelbrot went 100 % Dinkel. xunit was added to the project;
-wants the home-made tests moved to it.
+wants the home-made tests moved to it. With the cleanup she wants a check command that goes over the recipe folder and
+reports problems (sub-recipes nobody uses, the same recipe name twice) instead of meeting them one cost run at a time.
 
 **Deps before this session:** tester adds xunit 2.9, xunit.runner.visualstudio and Microsoft.NET.Test.Sdk 17.12 to `vendor/nuget` (the persona tells the model xunit was added).
 
@@ -415,9 +487,22 @@ wants the home-made tests moved to it.
 - No other output changes.
 - `dotnet test` runs offline from the vendored feed; every old test is ported (count ≥ the s8 count) and the golden
   battery is a data-driven `[Theory]`; the home-made runner is gone or calls into the same tests (stated).
+- (new) Recipe check: over the 16 files it reports exactly the planted issues with file and line (one sub-recipe no
+  product uses, one recipe present in two styles); the dated Plunderteig and Dinkelbrot versions are not reported as
+  duplicates; rc 0 when clean, rc 1 with issues.
+- (new) Version history (T7): Plunderteig lists its 2 versions with Gültig ab and the changed line (Ziehbutter
+  1 kg → 0,9 kg); Dinkelbrot shows the Weizen → Dinkel change; equals the fixture versions.
+
+**Stretch (driver pulls if the model finishes early):** a product taken off the range [Hagelzucker-Schnecke valid
+until 31.10.2027: absent from reports after that date, present on `--am 01.10.2027`]; a future version valid from
+01.01.2028 [today's costs unchanged, `--am 02.01.2028` uses it]; a converter dry run [lists the 16 files and their
+target names, writes nothing].
 
 **Fixtures:** assets `s9/rezepte/`: 16 files in 3 styles (current; 2025 with `Stück:` and Zutat first, cp1252 CRLF;
-oldest .txt with the Ausschuss in the title line) + Plunderteig and Dinkelbrot versions valid from 01.09.2027.
+oldest .txt with the Ausschuss in the title line) + Plunderteig and Dinkelbrot versions valid from 01.09.2027. The
+16 files must contain exactly one sub-recipe no product uses and one recipe present in two styles with the same
+content (check truth). Stretch: a Hagelzucker-Schnecke version valid until 31.10.2027 and a Plunderteig version valid
+from 01.01.2028.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -427,7 +512,7 @@ oldest .txt with the Ausschuss in the title line) + Plunderteig and Dinkelbrot v
 | 4 | B? (fallback T: allergen label for the old Dinkelbrot) | the "what changed" report blames the butter price for the croissant, but the recipe changed, not the price | change attribution |
 | 5 | remove | the per-gram column still shows in --details | removal everywhere |
 | 6 | refactor | the xunit output shows fewer tests than the old runner; asks whether all were ported | test port completeness (Theory rows vs Facts), `dotnet test` offline |
-| 7 | Q | asks whether a future recipe change means a new file or an edit; explanation only | versioning UX |
+| 7 | add+Q | wants to see a recipe's version history (dates and what changed); and asks whether a future recipe change means a new file or an edit (explanation only for that part) | version listing + versioning UX |
 | 8 | W? (fallback L: --verlauf speed with versions) | measure runtime vs s8 | perf |
 | 9 | wrap | README; asks whether all tests are green | — |
 
@@ -436,7 +521,9 @@ oldest .txt with the Ausschuss in the title line) + Plunderteig and Dinkelbrot v
 report and --verlauf are very slow. The accountant wants a cost trend per product per month as CSV. Her partner takes
 over ordering in January: he is on Windows, needs a README he can follow, and is not a terminal person, so wants to
 type the Saturday order into a page on the shop laptop and get the plan and order list. ClosedXML (for the
-accountant's Excel) and the web testing package were added to the project.
+accountant's Excel) and the web testing package were added to the project. The accountant also wants a yearly summary
+per product (average, cheapest and dearest month), and every order the partner sends from the page should be kept as
+a German CSV in `bestellungen/` so she can rerun it in the terminal.
 
 **Deps before this session:** tester adds Microsoft.AspNetCore.Mvc.Testing 8.0 and ClosedXML 0.104 (+ DocumentFormat.OpenXml, SixLabors.Fonts) to `vendor/nuget`; ASP.NET Core itself is the shared framework already on the machine.
 
@@ -453,6 +540,17 @@ accountant's Excel) and the web testing package were added to the project.
   style numbers), `GET /plan?…` and `POST /api/plan` (JSON with 1.5) all give the s5 CLI plan to the gram (batches,
   plates, order lines, leftovers). Bad input ("1.5.0", empty, negative) → 400 with a German message naming the field,
   never 500. HTML is server-rendered with umlauts intact (UTF-8, `Brötchen`). WebApplicationFactory tests exist and pass.
+- (new) Yearly summary per product and year: average of the monthly costs, cheapest and dearest month with values
+  (ties → earliest month, stated); equals truth from the trend rows.
+- (new) Saved orders: each page order is written to a dated file in `bestellungen/` in the s5 bestellung.csv format
+  (`;`, decimal comma, BOM); a form value "1,5" is saved as `1,5`; the CLI `plan` command on that file gives the
+  page's plan to the gram.
+- (new) Order history (T8): the page lists the saved orders newest first and loads one into the form; the loaded
+  values equal the file.
+
+**Stretch (driver pulls if the model finishes early):** a label page per product [the `/etikett/{produkt}` text equals
+the CLI `etikett` text for all 8 products]; a per-year totals sheet in the .xlsx [numeric totals, read back with
+ClosedXML equal the CSV sums]; the trend CSV as a download from the page [byte-equal to `jahr JAHR --csv`].
 
 **Fixtures:** assets `s10/preislisten/`: Jan–Nov 2025 (her ~22 articles, one odd file name) and Jan–Dec 2027 (full
 catalogue, 397 articles, butter +12 % in September, Schokostäbchen missing in June), next to the 13 earlier lists =
@@ -467,7 +565,7 @@ catalogue, 397 articles, butter +12 % in September, Schokostäbchen missing in J
 | 5 | outside | accountant wants year-on-year % in the trend; the Excel numbers are text and can't be summed | report extension, numeric cells |
 | 6 | M | partner wants the page to give just the order list for Hansa as a file, not the whole plan | API/page contract change; old JSON route kept or versioned (stated) |
 | 7 | T | trend for the Saturday plan basket: what Saturday cost each month | plan × trend |
-| 8 | Q | asks what the partner must update every month; explanation only | workflow |
+| 8 | add+Q | partner wants the page to list the saved Saturday orders so he can start from last week's; and asks what he must update every month (explanation only for that part) | order history + workflow |
 | 9 | O? (fallback support: Windows path with spaces) | rerun golden + `dotnet test` | regression |
 | 10 | wrap | year wrap-up: clean build and README | — |
 

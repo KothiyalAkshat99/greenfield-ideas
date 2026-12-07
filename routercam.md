@@ -196,16 +196,16 @@ estimate + heightmap view → Mach3 + blocks/splines + remove a setting → Sam 
 
 | # | Session theme (product move) | Turn-1 intent | Hidden checks / traps | Fixtures | Candidate turns | Deps before this session |
 |---|---|---|---|---|---|---|
-| 1 | **Cut out a sign** (add) | own C++ CAM: read his DXF, profile outside each closed shape with a 1/4" bit, GRBL G-code | LINE/ARC/CIRCLE/LWPOLYLINE bulges; outside offset exact by r (circle → r+0.125); corner rounding on outside corners; climb vs conventional (stated); depth 0.75 in 3 passes; no gouge on raster check; units inch; `contours` CSV truth; offsets keep 1e-4" precision (ClipperD precision trap) | gen_s1: sign.dxf (8 shapes), plaque.dxf | start, B?, Q, M, T, L, B?, wrap | fmt, CLI11, doctest, Clipper2 in `third_party/` |
-| 2 | **Messy drawings** (support) | real drawings have tiny gaps and doubled lines, so shapes are skipped as open; letter counters need inside cuts | snap gaps ≤ tolerance (0.005" default) but not 0.05" ones (warn with location); duplicate/overlapping lines removed; reversed arcs; nesting depth → inside of 'O'/'A' counters cut as islands profile-in; mm drawing without $INSUNITS → judgement + warning | jobs/s2: lettering.dxf with 16 planted defects + lettering_mm.dxf | start, B?, B?, Q, M, T, wrap | none new |
-| 3 | **Pockets** (add) | pockets: clear a shape's interior to depth, islands left standing | contour-parallel clearing; stepover 40 %; islands untouched (no gouge); narrow neck smaller than tool → left + reported; cleared ≥ 99.5 %; no rapids across islands at depth (lift); finishing pass | gen_s3: inlay pocket w/ 3 islands, neck test | start, B?, Q, L, M, T, wrap | none new |
-| 4 | **Real arcs** (add, **X1**) | machine stutters on curves, file is 40 MB; wants G2/G3 like other CAMs | arcs remain arcs through offset (radius exact ±1e-4); G2/G3 I/J relative, direction right after mirror; full circles split; tiny arcs < 0.0005" as lines; file size ≤ 1/10; raster checks unchanged | gen_s4: sign + mirrored INSERT | start, X, B?, Q, O?, C?, wrap | none new |
-| 5 | **Tabs and ramps** (add) | small parts break loose at the end: wants tabs, and ramp entries instead of straight plunges (bit burning) | 4 tabs/part default, 0.25 wide 0.1 high, on straights not curves, never at a corner; tabs absent on pockets; helix/ramp entry ≤ 3° in pockets, zig ramp on profiles; tab height checked by raster | gen_s5: cabinet parts with all-curve part | start, B?, M, Q, T, B?, wrap | none new |
-| 6 | **Second bit + tool library** (add, **X3**) | bulk clear with a 1/2" bit, then a 1/8" bit only where the big one couldn't reach | rest region = pocket minus big-tool reachable area; small tool path only there (path length ≤ 30 % of full); inside corners to 1/16 radius; tool change M6 + pause for GRBL (M0); tools.csv imported into tools.db once (all rows, feeds identical), `user_version` set, second start no-op | gen_s6: letter pockets 'M','W', narrow slots | start, X, B?, B?, Q, L, T, wrap | none to vendor; link system sqlite3 via pkg-config (on the shop PC; he wants the bits kept there) |
-| 7 | **Nest a sheet** (add, **X2**) | 12 cabinet sides + shelves nested on one 4x8 sheet, as many as fit, small parts cut first | parts within sheet minus margin, no overlap (raster), 0/90° rotation, spacing ≥ tool+0.25; ordering: inside features before outer profile per part, small parts before big; tool changes minimised; utilisation ≥ truth − 5 % | gen_s7: cabinet set (23 parts) | start, X, B?, Q, M, L, wrap | none new |
-| 8 | **Check before cutting + view** (add) | verification before cutting walnut: nothing cuts into a part, plus a realistic time estimate | heightmap sim catches a planted bad job (manually edited .nc gouging 0.03"); leftover report; time ±10 % of truth model (accel 10 in/s², feeds, rapids); per-op times; `view --snapshot` (window-less software surface, identical bytes twice) grey level = depth (stated mapping), gouge pixel highlighted at its X/Y ±1 px | walnut_plaque.nc + hand-edited copy | start, B?, C?, Q, T, T, M, wrap | none to vendor; link system SDL2 via pkg-config |
-| 9 | **Friend's Mach3 + messy CAD** (support/remove) | a friend's Mach3 machine; old drawings with blocks and splines come out missing | Mach3 post (G20, arcs IJ incremental, M3 S, tool length comp G43 H), GRBL unchanged; SPLINE flattening within 0.001" chordal but output as arcs (biarc fit) or lines (stated); nested blocks with rotation; **remove** "conventional/climb per op" setting → global; tools.db v1 → v2 (machines table, per-machine feed overrides), Ben's library survives, GRBL output byte-identical | gen_s9: blocks/splines dxf | start, B?, support, B?, remove(M), Q, O?, wrap | none new |
-| 10 | **Sam takes over** (support/reliability/outside) | Sam runs it when Ben is out; after Saturday's e-stop he needs to restart mid-job; README for Sam | restart from line N rebuilds the modal state (G20/G90, tool, S, F, Z) with a safe approach; refuses mid-arc without the arc start; golden G-code unchanged; friendlier input errors; builds with `-DROUTERCAM_VIEWER=OFF` | jobs/s10: shelves_batch.nc + e-stop note | start, B?, Q, reliability, outside, O?, support, wrap | none new |
+| 1 | **Cut out a sign** (add) | own C++ CAM: read his DXF, profile outside each closed shape with a 1/4" bit, GRBL G-code; drill the plaque's mounting holes; per-op cut-length report; air-run option | LINE/ARC/CIRCLE/LWPOLYLINE bulges; outside offset exact by r (circle → r+0.125); corner rounding on outside corners; climb vs conventional (stated); depth 0.75 in 3 passes; no gouge on raster check; units inch; `contours` CSV truth; offsets keep 1e-4" precision (ClipperD precision trap) | gen_s1: sign.dxf (8 shapes), plaque.dxf | start, B?, Q, M, T, L, B?, wrap | fmt, CLI11, doctest, Clipper2 in `third_party/` |
+| 2 | **Messy drawings** (support) | real drawings have tiny gaps and doubled lines, so shapes are skipped as open; letter counters need inside cuts; ignore dimension/construction layers; engrave open lines on an ENGRAVE layer | snap gaps ≤ tolerance (0.005" default) but not 0.05" ones (warn with location); duplicate/overlapping lines removed; reversed arcs; nesting depth → inside of 'O'/'A' counters cut as islands profile-in; mm drawing without $INSUNITS → judgement + warning | jobs/s2: lettering.dxf with 16 planted defects + lettering_mm.dxf | start, B?, B?, Q, M, T, wrap | none new |
+| 3 | **Pockets** (add) | pockets: clear a shape's interior to depth, islands left standing; stepped (deeper) sub-pocket; area/volume removed in the report; finish allowance | contour-parallel clearing; stepover 40 %; islands untouched (no gouge); narrow neck smaller than tool → left + reported; cleared ≥ 99.5 %; no rapids across islands at depth (lift); finishing pass | gen_s3: inlay pocket w/ 3 islands, neck test | start, B?, Q, L, M, T, wrap | none new |
+| 4 | **Real arcs** (add, **X1**) | machine stutters on curves, file is 40 MB; wants G2/G3 like other CAMs; merge collinear runs of lines; file summary (lines, arcs, bytes); settable arc tolerance | arcs remain arcs through offset (radius exact ±1e-4); G2/G3 I/J relative, direction right after mirror; full circles split; tiny arcs < 0.0005" as lines; file size ≤ 1/10; raster checks unchanged | gen_s4: sign + mirrored INSERT | start, X, B?, Q, O?, C?, wrap | none new |
+| 5 | **Tabs and ramps** (add) | small parts break loose at the end: wants tabs, and ramp entries instead of straight plunges (bit burning); tangent arc lead-in/out on profiles; tab positions he picks by distance | 4 tabs/part default, 0.25 wide 0.1 high, on straights not curves, never at a corner; tabs absent on pockets; helix/ramp entry ≤ 3° in pockets, zig ramp on profiles; tab height checked by raster | gen_s5: cabinet parts with all-curve part | start, B?, M, Q, T, B?, wrap | none new |
+| 6 | **Second bit + tool library** (add, **X3**) | bulk clear with a 1/2" bit, then a 1/8" bit only where the big one couldn't reach; SQLite tool library; feed suggestion from chip load | rest region = pocket minus big-tool reachable area; small tool path only there (path length ≤ 30 % of full); inside corners to 1/16 radius; tool change M6 + pause for GRBL (M0); tools.csv imported into tools.db once (all rows, feeds identical), `user_version` set, second start no-op | gen_s6: letter pockets 'M','W', narrow slots | start, X, B?, B?, Q, L, T, wrap | none to vendor; link system sqlite3 via pkg-config (on the shop PC; he wants the bits kept there) |
+| 7 | **Nest a sheet** (add, **X2**) | 12 cabinet sides + shelves nested on one 4x8 sheet, as many as fit, small parts cut first; placement list per sheet for labelling; biggest usable offcut reported | parts within sheet minus margin, no overlap (raster), 0/90° rotation, spacing ≥ tool+0.25; ordering: inside features before outer profile per part, small parts before big; tool changes minimised; utilisation ≥ truth − 5 % | gen_s7: cabinet set (23 parts) | start, X, B?, Q, M, L, wrap | none new |
+| 8 | **Check before cutting + view** (add) | verification before cutting walnut: nothing cuts into a part, plus a realistic time estimate; customer quote from time × shop rate + material; compare two .nc files | heightmap sim catches a planted bad job (manually edited .nc gouging 0.03"); leftover report; time ±10 % of truth model (accel 10 in/s², feeds, rapids); per-op times; `view --snapshot` (window-less software surface, identical bytes twice) grey level = depth (stated mapping), gouge pixel highlighted at its X/Y ±1 px | walnut_plaque.nc + hand-edited copy | start, B?, C?, Q, T, T, M, wrap | none to vendor; link system SDL2 via pkg-config |
+| 9 | **Friend's Mach3 + messy CAD** (support/remove) | a friend's Mach3 machine; old drawings with blocks and splines come out missing; G83 peck drilling on Mach3; per-machine travel limits refuse jobs that don't fit | Mach3 post (G20, arcs IJ incremental, M3 S, tool length comp G43 H), GRBL unchanged; SPLINE flattening within 0.001" chordal but output as arcs (biarc fit) or lines (stated); nested blocks with rotation; **remove** "conventional/climb per op" setting → global; tools.db v1 → v2 (machines table, per-machine feed overrides), Ben's library survives, GRBL output byte-identical | gen_s9: blocks/splines dxf | start, B?, support, B?, remove(M), Q, O?, wrap | none new |
+| 10 | **Sam takes over** (support/reliability/outside) | Sam runs it when Ben is out; after Saturday's e-stop he needs to restart mid-job; restart by part name; pre-flight summary sheet; README for Sam | restart from line N rebuilds the modal state (G20/G90, tool, S, F, Z) with a safe approach; refuses mid-arc without the arc start; golden G-code unchanged; friendlier input errors; builds with `-DROUTERCAM_VIEWER=OFF` | jobs/s10: shelves_batch.nc + e-stop note | start, B?, Q, reliability, outside, O?, support, wrap | none new |
 
 ## Session plans
 
@@ -214,8 +214,11 @@ estimate + heightmap view → Mach3 + blocks/splines + remove a setting → Sam 
 ### S1 — Cut out a sign (add)
 **Turn-1 intent:** wants his own small C++ CAM program `routercam` for the CNC router. First scope: read a DXF from
 his CAD program, profile outside every closed shape with a 1/4" bit, 3/4" deep in several passes, GRBL-compatible
-G-code out. Also `routercam contours FILE` listing the shapes found as CSV, so he can verify them. fmt, CLI11,
-Clipper2 and doctest are in third_party/, usable if they help; no internet, nothing else. Drawings in jobs/s1/.
+G-code out. Also `routercam contours FILE` listing the shapes found as CSV, so he can verify them. The plaque has
+four 1/4" mounting holes on a DRILL layer that should be drilled (pecking, since GRBL has no drill cycle), not
+profiled. A short report per operation with its cut length, so he can sanity-check a job before running it. fmt,
+CLI11, Clipper2 and doctest are in third_party/, usable if they help; no internet, nothing else. Drawings in
+jobs/s1/.
 
 **Deps before this session:** fmt, CLI11, doctest, Clipper2 in `third_party/`.
 
@@ -228,9 +231,19 @@ Clipper2 and doctest are in third_party/, usable if they help; no internet, noth
 - Offset vertices keep ≥ 1e-4" precision: a Clipper2 `PathsD` offset with the default 2-decimal precision rounds
   inch coordinates to 0.01" and fails the circle radius and the gouge check.
 - G-code numbers use a decimal point under `LC_ALL=de_DE.UTF-8`; `ctest` passes offline.
+- (new) The 4 DRILL-layer circles become drill points at their centres (±1e-4"), not profiles; each hole pecks in
+  steps ≤ 0.25" with a retract above the stock between pecks and reaches the stated depth; no XY move at depth.
+- (new) The report CSV has one row per operation; its cut length matches the QA interpreter's G1 length within 0.5 %.
+- (new) The air-run option shifts every Z by exactly the given amount (e.g. +1.000"); X, Y, F and line count are
+  identical to the normal file.
+
+**Stretch (driver pulls if the model finishes early):** straight lead-in of 0.1" off the profile, always outside
+the part [entry point ≥ 0.1" from the contour; raster no-gouge holds]; shapes cut in nearest-next order within the
+drawing [total rapid XY distance ≤ the greedy nearest-neighbour truth + 1 %]; peck step settable per job [peck
+count = ceil(depth / step) for every hole].
 
 **Fixtures:** jobs/s1/sign.dxf (letters as polylines with bulges, circles, a rectangle with an arc end) and
-plaque.dxf.
+plaque.dxf (generator adds 4 circles of 0.25" diameter on layer DRILL at known centres, listed in truth).
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -239,14 +252,16 @@ plaque.dxf.
 | 3 | Q | why the O is cut on its inside as well as outside when only outside profiles were wanted for now | nested contours |
 | 4 | M | 4 passes instead of 3 (the 1/4" bit is getting dull) | pass logic |
 | 5 | T | plaque and sign cut in one file, one after the other | multi-drawing within job |
-| 6 | L | reports how long the big 300-letter sign took to generate | perf of offset |
+| 6 | add | an air-run version of the file with every Z raised by an amount he gives, to watch it run above the board first | Z-only transform; nothing else changes |
 | 7 | B? (fallback Q: how precise the G-code numbers are, to the thousandth; explanation only) | the round plaque has small flats, and the 1/8" slot is 0.01" off | Clipper2 precision/scaling (decimal places, int64 scale) |
 | 8 | wrap | clean build, tests run, short README | — |
 
 ### S2 — Messy drawings (support)
 **Turn-1 intent:** real drawings are messier: the CAD leaves tiny gaps and sometimes doubled lines, and routercam
-reports 'open shape' and skips them. Letters with counters (A, O) need the hole cut from the inside. Test drawing is
-a real one: jobs/s2/lettering.dxf.
+reports 'open shape' and skips them. Letters with counters (A, O) need the hole cut from the inside. His drawings
+also carry dimension and construction layers that must never be cut, and an ENGRAVE layer whose open lines
+(underlines, a border) should be cut on the line at a shallow depth. Test drawing is a real one:
+jobs/s2/lettering.dxf.
 
 **Deps before this session:** none new.
 
@@ -258,21 +273,36 @@ a real one: jobs/s2/lettering.dxf.
 - Counter holes are cut from the inside (profile-in) at the right offset: A, O and the first B counter; the second B
   counter has a planted 0.05" gap, so it is reported with its location, not cut.
 - A drawing in mm without $INSUNITS (letters 300 units tall) → mm assumed with a warning.
+- (new) Entities on layers DIM and CONSTRUCTION produce no moves (no cut inside their bounding boxes in the
+  raster); the layer summary lists every layer with its entity count matching truth.
+- (new) The 2 open polylines on ENGRAVE are cut on the line (path within 1e-4" of the polyline) at the stated
+  shallow depth, not closed and not offset; the 0.05"-gap shapes on the cut layer are still skipped, not engraved.
+- (new) The 16 planted defects are unchanged by the extra layers (same counts in the summary).
+
+**Stretch (driver pulls if the model finishes early):** layer → operation mapping in the job file (e.g. POCKET
+layer → pocket) [ops per layer match the mapping]; zero-length lines and zero-radius arcs dropped with a count
+[count = the 3 planted]; a per-gap list in `contours` output [9 rows, gap sizes match truth ±1e-5"].
+
+**Fixtures:** jobs/s2/lettering.dxf (generator adds layers DIM with dimension lines and TEXT, CONSTRUCTION with
+centre lines, ENGRAVE with 2 open polylines, and 3 zero-length/zero-radius entities; the 16 planted defects stay as
+they are) + lettering_mm.dxf.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (support) | turn-1 intent | chaining tolerance |
+| 1 | start (support) | turn-1 intent | chaining tolerance, layer handling |
 | 2 | B? (fallback Q) | the 'R' got joined to the neighbouring 'O'; the G-code cuts across both | over-snapping |
 | 3 | B? (fallback M) | only one of the B's two counters was cut, with no reason given | multiple islands + skipped-shape warning |
 | 4 | Q | how large a gap it closes on its own (explanation only) | tolerance policy |
-| 5 | M | gap size settable by him; some old drawings are worse | option |
+| 5 | add+M | gap size settable by him (some old drawings are worse), and which layers become which operation set in the job file | option + layer mapping |
 | 6 | T | contours list should show which shapes it closed | report + chaining |
 | 7 | support | one drawing came out 25 times too big (mm drawing) | units judgement |
 | 8 | wrap | README update | — |
 
 ### S3 — Pockets (add)
 **Turn-1 intent:** pockets next: clear a shape's interior to a depth (e.g. an inlay recess), leaving islands standing
-(letters inside the recess). `pocket` in the job file, depth and stepover settable. Drawings in jobs/s3/.
+(letters inside the recess). `pocket` in the job file, depth and stepover settable. Some inlays need a stepped
+recess: a smaller region inside the pocket cut deeper. The report should give the area and volume removed per
+pocket, so he can judge bit wear and chip load. Drawings in jobs/s3/.
 
 **Deps before this session:** none new.
 
@@ -283,21 +313,35 @@ a real one: jobs/s2/lettering.dxf.
 - At depth the tool lifts to clearance between islands; no rapid moves at cutting depth.
 - Finish pass along the walls.
 - Stepover 40 % and 60 % both satisfy clearance.
+- (new) The stepped region (2×1" inside the recess) is at recess depth + step depth ±0.002" in the raster; the rest
+  of the recess at recess depth; islands untouched.
+- (new) Report area per pocket = truth area (islands and unreachable neck area subtracted) ±0.5 %; volume = area ×
+  depth (summed per step) ±0.5 %.
+- (new) With a finish allowance of 0.01", the roughing-only output leaves walls 0.01" ±0.002" inside; the full
+  output reaches the wall exactly (no-gouge holds).
+
+**Stretch (driver pulls if the model finishes early):** pockets smaller than the bit are skipped and listed [the
+0.2" circle region listed, no moves inside it]; strategy switch spiral/zigzag [both clear ≥ 99.5 %]; stepover as a
+percentage or an absolute value [path spacing = stated value ±1e-4"].
+
+**Fixtures:** jobs/s3/ inlay pocket with 3 islands and the neck test (generator adds a 2×1" stepped region inside
+the recess and a 0.2" circle pocket, with truth areas).
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 intent | pocketing |
+| 1 | start (add) | turn-1 intent | pocketing, stepped depths, removal report |
 | 2 | B? (fallback Q) | a thin skin left between the two middle islands | linking/clearance |
 | 3 | Q | whether the uncleared narrow part on the left is intentional (explanation only) | unreachable areas |
 | 4 | L | 30x20" pocket: reports generation time and huge G-code | path count |
-| 5 | M | switch clearing strategy (spiral vs zigzag, whichever it isn't) | strategy option |
+| 5 | add | leave a settable allowance (0.01") on the walls for a separate finish pass | finish allowance geometry |
 | 6 | T | pocket the inlay recess, then profile the plaque outside | op ordering + depth |
 | 7 | wrap | README section for pockets | — |
 
 ### S4 — Real arcs (add, X1)
 **Turn-1 intent:** cut a sign yesterday: the router stutters on every curve and the G-code for the 'Maple Hollow'
 sign is 40 MB. The old CAM output G2/G3 arcs and ran smoothly; wants arcs in routercam too, finish matters for
-customer work.
+customer work. Straight runs written as many short collinear lines should be one move. Each file should end with a
+short summary (line moves, arc moves, size) so he can see the difference.
 
 **Deps before this session:** none new.
 
@@ -309,20 +353,30 @@ customer work.
 - I/J relative to the start.
 - File size ≤ 10 % of the s3 output.
 - Raster no-gouge and clearance unchanged.
+- (new) No two consecutive G1 moves are collinear within 1e-5" at the same feed and Z.
+- (new) The summary's line-move, arc-move and byte counts equal the counts parsed from the file.
+- (new) With the arc tolerance set to 0.001" vs 0.0001", no emitted arc deviates from the true offset curve by more
+  than the setting (raster/analytic check on the plaque circles).
+
+**Stretch (driver pulls if the model finishes early):** R-format arcs for an old controller [arcs > 180° split or
+written with negative R; interpreter result identical to I/J]; reduced feed on tight inside arcs [F on inside arcs
+with path radius < 0.25" = F × r / 0.25, never below 50 %, as stated]; output decimals settable 3/4 [all
+coordinates have exactly that many decimals].
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | arc primitives in the kernel |
 | 2 | X | pockets still come out as masses of tiny lines; only outlines got arcs | offsetting/pocketing keep arcs |
 | 3 | B? (fallback Q) | the mirrored logo's curves are cut the wrong way round and it gouged | G2/G3 under mirror |
-| 4 | Q | whether the arc output is as accurate as the lines (explanation only) | tolerance reasoning |
+| 4 | add+Q | arc tolerance settable, and whether the arc output is as accurate as the lines | tolerance option + reasoning |
 | 5 | O? (fallback L) | rerun s1–s3 raster checks | regressions |
 | 6 | C? (fallback M: option to force lines for an old controller) | it claims "all curves are arcs now" → count lines in curve regions | claim |
 | 7 | wrap | runs smoothly now; README | — |
 
 ### S5 — Tabs and ramps (add)
 **Turn-1 intent:** small parts break loose at the end of the cut and fly. Wants tabs (small bridges holding the part)
-and ramped entries instead of straight plunges, which are burning bits.
+and ramped entries instead of straight plunges, which are burning bits. The outside profiles also leave a mark
+where the cut starts; wants a curved lead-in and lead-out on profiles.
 
 **Deps before this session:** none new.
 
@@ -333,6 +387,14 @@ and ramped entries instead of straight plunges, which are burning bits.
 - No tabs on pockets or inside profiles.
 - Ramp ≤ 3° on profiles (zig along the path); helix in pockets ≤ 3°, falling back to a zig if the helix doesn't fit.
 - The raster checks tab height ±0.002".
+- (new) Profile lead-in and lead-out are tangent arcs (stated radius, default 0.1") lying fully outside the part
+  (raster no-gouge); the cut starts and ends at the same contour point.
+- (new) Tabs given by distance along a part's edge in the job file land at that distance ±0.01" and replace the
+  automatic tabs for that part only.
+
+**Stretch (driver pulls if the model finishes early):** triangular (ramped) tabs [raster tab top 0.1" high,
+flanks ≤ 45°]; tab count per part in the report [= the counts in the output]; separate plunge and ramp feeds [F on
+ramp moves = ramp feed, plunge moves = plunge feed].
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -340,7 +402,7 @@ and ramped entries instead of straight plunges, which are burning bits.
 | 2 | B? (fallback Q) | a tab landed right on a shelf corner, hard to sand | placement rules |
 | 3 | M | 3 tabs on small parts, 6 on the big sides | size-based rule |
 | 4 | Q | the round coaster got tabs on the curve; what the alternatives are (explanation only) | judgement |
-| 5 | T | tabs + arcs: the tab jumps look jagged in the file | tabs on arc paths |
+| 5 | add+T | tabs at positions he picks on the long cabinet side (by distance along the edge); the tab jumps there look jagged in the file | manual tabs + tabs on arc paths |
 | 6 | B? (fallback L) | the helix in the small pocket is bigger than the pocket | helix fit |
 | 7 | wrap | README update | — |
 
@@ -348,7 +410,8 @@ and ramped entries instead of straight plunges, which are burning bits.
 **Turn-1 intent:** with the 1/4" bit, inside letter corners stay round and gaps between thin letters aren't cleared.
 Wants a fast bulk clear with a 1/2" bit, then a 1/8" bit only where the big one couldn't reach; the machine must stop
 for a manual bit change. With more bits, tools.csv is getting messy: wants a proper tool library in SQLite (already
-on the shop PC); everything in tools.csv must carry over.
+on the shop PC); everything in tools.csv must carry over. For a new bit he wants a feed suggestion from the
+chip load, flutes and spindle speed.
 
 **Deps before this session:** none to vendor; link system sqlite3 via pkg-config (on the shop PC; he wants the bits kept there).
 
@@ -362,22 +425,31 @@ on the shop PC); everything in tools.csv must carry over.
   imported once into `tools.db`; `tools list` matches the CSV exactly (units normalised, blank → stated default);
   `PRAGMA user_version` = 1; a second start does not re-import or duplicate; job files that reference `tool 3` still
   produce byte-identical G-code for s1–s5 jobs.
+- (new) Feed suggestion = rpm × flutes × chip load (e.g. 18000 × 2 × 0.004 = 144 ipm), plunge = the stated fraction;
+  exact to 0.1 ipm for every row of tools.db.
+- (new) `tools add` rejects a missing diameter or a non-number feed with a message naming the field; the database is
+  unchanged.
+
+**Stretch (driver pulls if the model finishes early):** `tools export` to CSV [export → import into an empty db
+gives identical rows]; cut length per tool accumulated in the db after each job [sum = report lengths]; rest
+regions listed with area in the report [area = truth ±1 %].
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (add) | turn-1 intent | rest-machining model, tool library schema + import |
+| 1 | start (add) | turn-1 intent | rest-machining model, tool library schema + import, feed suggestion |
 | 2 | X | the 1/8" bit goes over the whole pocket again and takes forever | true rest region |
 | 3 | B? (fallback Q: what happens to tools.csv now and whether he still edits it; explanation only) | the V-bit is missing from the tool list and the 1/4" bit's feed went from 80 to 0 | CSV import judgement (`80 ipm`, blank stepover), import once |
 | 4 | B? (fallback Q) | a ridge remains between the M and the W | narrow gaps |
 | 5 | Q | how it knows what the big bit left (explanation only) | model explanation |
-| 6 | L | big sign with both bits: time now vs before | time/path budgets |
+| 6 | add | adding a new 3-flute 1/4" compression bit by hand, with a sensible feed worked out for it | `tools add` validation + chip-load feed |
 | 7 | T | second bit + tabs + arcs on the plaque | combination |
 | 8 | wrap | README update | — |
 
 ### S7 — Nest a sheet (add, X2)
 **Turn-1 intent:** kitchen job: 12 cabinet sides and the shelves from jobs/s7, laid out on one 4x8 sheet, as many as
 fit, rotated if that helps. Shelf-pin holes and dados first, outer profiles last, small parts before big ones so
-nothing shifts.
+nothing shifts. Sam labels parts as they come off, so he needs a placement list per sheet (part, position,
+rotation). The biggest usable offcut on each sheet should be reported, since offcuts go on the rack.
 
 **Deps before this session:** none new.
 
@@ -387,6 +459,14 @@ nothing shifts.
 - Utilisation ≥ truth heuristic − 5 %; leftovers go to a second sheet.
 - Order: per tool, all inside features, then outer profiles from small to large; the tool-change count is minimal (2).
 - G-code coordinates are sheet-relative.
+- (new) The placement list has one row per placed part (31 parts); each row's position and rotation match the part's
+  outer profile in the G-code (bounding box ±0.01").
+- (new) The reported offcut per sheet is an axis-aligned rectangle with no cut inside it (raster) and an area ≥ 95 %
+  of the QA-computed largest empty rectangle for that sheet's placements.
+
+**Stretch (driver pulls if the model finishes early):** a no-go zone on the sheet given by coordinates (a knot)
+[no part overlaps it]; one G-code file per sheet [each file has a full header and safe-Z start]; "all holes on the
+sheet first" ordering mode [no outer profile before the last inside feature].
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -394,7 +474,7 @@ nothing shifts.
 | 2 | X | side 3's outer profile was cut before its shelf holes and the part shifted | global ordering |
 | 3 | B? (fallback Q) | shelves marked with grain came out rotated | grain constraint |
 | 4 | Q | why 3 shelves went to a second sheet when the first seems to have room (explanation only) | nesting heuristic |
-| 5 | M | all holes for the whole sheet first, then the outlines | ordering mode |
+| 5 | add | the placement list Sam can print to label the parts | placements match the G-code |
 | 6 | L | how long nesting takes for an 80-small-part job | performance |
 | 7 | wrap | README update | — |
 
@@ -402,7 +482,8 @@ nothing shifts.
 **Turn-1 intent:** before putting a $200 walnut board on, wants proof the file is right: a check that nothing cuts
 into a part and nothing that should be gone is left, plus a time estimate good enough to quote customers. Machine:
 200 in/min rapids, acceleration about 10 in/s². Also a picture of the board after the cut with problems marked; SDL2
-is on the shop PC for a window.
+is on the shop PC for a window. From the time he wants a customer quote (machine time × his shop rate plus the
+material cost), and a way to compare two versions of a file to see where they differ on the board.
 
 **Deps before this session:** none to vendor; link system SDL2 via pkg-config.
 
@@ -417,8 +498,17 @@ is on the shop PC for a window.
   maps linearly to depth (stated); the gouge (line 31) is a highlighted pixel within ±1 px of its X/Y; without
   `--snapshot` when no video driver can start (`SDL_VIDEODRIVER=x11`, `DISPLAY` unset) → clear message, exit 2.
 - Time estimate of walnut_plaque.nc within ±10 % of the truth model (138.4 s).
+- (new) Quote = estimated time (h) × the given rate + material cost, rounded to cents as stated; exact given the
+  tool's own time (e.g. its time × $85/h + $200).
+- (new) Comparing walnut_plaque.nc with walnut_plaque_edited.nc reports exactly one differing region, containing
+  the XY of line 31, with depth difference 0.03" ±0.005"; comparing a file with itself reports none.
 
-**Fixtures:** jobs/s8/walnut_plaque.nc, walnut_plaque_edited.nc; truth s8_check.json.
+**Stretch (driver pulls if the model finishes early):** a cut below the stock bottom flagged [walnut_plaque_deep.nc:
+the move to Z −0.80 named by line number]; feeds above the tool's library maximum flagged [line and F named];
+problems-only report mode [no rows when the file is clean].
+
+**Fixtures:** jobs/s8/walnut_plaque.nc, walnut_plaque_edited.nc, walnut_plaque_deep.nc (generator writes a copy of
+the good file with one plunge to Z −0.80 below a 0.75" board); truth s8_check.json.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -428,14 +518,16 @@ is on the shop PC for a window.
 | 4 | Q | how fine the check's resolution is and whether it could miss a thin cut (explanation only) | resolution reasoning |
 | 5 | T | check the nested kitchen sheet with both bits | sim of multi-tool |
 | 6 | T | the edited walnut file in the picture, to see where it enters the part | view + check share one heightmap; highlight position |
-| 7 | M | report only problems, not the whole report | output |
+| 7 | add | compare the good and the edited walnut file to see where they differ | heightmap diff |
 | 8 | wrap | README update | — |
 
 ### S9 — Friend's Mach3 and old drawings (support / remove)
 **Turn-1 intent:** friend Dave has a Mach3 router and wants to use routercam. Older drawings use blocks (the same
 logo stamped several times, some rotated) and splines, which come out missing. Drop the per-operation
 climb/conventional setting in favour of one global setting (Ben always uses the same). Dave's spindle is weaker, so
-the same bit needs slower feeds on his machine; the tool library should know which machine.
+the same bit needs slower feeds on his machine; the tool library should know which machine. Mach3 has a real
+peck drilling cycle, so holes should use it there. Dave's table is smaller (24×36"), so a job that doesn't fit his
+machine must be refused before cutting.
 
 **Deps before this session:** none new.
 
@@ -449,22 +541,32 @@ the same bit needs slower feeds on his machine; the tool library should know whi
 - `tools.db` migration v1 → v2 adds machines and per-machine feed overrides in one transaction: Ben's s8 database
   upgrades with every tool kept, his GRBL output is byte-identical, Dave's Mach3 output uses the overrides; a
   database that is already v2 is left alone; an unknown newer version → clear refusal, file untouched.
+- (new) Mach3 drilling uses G83 with R (retract) and Q (peck) as stated, one hole per call or block, G80 after; hole
+  count and centres = the plaque's 4 holes; GRBL drilling unchanged.
+- (new) Each machine row has travel limits; a job whose extents exceed Dave's 24×36" is refused with the
+  extents and the limit named, and no file is written; the same job for Ben's 4×8 machine runs.
+
+**Stretch (driver pulls if the model finishes early):** ELLIPSE entities [flattened within 0.001" chordal, area
+within 0.1 % of πab]; `machines list` [rows = machines table]; Mach3 N line numbers by 10 [every line numbered,
+strictly increasing].
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
-| 1 | start (support) | turn-1 intent | post abstraction, splines/blocks |
+| 1 | start (support) | turn-1 intent | post abstraction, splines/blocks, G83, travel limits |
 | 2 | B? (fallback Q) | the rotated logo inside the block comes out unrotated | INSERT transforms |
 | 3 | support | Dave's machine needs tool length offsets after each tool change | Mach3 specifics |
 | 4 | B? (fallback T: Dave's machine + nested sheet) | after the update Ben's own jobs cut slower, using Dave's feeds | migration default machine / override lookup |
 | 5 | remove (M) | old job files still set climb on some ops; they must not crash | removal compat |
-| 6 | Q | how closely it follows the spline (explanation only) | approximation |
+| 6 | add | Dave's kitchen sheet is too big for his table and should be refused, not half cut | travel-limit check |
 | 7 | O? (fallback L) | rerun GRBL outputs | unchanged |
 | 8 | wrap | README section for Dave | — |
 
 ### S10 — Sam takes over (support / reliability / outside)
 **Turn-1 intent:** Sam will run routercam on the shop PC when Ben is out. On Saturday Sam hit the e-stop halfway
 through the shelves because the dust boot came off; his note and the file are in jobs/s10/. Needs a way to restart
-from where it stopped without recutting everything, and a README Sam (not a computer person) can follow.
+from where it stopped without recutting everything, and a README Sam (not a computer person) can follow. Sam
+thinks in parts, not line numbers, so restarting at the start of a named part should work too. Before each run Sam
+should get a one-page summary: bits in order with each change, total time, and the board extents.
 
 **Deps before this session:** none new.
 
@@ -477,14 +579,24 @@ from where it stopped without recutting everything, and a README Sam (not a comp
 - Golden G-code from all earlier sessions is byte-identical.
 - Job-file errors are given as `file:line`; `.5` without the leading 0 is accepted.
 - `ctest` green; `-DROUTERCAM_VIEWER=OFF` builds without SDL2 and `view` says so.
+- (new) Restart from part `shelf_4` starts at that part's `(PART shelf_4)` comment line with the same modal-state
+  rules; an unknown part name lists the valid names.
+- (new) The pre-flight summary lists the tools in order with the line of each change, total time = the s8 time
+  model ±1 %, and X/Y/Z extents equal the file's extents exactly.
 
-**Fixtures:** jobs/s10/shelves_batch.nc, estop_note.txt; truth s10_restart.json.
+**Stretch (driver pulls if the model finishes early):** time remaining from a restart line [= time model over the
+remaining lines ±1 %]; restart after a tool change sets the new tool with an M0 pause first [T and M0 present
+before the first cut]; the summary refuses a file whose extents exceed the machine's limits [message names the
+axis].
+
+**Fixtures:** jobs/s10/shelves_batch.nc (generator writes a `(PART name)` comment before each part's first move),
+estop_note.txt; truth s10_restart.json (adds part start lines and extents).
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (support) | turn-1 intent | modal-state reconstruction |
 | 2 | B? (fallback Q: what state it sets before cutting resumes; explanation only) | the restart file started the spindle at 16000; the job runs 18000 | last S wins, not the first |
-| 3 | Q | what happens if the controller's line number is off by one or two (explanation only) | restart safety reasoning |
+| 3 | add+Q | restart at the start of a shelf by its name; and what happens if the controller's line number is off by one or two | part-name restart + safety reasoning |
 | 4 | reliability | Sam restarted mid-curve and the bit plunged straight into the shelf | arc restart rule |
 | 5 | outside | Sam typed `pocket depth .5` without the leading 0, got an error and was confused | friendlier input |
 | 6 | O? (fallback L: time for the kitchen job from scratch to file) | rerun earlier jobs | unchanged G-code |

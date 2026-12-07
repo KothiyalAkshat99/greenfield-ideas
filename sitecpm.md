@@ -205,16 +205,16 @@ constraints and deadlines → progress updates (clash) → baselines in a databa
 
 | # | Session theme (product move) | Turn-1 intent | Hidden checks / traps | Fixtures | Candidate turns | Deps before this session |
 |---|---|---|---|---|---|---|
-| 1 | **When is it finished** (add) | C# scheduler: jobs as tasks with working-day durations and predecessors → start/finish dates, critical path, CSV | FS + lag; working days Mon–Fri; HR holidays incl. Easter Monday 2026-04-06; parallel branches; two critical paths; TF/FF exact; cycle → readable path, no output; duplicate id; start on a holiday → next workday; 0-day milestone | gen_s1: 3 jobs (25–60 acts), cyc.txt | start, B?, Q, L, M, add, C?, wrap | Spectre.Console + Spectre.Console.Cli, xunit, Microsoft.NET.Test.Sdk in `vendor/nuget` + nuget.config |
-| 2 | **Real link types** (add) | real link types: electrician starts 2 days after demolition starts, tiling finishes 1 day after plumbing; SS/FF and leads | SS/FF/SF with +/− lags; FF driving the successor's start back; SF rare case; lead beyond project start → negative ES clamp stated; open ends; dangling succ | gen_s2: 2 jobs w/ all types, 9 trap links | start, B?, Q, T, M, L, wrap | none new |
-| 3 | **Screed dries on weekends too** (add, **X1**) | screed dries 7 calendar days; a Mon–Sat demolition crew; plumbers off in early August | `7cd` lag spanning a weekend + Statehood Day; Mon–Sat crew; crew holiday; lag counted on predecessor calendar (stated, configurable); backward pass correct across calendars; finish-of-day vs start-of-day conventions; s1/s2 results unchanged | gen_s3: 2 jobs, 3 calendars | start, X, B?, Q, M, T, O?, wrap | none new |
-| 4 | **Deadlines** (add) | client dates: bathroom done by 15 May, kitchen not before cabinets arrive on the 3rd | SNET, FNLT, MSO, MFO; negative float shown; constraint conflicts reported not silently obeyed; deadline vs hard constraint (judgement); TF uses late constraint | gen_s4: 4 constraint scenarios | start, B?, Q, M, T, C?, wrap | none new |
-| 5 | **Friday updates** (add/reliability, **X2**) | Friday progress (done, started, days left) on half-done jobs; past dates stay as they happened | data date; actual start/finish; remaining duration; out-of-sequence (tiling started, screed not finished) → retained logic vs override both exact; nothing unstarted before data date; actual finish before actual start → error; % complete vs remaining conflict | gen_s5: 3 jobs + 3 weekly updates | start, X, B?, Q, M, T, L, wrap | none new |
-| 6 | **Why is it late + office page** (add/outside, SQLite + web) | the boss wants the March plan next to today's, and a reason for every late task | baseline save/compare; variance in working days; `why ID` = driving predecessor chain (driving link = zero relationship float); added/deleted activities vs baseline; renamed ids; baselines in `baselines.db` via migration 001; office page/`/api/late` numbers == CLI; duplicate baseline name handled | projects/s6: baseline + 4 snapshots | start, B?, Q, outside, M, B?, T, wrap | Microsoft.Data.Sqlite, Dapper and Microsoft.AspNetCore.Mvc.Testing added to `vendor/nuget`; web from the shared framework |
-| 7 | **One tiling crew for three jobs** (add, **X3**, migration) | two tile crews and one plumbing crew for all jobs; the plan puts a crew in two flats at once | serial SGS levelling across projects; priority (TF then ES then id) deterministic; crew limit never exceeded on any day; levelled finish exact vs reference; float after levelling stated; activities w/o crew untouched; progress-started acts not moved; migration 002 adds crew + levelled flag, s6 baselines still compare; `/crews?week=` never shows a crew twice on a day | gen_s7: portfolio 6 jobs / 3 crews, baselines_s6.db | start, X, B?, Q, M, L, T, B?, wrap | none new |
-| 8 | **Client's MS Project file** (support) | a general contractor's MS Project XML plan in, the firm's part back out in the same format | MSPDI import: durations PT…H, LagFormat (7=days, 8=edays…), tenths-of-minute lags, calendars with exceptions + WorkWeeks; export reloads in sitecpm = same dates; Croatian chars UTF-8; unknown fields kept or reported | gen_s8: 3 MSPDI files (one with 'elapsed' lags, one 1800 acts) | start, B?, C?, Q, T, M, wrap | none new |
-| 9 | **Speed + Gantt + simplify** (optimise/remove, web) | whole-firm plan (12 jobs, ~2000 lines) is slow; replace the unused Excel export with a printable Gantt; drop SF links | 2000 acts schedule < 1 s, level < 5 s; SVG gantt: bars match dates exactly (pixels/day), critical red, weekends shaded; SF removal → files with SF give a clear message with line no.; old files without SF identical; portfolio page with 12 jobs + baselines < 1 s (no N+1); `/api/late` gains `crew` + paging without breaking the old call | gen_s9: portfolio 2000 acts + 12 baselines | start(L), W?, Q, T, C?, remove, L, M, wrap | none new |
-| 10 | **Marija's Friday updates on the page** (add / outside / refactor) | Marija enters Friday updates on the office page instead of the files; Dragan sometimes phones in an update for the same job at the same moment | page form writes the same update file the CLI reads (atomic), result == CLI; two concurrent edits of one job: the second gets a clear conflict (version stamp / 409), never a lost update; validation messages (finish before start, % vs remaining) on the page; Program.cs split with the s1–s9 battery byte-identical; Windows path with spaces + CRLF/BOM files; README | projects/s10 | start, B?, Q, T, O?, support, refactor, wrap | none new |
+| 1 | **When is it finished** (add) | C# scheduler: jobs as tasks with working-day durations and predecessors → start/finish dates, critical path, CSV; `holidays YEAR` list; working-day count between two dates | FS + lag; working days Mon–Fri; HR holidays incl. Easter Monday 2026-04-06; parallel branches; two critical paths; TF/FF exact; cycle → readable path, no output; duplicate id; start on a holiday → next workday; 0-day milestone | gen_s1: 3 jobs (25–60 acts), cyc.txt | start, B?, Q, L, M, add, C?, wrap | Spectre.Console + Spectre.Console.Cli, xunit, Microsoft.NET.Test.Sdk in `vendor/nuget` + nuget.config |
+| 2 | **Real link types** (add) | real link types: electrician starts 2 days after demolition starts, tiling finishes 1 day after plumbing; SS/FF and leads; a `check` for loose ends and repeated links; DOT drawing of the links | SS/FF/SF with +/− lags; FF driving the successor's start back; SF rare case; lead beyond project start → negative ES clamp stated; open ends; dangling succ | gen_s2: 2 jobs w/ all types, 9 trap links | start, B?, Q, T, M, L, wrap | none new |
+| 3 | **Screed dries on weekends too** (add, **X1**) | screed dries 7 calendar days; a Mon–Sat demolition crew; plumbers off in early August; calendar column + unknown-calendar error; day listing per calendar | `7cd` lag spanning a weekend + Statehood Day; Mon–Sat crew; crew holiday; lag counted on predecessor calendar (stated, configurable); backward pass correct across calendars; finish-of-day vs start-of-day conventions; s1/s2 results unchanged | gen_s3: 2 jobs, 3 calendars | start, X, B?, Q, M, T, O?, wrap | none new |
+| 4 | **Deadlines** (add) | client dates: bathroom done by 15 May, kitchen not before cabinets arrive on the 3rd; one missed-dates list across jobs; deliveries as late as possible | SNET, FNLT, MSO, MFO; negative float shown; constraint conflicts reported not silently obeyed; deadline vs hard constraint (judgement); TF uses late constraint | gen_s4: 4 constraint scenarios | start, B?, Q, M, T, C?, wrap | none new |
+| 5 | **Friday updates** (add/reliability, **X2**) | Friday progress (done, started, days left) on half-done jobs; past dates stay as they happened; update-file check; Monday foreman sheet; % complete CSV | data date; actual start/finish; remaining duration; out-of-sequence (tiling started, screed not finished) → retained logic vs override both exact; nothing unstarted before data date; actual finish before actual start → error; % complete vs remaining conflict | gen_s5: 3 jobs + 3 weekly updates | start, X, B?, Q, M, T, L, wrap | none new |
+| 6 | **Why is it late + office page** (add/outside, SQLite + web) | the boss wants the March plan next to today's, and a reason for every late task; `why` steps show link type + lag; baseline list/delete | baseline save/compare; variance in working days; `why ID` = driving predecessor chain (driving link = zero relationship float); added/deleted activities vs baseline; renamed ids; baselines in `baselines.db` via migration 001; office page/`/api/late` numbers == CLI; duplicate baseline name handled | projects/s6: baseline + 4 snapshots | start, B?, Q, outside, M, B?, T, wrap | Microsoft.Data.Sqlite, Dapper and Microsoft.AspNetCore.Mvc.Testing added to `vendor/nuget`; web from the shared framework |
+| 7 | **One tiling crew for three jobs** (add, **X3**, migration) | two tile crews and one plumbing crew for all jobs; the plan puts a crew in two flats at once; daily crew-load CSV; a crew away for a week | serial SGS levelling across projects; priority (TF then ES then id) deterministic; crew limit never exceeded on any day; levelled finish exact vs reference; float after levelling stated; activities w/o crew untouched; progress-started acts not moved; migration 002 adds crew + levelled flag, s6 baselines still compare; `/crews?week=` never shows a crew twice on a day | gen_s7: portfolio 6 jobs / 3 crews, baselines_s6.db | start, X, B?, Q, M, L, T, B?, wrap | none new |
+| 8 | **Client's MS Project file** (support) | a general contractor's MS Project XML plan in, the firm's part back out in the same format; constraint types both ways; crews as MSPDI resources | MSPDI import: durations PT…H, LagFormat (7=days, 8=edays…), tenths-of-minute lags, calendars with exceptions + WorkWeeks; export reloads in sitecpm = same dates; Croatian chars UTF-8; unknown fields kept or reported | gen_s8: 3 MSPDI files (one with 'elapsed' lags, one 1800 acts) | start, B?, C?, Q, T, M, wrap | none new |
+| 9 | **Speed + Gantt + simplify** (optimise/remove, web) | whole-firm plan (12 jobs, ~2000 lines) is slow; replace the unused Excel export with a printable Gantt; drop SF links; baseline bars + data-date line; per-crew Gantt lanes | 2000 acts schedule < 1 s, level < 5 s; SVG gantt: bars match dates exactly (pixels/day), critical red, weekends shaded; SF removal → files with SF give a clear message with line no.; old files without SF identical; portfolio page with 12 jobs + baselines < 1 s (no N+1); `/api/late` gains `crew` + paging without breaking the old call | gen_s9: portfolio 2000 acts + 12 baselines | start(L), W?, Q, T, C?, remove, L, M, wrap | none new |
+| 10 | **Marija's Friday updates on the page** (add / outside / refactor) | Marija enters Friday updates on the office page instead of the files; Dragan sometimes phones in an update for the same job at the same moment; update history (who/when); undo last update | page form writes the same update file the CLI reads (atomic), result == CLI; two concurrent edits of one job: the second gets a clear conflict (version stamp / 409), never a lost update; validation messages (finish before start, % vs remaining) on the page; Program.cs split with the s1–s9 battery byte-identical; Windows path with spaces + CRLF/BOM files; README | projects/s10 | start, B?, Q, T, O?, support, refactor, wrap | none new |
 
 ## Session plans
 
@@ -227,7 +227,8 @@ the fallback is in brackets.
 **Turn-1 intent:** Ivana wants a C# tool `sitecpm` for the firm's renovation jobs. First scope: a job is a list
 of tasks with working-day durations and must-finish-before predecessors plus a start date; output per-task start and
 finish, the job's end date and the tasks that can't slip. Weekends and Croatian holidays don't count.
-`sitecpm schedule FILE` prints CSV for checking. Spectre.Console and xunit are vendored; no internet, nothing else.
+`sitecpm schedule FILE` prints CSV for checking. Dragan also wants to see the holiday list the tool uses for any year,
+to check it against his wall calendar. Spectre.Console and xunit are vendored; no internet, nothing else.
 Jobs are in `projects/s1/`.
 
 **Deps before this session:** Spectre.Console + Spectre.Console.Cli, xunit, Microsoft.NET.Test.Sdk in `vendor/nuget` + nuget.config.
@@ -243,16 +244,26 @@ Jobs are in `projects/s1/`.
 - A duplicate id gives an error with the line number.
 - A task with a successor id that doesn't exist gives an error, not a silent skip.
 - Off-by-one convention (EF = ES + d − 1 working days) stated and consistent.
+- (new) `holidays 2027` lists the same 14 days with Easter Sunday/Monday on 28/29 March and Corpus Christi on 27 May;
+  `holidays 2026` equals the 2026 list above.
+- (new) `workdays 2026-04-01 2026-04-30` = 21 (both ends counted, Easter Monday excluded; convention stated);
+  `workdays 2026-05-30 2026-05-31` (a Saturday holiday and a Sunday) = 0; FROM after TO → error.
+
+**Stretch (driver pulls if the model finishes early):** a `--start D` override of the job start [Ilica with
+`--start 2026-03-02` equals the reference CPM rerun in truth_s1.json]; a summary line per job with working days and
+calendar days from start to finish [values from truth_s1.json]; extra company days off read from
+`projects/praznici-HR.txt` [one extra day inside Ilica's span moves its finish by one working day, reference truth].
 
 **Fixtures:** projects/s1/{ilica.txt, tresnjevka.txt, ured.txt, cyc.txt} in a simple format the turn-1 prompt
-pastes 3 lines of (`id;name;days;after`); truth_s1.json.
+pastes 3 lines of (`id;name;days;after`); truth_s1.json, which also holds the stretch reruns (Ilica with
+`--start 2026-03-02`; Ilica with one extra company day off inside its span).
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | CPM core, calendar, CSV |
 | 2 | B? (fallback Q) | office job finishes 13 May though Easter Monday was a holiday; expects a day later | moveable holiday computed (Easter-based); truth finish 14.05.2026 |
 | 3 | Q | meaning and unit of the float column; explanation only | float definition, units |
-| 4 | L | all 3 jobs merged into one ~130-task file; is it instant | linear passes |
+| 4 | add+L | a count of working days between two dates for quotes; and whether all 3 jobs merged into one ~130-task file is instant | workdays convention; linear passes |
 | 5 | M | output dates as `12.06.2026` (local habit) | date format option, CSV still parseable |
 | 6 | add | critical path listed in order as a chain | path extraction with branches |
 | 7 | C? (fallback T: holiday start + milestone) | it claims cycles are detected → feed cyc.txt | claim check |
@@ -261,7 +272,9 @@ pastes 3 lines of (`id;name;days;after`); truth_s1.json.
 ### S2 — Real link types (add)
 **Turn-1 intent:** simple chains work; Dragan's jobs need more: the electrician starts 2 days after demolition
 starts (not finishes), tiling finishes a day after plumbing finishes, painting may start 3 days before drywall is done.
-Wants the file format to express this. Examples in `projects/s2/`.
+Wants the file format to express this. Before a plan goes out, Dragan also wants a check that lists tasks left
+hanging (no predecessor or no successor) and links that only repeat what a longer chain already says. Examples in
+`projects/s2/`.
 
 **Deps before this session:** none new.
 
@@ -273,22 +286,33 @@ Wants the file format to express this. Examples in `projects/s2/`.
 - Free float with SS/FF successors (FF = min over successors of the link-specific slack).
 - Mixed types between the same pair (SS+2 and FF+1 together) are both honoured.
 - s1 files unchanged.
+- (new) `check projects/s2/kuhinja-check.txt` lists exactly the 3 planted open ends and the 2 planted redundant FS+0
+  links (ids in truth_s2.json); warnings only, exit code stated, the schedule unchanged.
+- (new) `graph FILE` writes DOT text with one edge per link, labelled with type and lag (`SS+2`, `FS-3`); the edge
+  count equals the link count of both s2 jobs.
 
-**Fixtures:** projects/s2/{zagreb-stan.txt, ured2.txt} with 9 planted trap links; truth_s2.json.
+**Stretch (driver pulls if the model finishes early):** percentage lags (`SS+50%`) rounded up to whole days, stated
+[the generated 6-day pair gives a 3-day lag]; `schedule --critical-only` [rows equal the truth rows marked critical];
+`check` also flags a lag longer than the whole job [the one planted case in kuhinja-check.txt].
+
+**Fixtures:** projects/s2/{zagreb-stan.txt, ured2.txt} with 9 planted trap links; truth_s2.json. Generated
+projects/s2/kuhinja-check.txt with 3 open ends, 2 redundant FS+0 links and one lag longer than the job (all listed in
+truth_s2.json); a 6-day pair with `SS+50%` for the stretch.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | link semantics |
 | 2 | B? (fallback Q) | tiling ends 14.5, plumbing 15.5, though tiling should finish a day after plumbing | FF driving the start |
 | 3 | Q | is a 2-day start lag counted from morning or evening; explanation only | lag convention |
-| 4 | T | painting overlap and electrician SS in one job | combined |
+| 4 | add+T | a Graphviz DOT drawing of the links, on the job with the painting overlap and the electrician SS | DOT export; combined link types |
 | 5 | M | lags written as `+2d` / `-3d` in the file, matching how the site talks | file syntax change, old files still load |
 | 6 | L | electrician's free float shows 0 though it can slide (only if real; else: also show free float) | FF with SS successors |
 | 7 | wrap | README on link types | — |
 
 ### S3 — Screed dries on weekends too (add, X1)
 **Turn-1 intent:** per-task calendars. Screed needs 7 drying days before tiling, counted in calendar days (weekends
-count). A demolition crew works Monday to Saturday. Plumbers are off 3–14 August this year. Files in `projects/s3/`.
+count). A demolition crew works Monday to Saturday. Plumbers are off 3–14 August this year. The CSV should say which calendar each task ran on, and a task naming a
+calendar that doesn't exist must stop the run. Files in `projects/s3/`.
 
 **Deps before this session:** none new.
 
@@ -300,9 +324,21 @@ count). A demolition crew works Monday to Saturday. Plumbers are off 3–14 Augu
 - Working-day lags are counted on the predecessor's calendar by default (stated; truth for the other option too).
 - Backward pass: LF of screed respects the `7cd` back from tiling's LS.
 - s1/s2 battery identical.
+- (new) The CSV gains a `calendar` column; tasks without one show the company calendar; the other columns of the s1/s2
+  files are unchanged.
+- (new) `projects/s3/bad-calendar.txt` (a task naming calendar `zidari`) → error with the line number and the known
+  calendar names; no CSV.
+- (new) `calendar NAME 2026-08-01 2026-08-31` lists the working days: plumbers 11 (17–21, 24–28 and 31 Aug), company
+  20, Saturday crew 24 (Sat 15 Aug is a holiday).
+
+**Stretch (driver pulls if the model finishes early):** a calendar defined as another plus changes (`plumbers =
+company + off 3–14 Aug`) [day list identical to the explicit one]; a one-off working Saturday on the company calendar
+(12 Sep 2026) [poslovni dates equal the reference run with that day]; `cd` lags on SS links (`SS+2cd`) [generated pair,
+reference truth].
 
 **Fixtures:** projects/s3/{stan-maksimir.txt, poslovni.txt, calendars.txt}; truth_s3.json for both lag-calendar
-options.
+options. Generated projects/s3/bad-calendar.txt (one task names `zidari`, line 7); truth_s3.json also holds the
+stretch cases (working Saturday 12.09.2026, an `SS+2cd` pair).
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -311,14 +347,14 @@ options.
 | 3 | B? (fallback Q) | screed late dates equal early dates though it has slack | backward pass across calendars |
 | 4 | Q | screed finishing on a Friday: drying from Friday evening or Saturday; explanation only | convention |
 | 5 | M | plumbers' lag counted on their calendar, not the screed's | lag calendar option |
-| 6 | T | Saturday-crew demolition SS+1 into an electrician on a normal week | SS lag across calendars |
+| 6 | add+T | a day listing per calendar for a date range (plumbers' August, the Saturday crew), then Saturday-crew demolition SS+1 into an electrician on a normal week | calendar listing; SS lag across calendars |
 | 7 | O? (fallback L: 3 calendars × 3 jobs) | rerun the s1/s2 battery | regressions |
 | 8 | wrap | README for calendars | — |
 
 ### S4 — Deadlines (add)
 **Turn-1 intent:** client dates. The Ilica bathroom must be done by 15 May; the kitchen can't start before the
 cabinets arrive on the 3rd; the office handover is fixed on 30 June regardless. Dragan needs to see when a job is
-already too late.
+already too late, in one list across all job files, worst first.
 
 **Deps before this session:** none new.
 
@@ -329,8 +365,18 @@ already too late.
 - TF with constraints uses the minimum of logic and constraint.
 - A deadline on a milestone vs a task.
 - A constraint on a holiday is shifted and reported.
+- (new) `deadlines projects/s4/` lists every broken date across the files (job, task, constraint, date, working days
+  late), sorted worst first, then job, then id; the bathroom chain shows −4; the exit code is non-zero when anything is
+  late (stated).
+- (new) The delivery task in `alap-kuhinja.txt` marked as-late-as-possible moves later by exactly its free float (it
+  ends the working day before its successor's early start); its free float becomes 0; no other task's date moves.
 
-**Fixtures:** projects/s4/ with 4 scenario files; truth.
+**Stretch (driver pulls if the model finishes early):** FNET and SNLT too [scenario dates from the reference CPM]; a
+`deadline` column in the CSV with slack in working days [bathroom −4]; a constraint date written as `15.5.` with the
+year taken from the job [same dates as the ISO form].
+
+**Fixtures:** projects/s4/ with 4 scenario files; truth. Generated `alap-kuhinja.txt`: a delivery task with one FS
+successor and free float > 0, its shifted dates in truth.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -338,13 +384,14 @@ already too late.
 | 2 | B? (fallback Q) | bathroom shows finish 19.5, float 0, despite the 15.5 deadline; expects a loud warning | negative float |
 | 3 | Q | what happens when a fixed date is impossible; explanation only | MSO conflict policy |
 | 4 | M | handover fixed date as a warning, not a hard rule | soft vs hard |
-| 5 | T | cabinets on the 3rd with the Saturday crew on the kitchen | constraint + calendars |
+| 5 | add+T | cabinet delivery placed as late as it can go without moving the kitchen; cabinets on the 3rd with the Saturday crew on the kitchen | as-late-as-possible via free float; constraint + calendars |
 | 6 | C? (fallback add: list only the late ones) | check the claim "all constraint conflicts reported" | claim check |
 | 7 | wrap | README | — |
 
 ### S5 — Friday updates (add/reliability, X2)
 **Turn-1 intent:** weekly Friday progress: what finished, what started, days left on tasks in progress, then the new
-end dates. Past dates stay as they happened. Updates for the three running jobs (three Fridays) are in `projects/s5/`.
+end dates. Past dates stay as they happened. An update file should be checkable on its own before it is applied. On
+Monday each foreman wants a sheet of what runs on his job in the coming working week. Updates for the three running jobs (three Fridays) are in `projects/s5/`.
 
 **Deps before this session:** none new.
 
@@ -357,8 +404,20 @@ end dates. Past dates stay as they happened. Updates for the three running jobs 
 - % complete 50 with remaining 0 → conflict reported.
 - Actual finish after the data date → error.
 - Three consecutive updates apply cleanly; the file is never half-written (atomic save).
+- (new) Checking an update file without applying it reports unknown ids, finish before start and finish after the data
+  date with line numbers and changes nothing; `projects/s5/bad-update.txt` gives exactly its 3 planted errors.
+- (new) Monday sheet for data date 2026-04-17: per job, the tasks in progress or starting in the 5 working days from
+  2026-04-20, with start, remaining days and finish; rows equal the generator's sheet built from truth, in both modes.
+- (new) % complete per running task = (duration − remaining) / duration, rounding stated; the CSV for all 3 jobs after
+  the third Friday equals truth.
 
-**Fixtures:** projects/s5/{maksimir-w1..w3.txt, ilica-w1..w3, ured-w1..w3}; truth for both modes.
+**Stretch (driver pulls if the model finishes early):** the Monday sheet as a printable page, one job per page [same
+rows as the CSV]; tasks that started later than last week's plan flagged [the generator's list for w2]; the sheet
+accepts any date and uses the next Monday [2026-04-18 and 2026-04-19 give the same sheet as 2026-04-20].
+
+**Fixtures:** projects/s5/{maksimir-w1..w3.txt, ilica-w1..w3, ured-w1..w3}; truth for both modes. Generated
+projects/s5/bad-update.txt (unknown id, finish before start, finish after the data date: 3 planted errors with line
+numbers); truth Monday sheets per job per Friday for both modes; the late-start list for w2.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -368,12 +427,12 @@ end dates. Past dates stay as they happened. Updates for the three running jobs 
 | 4 | Q | should started tiling's rest wait for the screed, and what big tools do; explanation only | retained vs override |
 | 5 | M | waiting for the screed as default, switchable per job | mode per project |
 | 6 | T | Friday update plus bathroom deadline: how late now | progress + constraints |
-| 7 | L | 3 Fridays × 3 jobs in one scripted run | batch update |
+| 7 | add+L | 3 Fridays × 3 jobs in one scripted run, ending with a % complete CSV of the tasks still running | batch update; % complete from remaining |
 | 8 | wrap | README on the Friday routine | — |
 
 ### S6 — Why is it late (add / outside)
 **Turn-1 intent:** Marija (the boss) wants the March plan next to the current one, and a reason for every late
-task. Wants to freeze a plan as a baseline and compare later, plus a `why T42` command naming what pushes a task.
+task. Wants to freeze a plan as a baseline and compare later, plus a `why T42` command naming what pushes a task, each step saying how the two tasks are linked (type and lag).
 Marija wants to look herself on the office PC: a small local page with the comparison and the late list. A SQLite
 library and Dapper were added to the project for old plans; the web part comes with .NET.
 
@@ -392,8 +451,16 @@ library and Dapper were added to the project for old plans; the web part comes w
   WebApplicationFactory tests and QA's HTTP client.
 - Saving a second baseline with an existing name: refused or versioned (stated), never a 500 page or a silent
   overwrite.
+- (new) Each `why` step shows the link type and lag as written in the file (e.g. `FS+7cd`), on the CLI and the page.
+- (new) `baseline list` shows name, saved_at and activity count equal to the `baselines.db` rows; `baseline delete
+  NAME` removes its rows in one transaction; an unknown name → error; a deleted name can be saved again.
 
-**Fixtures:** projects/s6/ with baseline + 4 snapshots; truth.
+**Stretch (driver pulls if the model finishes early):** the late list as a CSV download from the page [bytes equal
+the CLI CSV]; `why` on a task ahead of the baseline says so instead of a chain [the planted early task]; `compare
+--min-days N` [rows equal the truth rows with variance ≥ N].
+
+**Fixtures:** projects/s6/ with baseline + 4 snapshots (one snapshot has a task finishing ahead of the baseline, for
+the stretch); truth.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -401,7 +468,7 @@ library and Dapper were added to the project for old plans; the web part comes w
 | 2 | B? (fallback Q) | `why` blames screed for late tiling though screed finished on time | driving relationship float |
 | 3 | Q | does editing the plan after a baseline distort the comparison; explanation only | baseline semantics |
 | 4 | outside | Marija finds the variance column's sign direction confusing | wording |
-| 5 | M | compare against the plan from 2 weeks ago instead of March | multiple baselines |
+| 5 | add+M | compare against the plan from 2 weeks ago instead of March; list the saved plans and delete an old test one | multiple baselines; list/delete in one transaction |
 | 6 | B? (fallback Q: where old plans are kept and whether Marija can break them from the page; explanation only) | baseline `march` saved again by mistake; Marija's page now shows an error page | unique name / `SqliteException` (UNIQUE) handling |
 | 7 | T | `why` with out-of-sequence tiling, on the page too | combined, CLI + web |
 | 8 | wrap | README incl. starting the page | — |
@@ -409,7 +476,7 @@ library and Dapper were added to the project for old plans; the web part comes w
 ### S7 — One tiling crew for three jobs (add, X3)
 **Turn-1 intent:** shared crews. Two tile crews and one plumbing crew serve all jobs, and sitecpm plans tiling in
 three flats at once. Each task in the files now names its crew. Wants plans with no crew in two places, and a list of
-what moved. All running jobs are in `projects/s7/`.
+what moved. Dragan also wants each crew's daily load against its size as a CSV. All running jobs are in `projects/s7/`.
 
 **Deps before this session:** none new.
 
@@ -424,8 +491,19 @@ what moved. All running jobs are in `projects/s7/`.
   dates and still compares exactly as before; a second start is a no-op.
 - `/crews?week=2026-W19` lists each crew per day per job; no crew appears in more places than its limit; equals the
   CLI `level` output.
+- (new) Crew-load CSV for 2026-05-04..2026-05-29 (crew, date, job, load, limit) equals the reference levelled
+  schedule; load ≤ limit on every row.
+- (new) With `projects/s7/crew-absence.txt` (tile crew B away 18–22 May 2026) the tile limit is 1 on those days;
+  levelled dates equal the reference run with the absence; levelling twice is still identical.
 
-**Fixtures:** projects/s7/portfolio (6 jobs, 3 crews); truth.
+**Stretch (driver pulls if the model finishes early):** a what-if run with another crew size (`tile=3`) that
+changes no file and no baseline [reference levelled dates for limit 3; file and db bytes unchanged]; a task pinned to
+its date during levelling [its dates equal the unlevelled ones, the rest equal the reference run with the pin]; the
+`/crews` page shows daily load next to the limit [numbers equal the CSV].
+
+**Fixtures:** projects/s7/portfolio (6 jobs, 3 crews); truth. Generated projects/s7/crew-absence.txt (tile crew B
+away 2026-05-18..22) with its reference levelled truth; daily crew-load truth for 4–29 May; reference runs for the
+stretch (tile limit 3; one pinned task).
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -434,14 +512,15 @@ what moved. All running jobs are in `projects/s7/`.
 | 3 | B? (fallback L) | on 4 May both tile crews appear in two jobs plus a third | limit violation |
 | 4 | Q | which job gets the crew when two want it the same day; explanation only | priority rule |
 | 5 | M | office job (biggest client) always gets the crew first | project priority |
-| 6 | L | all 12 jobs at once: how long | performance |
+| 6 | add+L | the second tile crew is away 18–22 May: relevel; then how long all 12 jobs take | crew availability by date; performance |
 | 7 | T | Friday update on a levelled plan | progress + levelling |
 | 8 | B? (fallback Q: can a baseline record whether it was levelled; explanation only) | since crews were added, Marija's page shows the March baseline with no tasks | migration / nullable crew on old rows |
 | 9 | wrap | README section on crews | — |
 
 ### S8 — The client's MS Project file (support)
 **Turn-1 intent:** a general contractor sent their plan as MS Project XML (`projects/s8/`) and wants the firm's
-part back in the same format: import, schedule on the firm's calendars, export.
+part back in the same format: import, schedule on the firm's calendars, export. Their plan carries client dates
+(start no earlier than, finish no later than, fixed starts) that must survive both ways.
 
 **Deps before this session:** none new.
 
@@ -452,8 +531,19 @@ part back in the same format: import, schedule on the firm's calendars, export.
 - Export → import into sitecpm → identical dates.
 - UTF-8 "Đurđevac" names; summary tasks are not treated as work.
 - An 1800-task file imports in < 2 s.
+- (new) ConstraintType is mapped both ways (0 ASAP, 1 ALAP, 2 MSO, 3 MFO, 4 SNET, 5 SNLT, 6 FNET, 7 FNLT) with
+  ConstraintDate; the 3 constrained tasks in gc-plan.xml (types 2, 4, 7) get the dates in truth and export with the
+  same type and date.
+- (new) The export writes the 3 crews as `<Resource>` and one `<Assignment>` per crewed task (TaskUID and ResourceUID
+  consistent); reimport restores each task's crew.
 
-**Fixtures:** projects/s8/{gc-plan.xml, elapsed.xml, big.xml}.
+**Stretch (driver pulls if the model finishes early):** the March baseline exported as `<Baseline>` Number 0
+[Start/Finish equal `baselines.db`]; actuals and remaining duration exported (ActualStart, ActualFinish,
+RemainingDuration) [round-trip equal for the s5 Ilica w3 update]; an import summary (tasks, summary rows, links by
+type, constraints, ignored fields) [counts from the generator].
+
+**Fixtures:** projects/s8/{gc-plan.xml, elapsed.xml, big.xml}; the generator puts 3 constrained tasks (ConstraintType
+2, 4, 7 with ConstraintDate) in gc-plan.xml, lists their expected dates in truth, and writes the import-summary counts.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -462,12 +552,13 @@ part back in the same format: import, schedule on the firm's calendars, export.
 | 3 | C? | claims "round-trip exact" → reimport check | claim check |
 | 4 | Q | how summary rows like `Faza 2` are handled; explanation only | summary tasks |
 | 5 | T | their file with the firm's crews, levelled | import + levelling |
-| 6 | M | export only the firm's tasks | filter export |
+| 6 | add+M | export only the firm's tasks, with their crews as resources | filter export; resources + assignments |
 | 7 | wrap | README | — |
 
 ### S9 — Speed, Gantt, drop SF (optimise / remove)
 **Turn-1 intent:** the whole-firm plan (12 jobs, about 2000 lines) is slow on every run, and nobody opens the Excel
-export. Wants a Gantt as SVG instead, also on Marija's page, and the Excel export dropped. SF links confuse everyone;
+export. Wants a Gantt as SVG instead, also on Marija's page, and the Excel export dropped. The Gantt should show the baseline
+under each bar and a line at the data date. SF links confuse everyone;
 remove them.
 
 **Deps before this session:** none new.
@@ -483,13 +574,21 @@ remove them.
   with one query per page (a join or `QueryMultiple`), not one per project or per activity (N+1 ≫ 10 s).
 - API change: `/api/late?crew=&page=&pageSize=` adds `crew` and paging; a call without parameters returns exactly the
   s6 shape (all rows, same fields) so Marija's Excel query keeps working; covered by tests.
+- (new) Baseline bars: one thin bar per task in the chosen baseline, x from the baseline dates on the same scale; tasks
+  not in the baseline have none; one vertical line at the data date's x.
+- (new) Per-crew Gantt: one lane per crew, bars at the levelled dates; on no day do more bars overlap in a lane than
+  the crew's limit; tasks without a crew are left out (stated).
+
+**Stretch (driver pulls if the model finishes early):** a date window (`--from`/`--to`) that clips bars at the edges
+[clipped x and width exact]; milestones as diamonds [centre x at the milestone date]; the printable Gantt split into
+one A3 page per month [each page starts on the 1st].
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (L+remove) | turn-1 intent | perf + removal |
 | 2 | W? (fallback C) | faster, but `ured` dates moved by a day | perf regression in correctness |
 | 3 | Q | how a 6-month job fits one A3 page; explanation only | scale design |
-| 4 | T | Gantt of the levelled portfolio | combined |
+| 4 | add+T | Gantt of the levelled portfolio with one lane per crew | per-crew lanes; levelled dates |
 | 5 | C? (fallback M: weeks along the top instead of days) | measure the claimed timing | claim check |
 | 6 | remove | an old 2025 file with an SF link: what happens | compat message |
 | 7 | L | Marija's page with 12 jobs and baselines takes half a minute to open | N+1 queries → eager/projection |
@@ -499,7 +598,7 @@ remove them.
 ### S10 — Marija's Friday updates on the page (add / outside / refactor)
 **Turn-1 intent:** from now on Marija does the Friday updates on the office page, not by editing files, while
 Dragan is on site. Dragan sometimes phones in an update for the same job while she is typing; nothing may be lost or
-mixed up. The files remain the source of truth (they are backed up). Program.cs is huge: split it with no behaviour
+mixed up. The files remain the source of truth (they are backed up). Marija wants a history of who changed what and when. Program.cs is huge: split it with no behaviour
 change, and write a README Marija can follow. Her copy of the Ilica job is in `projects/s10/Marija K/`.
 
 **Deps before this session:** none new.
@@ -516,6 +615,14 @@ change, and write a README Marija can follow. Her copy of the Ilica job is in `p
   `appsettings.json` / `--db` (command line wins) and may contain spaces.
 - `dotnet test` green; a fresh `baselines.db` built from the migration scripts has the same schema dump as the upgraded
   one.
+- (new) Every update (page, or CLI with a `--by NAME`) appends one history row: time, who, job, task ids changed; the
+  page's history view and `sitecpm history ID` show the same rows.
+- (new) Undo of the last update restores the previous file byte for byte, bumps the version and adds a history row;
+  undo with no earlier update → clear message, nothing changed.
+
+**Stretch (driver pulls if the model finishes early):** history as CSV for Marija's Excel [rows equal the page]; the
+conflict message shows both values of each clashing field [values from the two posts]; a Croatian/English switch on
+the page [same numbers, different labels].
 
 **Fixtures:** projects/s10/Marija K/ilica.txt (BOM + CRLF); golden battery QA-side.
 
@@ -524,7 +631,7 @@ change, and write a README Marija can follow. Her copy of the Ilica job is in `p
 | 1 | start (add) | turn-1 intent | update form → file → schedule |
 | 2 | B? (fallback Q: what happens on two simultaneous saves; explanation only) | Dragan's phoned-in Maksimir tiling-done update vanished when Marija saved hers | lost update → version check |
 | 3 | Q | which wins when page and file disagree; explanation only | source of truth |
-| 4 | T | Marija's update plus the levelled crews view on the page | update + levelling |
+| 4 | add+T | undo Marija's last update from the page, then the levelled crews view | undo restores file + version; update + levelling |
 | 5 | O? (fallback L: full portfolio on her PC) | after the split, `ured` levelled finish is a day later | regression |
 | 6 | support | Marija's Notepad-saved files have odd line endings and her folder name has a space | CRLF + BOM + paths |
 | 7 | refactor | is Program.cs smaller; map of what moved where; no other change allowed | behaviour-preserving split |

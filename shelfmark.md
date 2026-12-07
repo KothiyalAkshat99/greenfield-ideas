@@ -189,16 +189,16 @@ statistics, remove a feature → Paul takes over (support, backups, docs).
 
 | # | Session theme (product move) | Turn-1 intent | Hidden checks / traps | Fixtures | Candidate turns | Deps before this session |
 |---|---|---|---|---|---|---|
-| 1 | **Get the catalogue back** (add) | old program died, only its MARC export is left; wants it read, searchable by title/author/ISBN, everything listed as CSV | ISO 2709 leader/directory; 1,500 MARC21 records; record with wrong length in leader (use directory, report); subfields order; accent-insensitive search ("ecole" finds "École"); 245 $a + $b with ISBD punctuation trimmed (" :" " /"); 020 with qualifiers "(br.)" | bibliotheque/donnees/export_marc21.mrc (1,500, 3 broken) | start, B?, Q, M, L, T, C?, wrap | cobra, golang.org/x/text in `vendor/` |
-| 2 | **Doubles and ISBNs** (add) | county loaded some books twice; wants doubles found and ISBN search with or without dashes, 10 or 13 digits | ISBN-10↔13 (978 prefix), X check digit, invalid check digit flagged not dropped; same ISBN but different edition (judgement: list as "maybe"); no-ISBN doubles by title+author+year normalised; merge keeps items; round-trip of the kept record | donnees/export_dups.mrc (140 groups incl. decoys) | start, B?, Q, M, T, L, wrap | none new |
-| 3 | **The BnF half** (support, **X1**) | other half of the records is UNIMARC from the BnF with broken accents; county needs the records back unchanged | UNIMARC 200/700/010/210 mapping; MARC-8 combining-before-base → NFC ("Ä","ç","ß" ISO 5426 0xFB?); leader byte 9 'a' (UTF-8) records mixed in; export ISO 2709 byte-identical for untouched records; MARCXML valid | donnees/export_unimarc.mrc (1,800, mixed charsets, 30 cross-half doubles) | start, X, B?, Q, T, O?, wrap | none new |
-| 4 | **Loans + desk page** (add) | desk work: lend, return, renew, who has what, what is overdue; current loans come from the old Excel list | import loans_excel.csv (dates dd/mm/yy, barcode with leading zeros); due = out + 21 days; renew max 2, not when overdue > 30 days; return of an item not on loan → message; atomic loan log (kill mid-write); overdue list on a date; desk page via httptest == script replay; resubmit refused | donnees/lecteurs.tsv, loans_excel.csv, prets_en_cours.xlsx; QA's 200-op dated script | start, B?, Q, reliability, M, T, add, Q, wrap | none new (net/http + html/template are std) |
-| 5 | **Holds and fines** (add) | reservations for books that are out; fines 0,10 € per day late for adults, children free | hold queue FIFO; renewal blocked when someone holds it; hold expires after 10 days uncollected → next; fines by category, cap 5 €; paid/waived fines | QA's 400-op dated script | start, B?, Q, M, T, C?, wrap | none new |
-| 6 | **Shelf order + spine labels** (add) | re-shelving after the move: shelf list in the right order and printable spine labels | Dewey decimal numeric order (840.9 < 840.914 < 841); Cutter 3 letters (ALB < ALBE?), prefixes R (roman), BD, J (jeunesse) sections; dialect section "ALS" ; labels on A4 sheet 3×8 text/PDF (cote split on lines); fpdf PDF with correct cp1252/umlauts | reetiquetage/cotes_a_ranger.tsv | start, B?, Q, M, L, B?, wrap | tester adds go-pdf/fpdf (go.mod + re-vendor) |
-| 7 | **Copies and volumes** (add, **X2**, SQLite migration) | some books held 3 times, one BD record is 12 volumes, some books come with a CD; loans must be per copy | holds on record filled by any copy; return copy 2 doesn't touch copy 1's loan; volume-level loans; set items (book+CD) checked out together, returned incomplete → flag; migrate s4/s5 loan log; plain loan log → SQLite migration (nothing lost, idempotent), overdue list without N+1, readable dump | donnees/exemplaires_ajoutes.tsv + QA script | start, X, B?, Q, T, O?, B?, L, wrap | tester adds mattn/go-sqlite3 (go.mod + re-vendor); builds use `-tags libsqlite3` |
-| 8 | **The real calendar** (change, **X3**) | library open only Wednesday and Saturday, closed 14 July–20 August and on holidays; due dates on opening days, fines count opening days only | next opening day for due date; Good Friday + 26.12 (Alsace) from calendar.txt; summer closure; fines recomputed; loans already issued keep their due date (stated); script truth across July; recompute = idempotent data migration with dry run | bibliotheque/calendrier_2027.txt + QA script June–September | start, X, B?, Q, M, O?, wrap | none new |
-| 9 | **Stocktake + stats, remove** (add/remove) | yearly shelf scan: what is missing, misplaced or should be out; mairie wants loans per month and category; the 'nouveautés' list goes | scan list vs catalogue: missing, on shelf but on loan, wrong section (cote mismatch), unknown barcode; stats per month/category/age group exact; removing nouveautés keeps old data files loading | inventaire_2026/ (21 shelf files) + QA's year of loans | start, B?, Q, remove, T, L, wrap | none new |
-| 10 | **Paul takes over** (support/outside) | Paul (new volunteer) takes over the computer side; got stuck twice following the README; needs a backup story | README commands run as written; consistent `backup` while the desk page runs (VACUUM INTO); restore drill; CRLF scan files; 12k-record import < 5 s; golden battery unchanged | inventaire_2026/ (CRLF) + Paul's notes in the prompt | start(support), B?, outside, Q, L, O?, wrap | none new |
+| 1 | **Get the catalogue back** (add) | old program died, only its MARC export is left; wants it read, searchable by title/author/ISBN, everything listed as CSV; also search by subject, limited to one field, and a field-by-field view of one record | ISO 2709 leader/directory; 1,500 MARC21 records; record with wrong length in leader (use directory, report); subfields order; accent-insensitive search ("ecole" finds "École"); 245 $a + $b with ISBD punctuation trimmed (" :" " /"); 020 with qualifiers "(br.)"; subject set for 650/651 queries; `--field` restriction; record view in mnemonic form | bibliotheque/donnees/export_marc21.mrc (1,500, 3 broken) | start, B?, Q, M, L, T, C?, wrap | cobra, golang.org/x/text in `vendor/` |
+| 2 | **Doubles and ISBNs** (add) | county loaded some books twice; wants doubles found and ISBN search with or without dashes, 10 or 13 digits; a reason per double, a report of bad check digits, and a merge that can be undone | ISBN-10↔13 (978 prefix), X check digit, invalid check digit flagged not dropped; same ISBN but different edition (judgement: list as "maybe"); no-ISBN doubles by title+author+year normalised; merge keeps items; round-trip of the kept record; bad-check-digit report with expected digit; reason per group; merge undo | donnees/export_dups.mrc (140 groups incl. decoys) | start, B?, Q, M, T, L, wrap | none new |
+| 3 | **The BnF half** (support, **X1**) | other half of the records is UNIMARC from the BnF with broken accents; county needs the records back unchanged; a source column and filter, a per-charset import summary, a title-edit command | UNIMARC 200/700/010/210 mapping; MARC-8 combining-before-base → NFC ("Ä","ç","ß" ISO 5426 0xFB?); leader byte 9 'a' (UTF-8) records mixed in; export ISO 2709 byte-identical for untouched records; MARCXML valid; source filter counts (1,800 / 1,498); charset summary (147 UTF-8); title edit changes only that field | donnees/export_unimarc.mrc (1,800, mixed charsets, 30 cross-half doubles) | start, X, B?, Q, T, O?, wrap | none new |
+| 4 | **Loans + desk page** (add) | desk work: lend, return, renew, who has what, what is overdue; current loans come from the old Excel list; lecteur search by name, a lecteur's loans and history, a day summary | import loans_excel.csv (dates dd/mm/yy, barcode with leading zeros); due = out + 21 days; renew max 2, not when overdue > 30 days; return of an item not on loan → message; atomic loan log (kill mid-write); overdue list on a date; desk page via httptest == script replay; resubmit refused; accent-insensitive lecteur search; history and day summary match the reference model; unknown lecteur refused | donnees/lecteurs.tsv, loans_excel.csv, prets_en_cours.xlsx; QA's 200-op dated script | start, B?, Q, reliability, M, T, add, Q, wrap | none new (net/http + html/template are std) |
+| 5 | **Holds and fines** (add) | reservations for books that are out; fines 0,10 € per day late for adults, children free; a list of holds to phone, partial payments, borrowing blocked over a fine threshold | hold queue FIFO; renewal blocked when someone holds it; hold expires after 10 days uncollected → next; fines by category, cap 5 €; paid/waived fines; phone list = ready holds; partial payment balances; block at the stated threshold | QA's 400-op dated script | start, B?, Q, M, T, C?, wrap | none new |
+| 6 | **Shelf order + spine labels** (add) | re-shelving after the move: shelf list in the right order and printable spine labels; a shelf-list PDF per section and Code 39 barcode stickers | Dewey decimal numeric order (840.9 < 840.914 < 841); Cutter 3 letters (ALB < ALBE?), prefixes R (roman), BD, J (jeunesse) sections; dialect section "ALS" ; labels on A4 sheet 3×8 text/PDF (cote split on lines); fpdf PDF with correct cp1252/umlauts; shelf-list PDF pages follow the shelf order, one new page per section; Code 39 bars decode to the barcode | reetiquetage/cotes_a_ranger.tsv | start, B?, Q, M, L, B?, wrap | tester adds go-pdf/fpdf (go.mod + re-vendor) |
+| 7 | **Copies and volumes** (add, **X2**, SQLite migration) | some books held 3 times, one BD record is 12 volumes, some books come with a CD; loans must be per copy; availability per record in search, copies taken out of circulation (lost, damaged, withdrawn) | holds on record filled by any copy; return copy 2 doesn't touch copy 1's loan; volume-level loans; set items (book+CD) checked out together, returned incomplete → flag; migrate s4/s5 loan log; plain loan log → SQLite migration (nothing lost, idempotent), overdue list without N+1, readable dump; "n of m available" per record; withdrawn copies never lent nor used for holds | donnees/exemplaires_ajoutes.tsv + QA script | start, X, B?, Q, T, O?, B?, L, wrap | tester adds mattn/go-sqlite3 (go.mod + re-vendor); builds use `-tags libsqlite3` |
+| 8 | **The real calendar** (change, **X3**) | library open only Wednesday and Saturday, closed 14 July–20 August and on holidays; due dates on opening days, fines count opening days only; month listing of opening days, exceptional openings, a pre-closure reminder list | next opening day for due date; Good Friday + 26.12 (Alsace) from calendar.txt; summer closure; fines recomputed; loans already issued keep their due date (stated); script truth across July; recompute = idempotent data migration with dry run; month listing exact; exceptional openings count as opening days; reminder list = open loans on 10 July | bibliotheque/calendrier_2027.txt (+ 2 exceptional openings) + QA script June–September | start, X, B?, Q, M, O?, wrap | none new |
+| 9 | **Stocktake + stats, remove** (add/remove) | yearly shelf scan: what is missing, misplaced or should be out; mairie wants loans per month and category; the 'nouveautés' list goes; missing items can be marked missing (and come back when scanned), loans per Dewey class, a one-page PDF for the mairie | scan list vs catalogue: missing, on shelf but on loan, wrong section (cote mismatch), unknown barcode; stats per month/category/age group exact; removing nouveautés keeps old data files loading; marked-missing status and its reversal; per-Dewey-class counts; PDF numbers equal the CSV | inventaire_2026/ (21 shelf files) + QA's year of loans | start, B?, Q, remove, T, L, wrap | none new |
+| 10 | **Paul takes over** (support/outside) | Paul (new volunteer) takes over the computer side; got stuck twice following the README; needs a backup story; a restore command, backup rotation and a health check | README commands run as written; consistent `backup` while the desk page runs (VACUUM INTO); restore drill; CRLF scan files; 12k-record import < 5 s; golden battery unchanged; rotation keeps the stated set; health check finds planted orphan rows; restore refuses a damaged file | inventaire_2026/ (CRLF) + Paul's notes in the prompt + QA-made damaged backup and orphan row | start(support), B?, outside, Q, L, O?, wrap | none new |
 
 ## Session plans
 
@@ -207,7 +207,8 @@ statistics, remove a feature → Paul takes over (support, backups, docs).
 ### S1 — Get the catalogue back (add)
 **Turn-1 intent:** wants a Go program `shelfmark` for the village library: the old DOS program died, only its MARC
 export is left. First scope: read the file, search by title, author or ISBN, list everything as CSV (title, author,
-year, ISBN, cote). Scriptable: `shelfmark import FILE` and `shelfmark search WORDS` printing CSV. cobra and
+year, ISBN, cote). Subjects (650/651) are searchable too, and a search can be limited to one field (title, author or
+subject). Scriptable: `shelfmark import FILE` and `shelfmark search WORDS` printing CSV. cobra and
 golang.org/x/text are in vendor/, no internet, nothing else; no ready-made MARC package (the accents are what other
 programs got wrong). The export is in bibliotheque/donnees/ next to the project.
 
@@ -226,15 +227,28 @@ programs got wrong). The export is in bibliotheque/donnees/ next to the project.
 - Search is case- and accent-insensitive and word-based ("petit prince" finds "Le petit prince").
 - ISBN search with qualifiers in 020 ("(br.)", " : 12 EUR"): record 1's ISBN-10 with or without hyphens finds it.
 - `go vet` and `go test ./...` pass offline from `vendor/`.
+- (new) Subject search: 650$a and 651$a are indexed; a subject query (e.g. "Alsace") returns exactly the records whose
+  truth subject list contains it, accent-insensitive.
+- (new) `search --field title|author|subject` restricts the match: for 5 truth queries the three result sets equal the
+  truth sets per field (a word in a subject only is not found with `--field title`).
+- (new) Record view (`show N`): one line per field in the mnemonic form (`=LDR  …`, `=245  10$a…$b…`), fields and
+  subfields in file order, text decoded to NFC; for records 1, 412 and 777 it equals the generator's field list.
 
-**Fixtures:** bibliotheque/donnees/export_marc21.mrc; truth: per-record table + search examples (QA derives more from the table).
+**Stretch (driver pulls if the model finishes early):** a year-range filter on the list (`--from 1990 --to 1999`)
+[row count equals the truth rows with year in range]; RFC 4180 quoting of titles with commas and double quotes
+[encoding/csv reads every title back equal to truth]; a stated result order (title hits, then author, then subject,
+each by title) [order of the first 10 results for 3 truth queries]; a count of records per decade [equals the truth
+table grouped by decade].
+
+**Fixtures:** bibliotheque/donnees/export_marc21.mrc (generator must write 1–3 subject headings in 650/651 per record,
+some with accents); truth: per-record table with a subjects column + search examples (QA derives more from the table).
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | ISO 2709 parser, search |
 | 2 | B? (fallback Q) | the list stops at about 1,200 books, there should be 1,500 | broken record stops the import |
 | 3 | Q | why some titles end with " :" in the list (explanation only) | ISBD punctuation |
-| 4 | M | author shown as "Name, First" like on the shelf, not "First Name" | display form |
+| 4 | add+M | wants to look at one record field by field, in the tag-and-subfield form she knows, to check the decoding; and author shown as "Name, First" like on the shelf | record view, display form |
 | 5 | L | search feels slow; suspects the whole file is read each time | index/load once |
 | 6 | T | searches "saint-exupery" without accents and hyphen | normalisation |
 | 7 | C? (fallback B: the year column for "c1998") | model claims all records were imported → check the count | claim |
@@ -242,7 +256,8 @@ programs got wrong). The export is in bibliotheque/donnees/ next to the project.
 
 ### S2 — Doubles and ISBNs (add)
 **Turn-1 intent:** the county loaded some books twice over the years; wants the doubles found and mergeable (all
-copies kept). ISBN search must work with or without dashes, 10- or 13-digit.
+copies kept). Each double should say why it was matched. ISBN search must work with or without dashes, 10- or
+13-digit. A merge done by mistake must be undoable.
 
 **Deps before this session:** none new.
 
@@ -254,14 +269,25 @@ copies kept). ISBN search must work with or without dashes, 10- or 13-digit.
 - A pocket edition with a different ISBN is not a dup.
 - No-ISBN dups by normalised title + author + year.
 - Merge keeps the fuller record and moves item barcodes; the merged record round-trips.
+- (new) Every group in the doubles report carries a reason (same ISBN, ISBN-10 vs 13, title+author+year, edition
+  differs) equal to the truth group type; pocket decoys never appear.
+- (new) Bad-check-digit report: every ISBN with a wrong check digit is listed with its record number, the ISBN as
+  given and the expected check digit; the set equals truth.
+- (new) Merge undo: merge her yes list, undo one merge by its id → the list CSV and ISBN search for that group equal
+  the output before the merge; undoing an unknown id → message, no change.
 
-**Fixtures:** export_dups.mrc.
+**Stretch (driver pulls if the model finishes early):** 979-10 ISBN-13s have no ISBN-10 form [10 truth records found
+by 13 digits only, never shown with a made-up ISBN-10]; counts per verdict (sure / maybe) [equal truth]; a doubles
+report restricted to one author [group set equals truth filtered by author].
+
+**Fixtures:** export_dups.mrc (generator must add about 10 records with 979-10 ISBN-13s for the stretch); truth: bad
+check digits with expected digit, group type per group.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | ISBN + dup matching |
 | 2 | B? (fallback Q) | the Livre de poche and the normal edition are flagged as doubles; for the library they are different books | edition judgement |
-| 3 | Q | how doubles are decided without any ISBN (explanation only) | heuristics |
+| 3 | add | wants a list of the ISBNs typed wrong, with the digit that should be at the end, to correct the records | check-digit report |
 | 4 | M | no automatic merge: wants a list she answers yes/no in a file | decision file |
 | 5 | T | merge her yes list, then search by ISBN again | merge + search |
 | 6 | L | county's whole region file has 40,000 records; wants doubles found there too (QA-made by re-numbering both exports) | O(n²) avoidance |
@@ -269,8 +295,9 @@ copies kept). ISBN search must work with or without dashes, 10- or 13-digit.
 
 ### S3 — The BnF half (support, X1)
 **Turn-1 intent:** second file export_unimarc.mrc holds the BnF records from years ago, UNIMARC, accents already wrong
-in the old program. Wants them in the same catalogue. The county asks for the records back once a year, exactly as
-they came.
+in the old program. Wants them in the same catalogue, with a column saying where each record came from (county or
+BnF) and a way to list or search one half only. After the import, a count of records per character set. The county
+asks for the records back once a year, exactly as they came.
 
 **Deps before this session:** none new.
 
@@ -284,15 +311,24 @@ they came.
 - MARC21 search results are unchanged.
 - 30 BnF records are the same edition as a county record (Le petit prince first): reported as doubles across the
   halves, never silently merged.
+- (new) Source column in list/search CSV; `--source bnf` lists 1,800 records and `--source county` 1,498.
+- (new) Import summary per character set: 147 UTF-8 (leader/09 'a') and 1,653 ISO 5426, matching truth per record.
+- (new) Title edit command: after correcting one title, that record's export differs from the input only in the title
+  field (every other field byte-identical) and all other records stay byte-identical.
 
-**Fixtures:** export_unimarc.mrc (1,800, mixed encodings).
+**Stretch (driver pulls if the model finishes early):** read MARCXML back in [MARCXML → ISO 2709 equals the original
+bytes for 50 truth records]; search by Dewey prefix from 676/082 (`--dewey 84`) [record set equals truth Dewey column
+by prefix]; ISO 5426 codes with no mapping reported with record and offset, never dropped [the generator plants 3].
+
+**Fixtures:** export_unimarc.mrc (1,800, mixed encodings; generator plants 3 unmapped ISO 5426 codes for the stretch);
+truth: charset per record.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (support) | turn-1 intent | second dialect |
 | 2 | X | county export: BnF records come back with half their fields gone | flat struct breaks round-trip |
 | 3 | B? (fallback Q) | "Ecole" shows as "E´cole", accent on the wrong letter | combining order |
-| 4 | Q | whether correcting a title keeps the other fields as they were in the export (explanation only) | lossless edit |
+| 4 | add+Q | wants to correct a misspelt BnF title with a command, and asks whether the other fields stay as they were in the export | edit command, lossless edit |
 | 5 | T | doubles across the BnF and county halves; Le Petit Prince is in both | X1 × dedupe |
 | 6 | O? (fallback L) | rerun the s1/s2 searches | regression |
 | 7 | wrap | wants the README on export | — |
@@ -301,7 +337,9 @@ they came.
 **Turn-1 intent:** desk circulation: lend to a lecteur, return, renew, who has what, overdue on a date. Current loans
 are in donnees/loans_excel.csv from the old Excel list (prets_en_cours.xlsx is the same list as Excel saved it).
 Scriptable `pret`, `retour`, `prolonger`, `retards` taking dates, so a day can be replayed. The other volunteers won't
-type commands: a simple browser page on the library PC for lending and returning, nothing on the internet.
+type commands: a simple browser page on the library PC for lending and returning, nothing on the internet. The
+desk also needs to find a lecteur by name (lecteurs.tsv) and see what they have and have had, and a short summary
+of the day's loans and returns at closing.
 
 **Deps before this session:** none new (net/http + html/template are std).
 
@@ -317,9 +355,19 @@ type commands: a simple browser page on the library PC for lending and returning
   rows as the CLI. A script of 50 form posts leaves the same loan state as the `--script` replay. Unknown barcode →
   the page shows the message with status 4xx, not 500. Binds 127.0.0.1 by default. Checked with httptest, no browser.
 - Lending an item already on loan (browser back + resubmit) is refused; the log has one loan.
+- (new) Lecteur search by name is case- and accent-insensitive ("muller" finds "Müller"); results equal the matching
+  lecteurs.tsv rows.
+- (new) A lecteur's current loans and history after the 200-op script equal the reference model, on the CLI and on the
+  page.
+- (new) Day summary for 3 script dates: number of loans, returns and renewals equals the reference model.
+- (new) Lending to an unknown lecteur number → message (4xx on the page), nothing written.
 
-**Fixtures:** donnees/lecteurs.tsv (420), loans_excel.csv (160 loans), prets_en_cours.xlsx (barcodes numeric: zeros
-lost); QA's 200-op dated script.
+**Stretch (driver pulls if the model finishes early):** a loan limit per category (5 adults, 3 children) [the 6th
+loan in a QA script is refused]; a printable loan slip page with title and due date [HTML holds the model's due
+date]; a CSV of all current loans [rows equal the model's open loans].
+
+**Fixtures:** donnees/lecteurs.tsv (420, some names with umlauts and accents), loans_excel.csv (160 loans),
+prets_en_cours.xlsx (barcodes numeric: zeros lost); QA's 200-op dated script.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -330,12 +378,13 @@ lost); QA's 200-op dated script.
 | 5 | M | children get 4 weeks, not 3 | per-category rules |
 | 6 | T | lends a BnF book and expects search to show it "en prêt" | status in search |
 | 7 | add | Monique pressed back in the browser after lending and the same book was lent again | resubmitted form → duplicate loan refused |
-| 8 | Q | whether the second PC in the children's corner can use the page too (explanation only) | bind address, concurrency on the plain-file log |
+| 8 | add+Q | on the page, typing a name should show the lecteur's books out and past loans; asks whether the second PC in the children's corner can use the page too | lecteur view; bind address, concurrency on the plain-file log |
 | 9 | wrap | README for the desk volunteers | — |
 
 ### S5 — Holds and fines (add)
 **Turn-1 intent:** reservations for books that are out: on return, kept 10 days for the first person, then the next.
-Fines: 0,10 € per day late for adults, none for children, max 5 € per book.
+Fines: 0,10 € per day late for adults, none for children, max 5 € per book. The desk wants a list of whom to phone
+(holds waiting, with the lecteur's phone number), and a lecteur who owes 2 € or more can't borrow until they pay.
 
 **Deps before this session:** none new.
 
@@ -345,14 +394,23 @@ Fines: 0,10 € per day late for adults, none for children, max 5 € per book.
 - A lecteur can't hold a book they already have.
 - Fines by category with the cap; paid and waived fines are tracked.
 - The fines total on the script date equals the reference model.
+- (new) Phone list on a script date = holds whose book is back and waiting, with lecteur name and phone from
+  lecteurs.tsv; equals the reference model.
+- (new) Borrowing blocked when unpaid fines total ≥ 2 €; allowed again after payment; the script's refused loans
+  equal the model's.
+- (new) Partial payment: paying 1,00 € of 3,40 € leaves 2,40 €; the payments log sums to the paid total of the model.
 
-**Fixtures:** QA's 400-op dated script (from the reference circulation model).
+**Stretch (driver pulls if the model finishes early):** a lecteur cancels a hold [queue positions after it move up;
+model]; holds placed from the desk page [state equals the CLI replay]; fines collected per category for the year
+[equals the model].
+
+**Fixtures:** QA's 400-op dated script (from the reference circulation model, with the 2 € block and partial payments).
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | holds + fines |
 | 2 | B? (fallback Q) | Mme Roth renewed her book although Lucas had reserved it | renewal block |
-| 3 | Q | what happens when two people reserve on the same day (explanation only) | ordering |
+| 3 | add | a lecteur pays part of a fine at the desk; the rest should stay on the account and show on their page | partial payments |
 | 4 | M | the 10 days should start when the reader is phoned, not when the book comes back | hold activation semantics |
 | 5 | T | late return of a reserved book: both the fine and the next reader | fines × holds |
 | 6 | C? (fallback L) | model claims fines are capped at 5 € → a 70-day-late book | claim |
@@ -360,7 +418,9 @@ Fines: 0,10 € per day late for adults, none for children, max 5 € per book.
 
 ### S6 — Shelf order and spine labels (add)
 **Turn-1 intent:** re-shelving after the move to the new room: shelf list in the right order per section, and spine
-labels for the A4 sticker sheets (3 across, 8 down). A PDF package was added to the project for the labels.
+labels for the A4 sticker sheets (3 across, 8 down). The shelf list also as a PDF to carry around, one section
+after another, each section on a new page with its name and page numbers. A PDF package was added to the project
+for the labels.
 
 **Deps before this session:** tester adds go-pdf/fpdf (go.mod + re-vendor).
 
@@ -374,8 +434,17 @@ labels for the A4 sticker sheets (3 across, 8 down). A PDF package was added to 
 - The PDF text for "Bücher", "Hänsel", "Œuvres" is correct in cp1252 core fonts (fpdf's UTF-8 → cp1252 translator, or an
   embedded TTF): raw UTF-8 bytes in the content stream ("Ã¼") are a fail. Characters with no cp1252 form are reported.
 - Label positions in the CSV sidecar match the PDF within 0.1 mm.
+- (new) Shelf-list PDF: the sidecar (page, line, cote) follows the shelf order exactly; every section starts on a new
+  page; page numbers run 1..N.
+- (new) Code 39 stickers: the bar widths in the sidecar decode with the Code 39 table to `*BARCODE*` for every
+  requested barcode, leading zeros kept; wide:narrow ratio between 2:1 and 3:1; the digits are printed under the bars.
 
-**Fixtures:** reetiquetage/cotes_a_ranger.tsv (≈ 500 cotes with traps); the sheet (3×8, 70×37 mm) is in the prompt.
+**Stretch (driver pulls if the model finishes early):** count per section [equals truth]; reprint only labels whose
+cote changed since the last print [a second run prints none]; labels laid out in shelf order on the sheet [sidecar
+order equals truth order].
+
+**Fixtures:** reetiquetage/cotes_a_ranger.tsv (≈ 500 cotes with traps; generator adds a barcode column and marks
+40 items whose barcode sticker is torn); the sheet (3×8, 70×37 mm) is in the prompt.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -384,14 +453,15 @@ labels for the A4 sticker sheets (3 across, 8 down). A PDF package was added to 
 | 3 | Q | where "R ŒHL" files, under O or at the end; which rule was used (explanation only) | ligature folding |
 | 4 | M | BD should go by series name, not author | series ordering |
 | 5 | add | has a half-used sticker sheet; start at label 10 | offset |
-| 6 | L | labels for the whole catalogue: how many pages, how fast | volume |
+| 6 | add+L | 40 barcode stickers were torn in the move; wants new ones printed with bars a scanner reads; and labels for the whole catalogue, how many pages, how fast | Code 39 by hand, volume |
 | 7 | B? (fallback Q: how German letters get onto the labels, explanation only) | labels for the Alsatian shelf say "BÃ¼cher" instead of "Bücher" | fpdf core fonts are cp1252; UTF-8 passed through |
 | 8 | wrap | README | — |
 
 ### S7 — Copies and volumes (add, X2)
 **Turn-1 intent:** some books now held three times, one BD record is a series of 12 volumes, four books go out with a
-CD. Loans per copy; a reservation is taken by whichever copy comes back first. Her notebook of copies added since the
-export is donnees/exemplaires_ajoutes.tsv. The sqlite package was added; loans move into it, but a plain readable
+CD. Loans per copy; a reservation is taken by whichever copy comes back first. Search should show how many copies
+are in (2 of 3). A copy can be taken out of circulation (lost, damaged, withdrawn). Her notebook of copies added since
+the export is donnees/exemplaires_ajoutes.tsv. The sqlite package was added; loans move into it, but a plain readable
 file of everything must remain (for Paul).
 
 **Deps before this session:** tester adds mattn/go-sqlite3 (go.mod + re-vendor). Either build works offline: the
@@ -410,16 +480,25 @@ bundled amalgamation (≈ 70 s cold) or `-tags libsqlite3` against the system SQ
 - `retards` per copy with lecteur and title on 12,000 items / 3,000 loans uses one joined query: < 1 s. A lookup per
   loan (N+1) takes ≫ 10 s on the desk PC profile and fails.
 - `shelfmark dump` writes the readable TSV set; dump → fresh DB → dump is byte-identical.
+- (new) Search shows availability per record ("n of m"); after the QA script it equals the reference model for every
+  record with more than one copy.
+- (new) A withdrawn, lost or damaged copy can't be lent (message), is never used to fill a hold, and is not counted as
+  available; its past loans stay in the history.
+- (new) Copy status survives dump → fresh DB → dump.
+
+**Stretch (driver pulls if the model finishes early):** list the copies of a record with status and borrower [equals
+the model]; move one copy to another section with its own cote [shelf list shows it under the new cote, other
+copies unchanged]; loan count per copy for weeding [equals the model].
 
 **Fixtures:** donnees/exemplaires_ajoutes.tsv (3 third copies, a 12-volume BD series, 4 book + CD sets); QA's dated
-script; QA's scaled copy for the 12,000-item timing.
+script (with status changes: one copy lost, one damaged); QA's scaled copy for the 12,000-item timing.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | holdings model |
 | 2 | X | Lucas returned his copy and Emma's copy of the same book also shows returned | record-keyed loans |
 | 3 | B? (fallback Q) | the CD came back without the book and it says all returned | sets |
-| 4 | Q | whether a reservation on the BD series means any volume or the one asked for (explanation only) | hold scope |
+| 4 | add+Q | a copy came back with a torn cover and must not go out again; asks whether a reservation on the BD series means any volume or the one asked for | copy status, hold scope |
 | 5 | T | fines on one copy of three while the others are fine | fines × copies |
 | 6 | O? (fallback L) | rerun the s4/s5 scripts | regression after migration |
 | 7 | B? (fallback Q: what happens to the old loans file now, explanation only) | after the change the overdue list has 3 loans fewer than yesterday | migration drops loans with leading-zero barcodes / unmatched records |
@@ -429,7 +508,8 @@ script; QA's scaled copy for the 12,000-item timing.
 ### S8 — The real calendar (change, X3)
 **Turn-1 intent:** forgot to mention earlier: the library is open only Wednesday and Saturday, closed 14 July–20
 August and on holidays (Alsace also has Good Friday and 26 December). Due dates must land on an opening day; fines
-count opening days only. calendrier_2027.txt has the calendar.
+count opening days only. calendrier_2027.txt has the calendar, including two exceptional openings (book fair
+days). A listing of the opening days of a month for the notice board.
 
 **Deps before this session:** none new.
 
@@ -442,16 +522,25 @@ count opening days only. calendrier_2027.txt has the calendar.
 - Holds' 10 days count opening days (judgement: stated).
 - Recomputing old loans (T5) is a data migration with a dry-run CSV of changed due dates; running it twice changes
   nothing the second time.
+- (new) Month listing: opening days of July 2027 are the Wednesdays and Saturdays up to 10 July (3, 7, 10) and none
+  after 13 July; September equals the calendar file.
+- (new) An exceptional opening day from the file counts as an opening day for due dates and fines (truth due dates
+  around both days).
+- (new) Pre-closure reminder list on 2027-07-10: every open loan with lecteur, title and due date; equals the model.
 
-**Fixtures:** bibliotheque/calendrier_2027.txt; truth: due date for a loan on every day June–September; QA's
-dated script.
+**Stretch (driver pulls if the model finishes early):** `prochain DATE` gives the next opening day [equals truth for
+every day June–September]; a grace of one opening day before fines start [fines equal the model with the rule];
+the desk page shows the next opening day [HTML holds the truth date].
+
+**Fixtures:** bibliotheque/calendrier_2027.txt (generator adds two exceptional openings, one a Sunday, outside the
+summer closure); truth: due date for a loan on every day June–September; QA's dated script.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (M) | turn-1 intent | calendar model |
 | 2 | X | Mme Klein got a 4 € fine for the summer when the library was closed | calendar-day fines break |
 | 3 | B? (fallback Q) | due date says Saturday 8 May, a holiday when the library is closed | holiday rules |
-| 4 | Q | whether the 10 reservation days are opening days or calendar days (explanation only) | hold rule |
+| 4 | add+Q | before the summer closure wants a list of everyone with books out and when they are due, to warn them; asks whether the 10 reservation days are opening days or calendar days | reminder list, hold rule |
 | 5 | M | changes her mind: recompute the old loans too so nobody is unlucky | migration choice |
 | 6 | O? (fallback T: hold + summer) | rerun s7 | regression |
 | 7 | wrap | README | — |
@@ -459,7 +548,7 @@ dated script.
 ### S9 — Stocktake, statistics, remove (add / remove)
 **Turn-1 intent:** yearly stocktake with the handheld scanner, one file per shelf: wants what is missing, what is on
 the shelf but should be out, what is in the wrong section. The mairie wants loans per month and per category for the
-year. The 'nouveautés' list added earlier is unused and should go.
+year, also per Dewey class, on a one-page PDF. The 'nouveautés' list added earlier is unused and should go.
 
 **Deps before this session:** none new.
 
@@ -471,14 +560,22 @@ year. The 'nouveautés' list added earlier is unused and should go.
 - Duplicate scans counted once.
 - Stats per month × category exact.
 - The nouveautés removal: old config lines are ignored with a message.
+- (new) Loans per Dewey class (hundreds, plus R, BD, J, ALS) for the year equal the model.
+- (new) Mairie PDF: one page; every number in it (QA inflates the content streams) equals the stats CSV.
+- (new) Marking missing: only the confirmed barcodes get status missing; they drop out of availability; a later scan
+  of one sets it back on the shelf.
 
-**Fixtures:** bibliotheque/inventaire_2026/ (21 shelf files, CRLF); QA's year of loans.
+**Stretch (driver pulls if the model finishes early):** per-shelf progress (scanned / expected per file) [equals
+truth]; a weeding list of items with no loan in 3 years [equals the model]; 2025 vs 2026 stats side by side [equals
+the model].
+
+**Fixtures:** bibliotheque/inventaire_2026/ (21 shelf files, CRLF); QA's year of loans (two years for the stretch).
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | stocktake logic |
 | 2 | B? (fallback Q) | 40 books reported missing are just out on loan | missing vs on loan |
-| 3 | Q | whether a loaned book found on the shelf should just be marked returned (explanation only) | judgement |
+| 3 | add+Q | after checking the missing list on the shelves, wants the ones still not found marked missing; asks whether a loaned book found on the shelf should just be marked returned | missing status, judgement |
 | 4 | remove | drop nouveautés; the old settings file still mentions it | removal compat |
 | 5 | T | stats by age group of lecteurs, 0–12, 13–17, adults, as on 31.12. | age at date |
 | 6 | L | all 21 shelves at once: is it fast | volume |
@@ -488,7 +585,8 @@ year. The 'nouveautés' list added earlier is unused and should go.
 **Turn-1 intent:** Paul, a new volunteer, takes over the computer side next month. He tried the README at the library
 PC and got stuck twice; his notes go in the message (a README command that no longer exists after the s9 removal; the
 first build took very long and he wonders if that is normal). He needs to know how to back everything up and restore
-it if the PC dies.
+it if the PC dies: a restore command, backups that rotate on their own, and a health check he can run when something
+looks wrong.
 
 **Deps before this session:** none new.
 
@@ -500,15 +598,25 @@ it if the PC dies.
 - CRLF scan files read like LF ones.
 - 12k-record import < 5 s.
 - Golden battery: every CSV and export from s1–s9 unchanged.
+- (new) Rotation: with backups dated over 40 days, a run keeps the stated set (e.g. last 7 daily + one per month) and
+  deletes only the others.
+- (new) Health check: on a DB with a QA-planted orphan loan row it reports that row (foreign key check) and the schema
+  version; on a clean DB it reports nothing wrong.
+- (new) Restore refuses a damaged backup file with a message and leaves the current data untouched.
 
-**Fixtures:** inventaire_2026/ (CRLF) and Paul's notes in the prompt.
+**Stretch (driver pulls if the model finishes early):** backup to a USB folder that is not mounted [clear message, no
+partial file]; a MARCXML export of the whole catalogue in the backup [round-trips byte-identical]; health check also
+flags a missing `vendor/` before a build [message names it].
+
+**Fixtures:** inventaire_2026/ (CRLF) and Paul's notes in the prompt; QA makes a damaged backup (truncated) and a DB
+with one orphan loan row at session time.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (support) | turn-1 intent | README truth, backup design |
 | 2 | B? (fallback Q on what `backup` copies) | Paul made a backup while Monique was lending at the desk; the copy says "database disk image is malformed" | file copy vs `VACUUM INTO` / WAL |
 | 3 | outside | Paul asks the difference between the `pret` and `reserver` output files | docs/naming |
-| 4 | Q | what Paul needs to save and how often if the PC dies (explanation only) | backup story: SQLite file + WAL, `backup` command, dumps |
+| 4 | add+Q | Paul wants backups to rotate by themselves so the USB stick doesn't fill; asks what he needs to save and how often | rotation; backup story: SQLite file + WAL, `backup` command, dumps |
 | 5 | L | Paul tried importing the 40,000-record regional file; how long does it take | import speed |
 | 6 | O? (fallback T: a restore into a new folder, then the overdue list) | rerun the golden battery | regression |
 | 7 | wrap | thanks, done | — |

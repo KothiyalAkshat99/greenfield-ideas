@@ -202,16 +202,16 @@ reconstruction → DST days (clash) → dynamic tariff arbitrage (clash) → hea
 
 | # | Session theme (product move) | Turn-1 intent | Hidden checks / traps | Fixtures | Candidate turns | Deps before this session |
 |---|---|---|---|---|---|---|
-| 1 | **How much of his own sun he uses** (add) | a Go tool that reads the hourly meter export (import + export) and the inverter yearly file and gives self-consumption and autarky per month as CSV | decimal comma + semicolon; quality "E" (estimated) rows counted + flagged; consumption = import − export + PV per hour; negative consumption hour (inverter clock) flagged not hidden; monthly kWh exact; missing hours listed | gen_s1: 2024 hourly meter + inverter hourly | start, B?, Q, M, L, add, C?, wrap | cobra in `vendor/` (tz data via std `time/tzdata`) |
-| 2 | **What would a battery do** (add, X2 setup) | simulate a 10 kWh battery on his data: import/export with it and savings at his fixed price | round-trip eff split √0.9 each leg (stated), usable 10–100 %, max 5 kW; no grid charging; SoC never < min; savings exact Decimal; standby 0.5 %/day; start SoC stated; decimal money, rounding per bill line stated (half-up), no float parse | gen_s2: battery specs file (installer sheet) | start, B?, Q, M, T, L, add, B?, wrap | tester adds shopspring/decimal (go.mod + re-vendor) |
-| 3 | **15-minute data** (support, **X1**) | meter data is 15-min from October and spot prices are per quarter hour now; everything must still add up | mixed hourly+15-min files; hourly price → 4 quarters; 15-min prices weighted by quarter energy not averaged; C-rate per quarter (5 kW = 1.25 kWh/q); overlapping months (both files) dedupe; totals unchanged for hourly months | gen_s3: 2025 mixed resolution, spot prices 15-min from 2025-10-01 | start, X, B?, Q, T, O?, M, wrap | none new |
-| 4 | **The inverter knows better** (add) | use the 5-min inverter export (clock a few minutes off) to reconstruct real consumption per quarter | 5-min W averages → kWh; clock offset +4 min drifting to +7 min estimated by cross-correlation with export (judgement) — reconstruction error per quarter vs truth p95 < 0.05 kWh; inverter outage day → fallback to meter only, flagged | gen_s4: inverter 5-min with drift + outage | start, B?, Q, L, M, T, C?, wrap | none new |
-| 5 | **Clock changes** (support, **X3**) | March and October look wrong: a 23-hour day, and the bill doesn't match | 4 clock-change days × 2 formats: 23 h day (02:00 missing), 25 h day labelled 02:00A/02:00B in one file and 02:00 twice in the other; ToU band "17–21 local" correct on both; daily sums vs truth; no shifted prices after DST | gen_s5: 2 years of both formats | start, X, B?, Q, O?, T, M, wrap | none new |
-| 6 | **Dynamic tariff** (add, **X2**) | considering the spot tariff: what grid-charging at cheap night hours and discharging in the 5–9 pm peak would have saved | DP over SoC (0.1 kWh steps) with day-ahead visibility (prices known 13:00 day before) — savings ≥ truth DP −1 %; perfect-foresight variant matches; greedy unchanged; never import+export same interval; grid-charge round trip loses money when spread < losses (judgement) | gen_s6: spot + grid fee bands + taxes 2024–25 | start, X, B?, Q, M, L, T, wrap | none new |
-| 7 | **Heat pump and EV** (add) | add a heat pump (about 4,500 kWh/yr) and maybe an EV (15,000 km/yr) and show the effect | HP load from degree days file (given) × COP curve (given) per interval, sums to 4,500 ±1 %; EV plug-in 18:00–07:00 weekdays, 15 kWh/100 km, charge rule cheapest hours before 07:00; EV charging not from house battery (stated rule) | gen_s7: degree days, COP curve, EV profile | start, B?, Q, M, T, L, add, wrap | none new |
-| 8 | **Which size, and is it worth it** (add) | compare 5, 10, 15 kWh, with and without the heat pump, over 10 years: payback and NPV | scenario file; NPV at 4 % with 2 %/yr capacity loss, price escalation 2 % stated; payback year exact; installer's claim ("7 years") reproduced only with their optimistic assumptions | gen_s8: scenarios.txt, installer quote | start, B?, Q, outside, M, T, L, wrap | none new |
-| 9 | **Faster, fewer options + what-if page** (optimise/remove/add) | the 50-setup comparison takes 10 minutes; drop the 3-band ToU tariff nobody sells anymore; a local what-if page | 50 scenarios × 3 years 15-min < 30 s on the test machine, parallel deterministic; DP memory bounded; results identical; **ToU type removed** with message, old scenario files referencing it error clearly; local chi page + `/api/v1/compare` == CLI, decimal strings, 400/422 errors, context cancellation (httptest) | gen_s9: 50-scenario file | start(L), W?, C?, remove(M), Q, O?, add, Q, wrap | tester adds go-chi/chi v5 (go.mod + re-vendor) |
-| 10 | **Søren's house** (support/outside) | Søren wants to run it on his house (different grid company file) and see his house next to Kasper's on the page | golden battery byte-identical for Kasper; his fixed-width Wh-integer UTC export read to truth totals; go vet clean; help per command; API v1 unchanged, second house via v2 | data/s10/soren-meter.txt | start(support), B?, outside, O?, Q, M, wrap | none new |
+| 1 | **How much of his own sun he uses** (add) | a Go tool that reads the hourly meter export (import + export) and the inverter yearly file and gives self-consumption and autarky per month as CSV, with a year total row and PV yield per kWp, plus a `check` report on the data (missing hours, E rows, unit oddities); weekly table with best/worst week; 2023 vs 2024 per month | decimal comma + semicolon; quality "E" (estimated) rows counted + flagged; consumption = import − export + PV per hour; negative consumption hour (inverter clock) flagged not hidden; monthly kWh exact; missing hours listed | gen_s1: 2024 hourly meter + inverter hourly; truth also for 2023 months and ISO weeks | start, B?, Q, add+M, add+L, add, C?, wrap | cobra in `vendor/` (tz data via std `time/tzdata`) |
+| 2 | **What would a battery do** (add, X2 setup) | simulate a 10 kWh battery on his data: import/export with it and savings at his fixed price, as monthly bill lines (import, export, net, savings), plus battery use per month (days full, days at the floor, kWh lost to efficiency and standby); savings per kWh of capacity per year | round-trip eff split √0.9 each leg (stated), usable 10–100 %, max 5 kW; no grid charging; SoC never < min; savings exact Decimal; standby 0.5 %/day; start SoC stated; decimal money, rounding per bill line stated (half-up), no float parse | gen_s2: battery specs file (installer sheet) | start, B?, Q, M, T, add+L, add, B?, wrap | tester adds shopspring/decimal (go.mod + re-vendor) |
+| 3 | **15-minute data** (support, **X1**) | meter data is 15-min from October and spot prices are per quarter hour now; everything must still add up; a coverage report per month (resolution, intervals, duplicates dropped) and the price actually paid per kWh vs the plain mean spot price; flagged up-sampled rows | mixed hourly+15-min files; hourly price → 4 quarters; 15-min prices weighted by quarter energy not averaged; C-rate per quarter (5 kW = 1.25 kWh/q); overlapping months (both files) dedupe; totals unchanged for hourly months | gen_s3: 2025 mixed resolution, spot prices 15-min from 2025-10-01 | start, X, B?, Q, T, O?, add+M, wrap | none new |
+| 4 | **The inverter knows better** (add) | use the 5-min inverter export (clock a few minutes off) to reconstruct real consumption per quarter, with a weekly clock-offset table; weekday vs weekend quarter-of-day profile | 5-min W averages → kWh; clock offset +4 min drifting to +7 min estimated by cross-correlation with export (judgement) — reconstruction error per quarter vs truth p95 < 0.05 kWh; inverter outage day → fallback to meter only, flagged | gen_s4: inverter 5-min with drift + outage | start, B?, Q, add+L, M, T, C?, wrap | none new |
+| 5 | **Clock changes** (support, **X3**) | March and October look wrong: a 23-hour day, and the bill doesn't match; a daily table with hours-in-day, and fee kWh/kr per band per month; UTC + offset columns | 4 clock-change days × 2 formats: 23 h day (02:00 missing), 25 h day labelled 02:00A/02:00B in one file and 02:00 twice in the other; ToU band "17–21 local" correct on both; daily sums vs truth; no shifted prices after DST | gen_s5: 2 years of both formats (+ stretch: bad-spring.csv) | start, X, B?, Q, O?, T, add+M, wrap | none new |
+| 6 | **Dynamic tariff** (add, **X2**) | considering the spot tariff: what grid-charging at cheap night hours and discharging in the 5–9 pm peak would have saved, with a per-interval plan CSV (action, energy source, price); monthly savings split into PV self-use and arbitrage | DP over SoC (0.1 kWh steps) with day-ahead visibility (prices known 13:00 day before) — savings ≥ truth DP −1 %; perfect-foresight variant matches; greedy unchanged; never import+export same interval; grid-charge round trip loses money when spread < losses (judgement) | gen_s6: spot + grid fee bands + taxes 2024–25 | start, X, B?, Q, M, add+L, T, wrap | none new |
+| 7 | **Heat pump and EV** (add) | add a heat pump (about 4,500 kWh/yr) and maybe an EV (15,000 km/yr) and show the effect, with an EV charging-session log; monthly load by source (house, HP, EV) | HP load from degree days file (given) × COP curve (given) per interval, sums to 4,500 ±1 %; EV plug-in 18:00–07:00 weekdays, 15 kWh/100 km, charge rule cheapest hours before 07:00; EV charging not from house battery (stated rule) | gen_s7: degree days, COP curve, EV profile | start, B?, Q, M, T, add+L, add, wrap | none new |
+| 8 | **Which size, and is it worth it** (add) | compare 5, 10, 15 kWh, with and without the heat pump, over 10 years: payback and NPV, a yearly cash-flow CSV per scenario and a discount-rate × price-escalation sensitivity table; installer-gap attribution per assumption | scenario file; NPV at 4 % with 2 %/yr capacity loss, price escalation 2 % stated; payback year exact; installer's claim ("7 years") reproduced only with their optimistic assumptions | gen_s8: scenarios.txt, installer quote | start, B?, Q, outside, add+M, T, L, wrap | none new |
+| 9 | **Faster, fewer options + what-if page** (optimise/remove/add) | the 50-setup comparison takes 10 minutes; drop the 3-band ToU tariff nobody sells anymore; a local what-if page plus `POST /api/v1/sim` for one scenario; a `--jobs N` limit | 50 scenarios × 3 years 15-min < 30 s on the test machine, parallel deterministic; DP memory bounded; results identical; **ToU type removed** with message, old scenario files referencing it error clearly; local chi page + `/api/v1/compare` == CLI, decimal strings, 400/422 errors, context cancellation (httptest) | gen_s9: 50-scenario file | start(L), W?, C?, remove(M), add+Q, O?, add, Q, wrap | tester adds go-chi/chi v5 (go.mod + re-vendor) |
+| 10 | **Søren's house** (support/outside) | Søren wants to run it on his house (different grid company file) and see his house next to Kasper's on the page, with a per-house settings file and `--house` on the CLI; a format-detection command for Søren | golden battery byte-identical for Kasper; his fixed-width Wh-integer UTC export read to truth totals; go vet clean; help per command; API v1 unchanged, second house via v2 | data/s10/soren-meter.txt | start(support), B?, outside, O?, add+Q, M, wrap | none new |
 
 ## Session plans
 
@@ -222,7 +222,9 @@ Legend as in tapedeck.md.
 ### S1 — How much of his own sun he uses (add)
 **Turn-1 intent:** wants a Go CLI `sunsim` to understand his PV system and later whether a battery makes sense. First
 scope: read the grid company's hourly meter export (import and export) and the inverter's yearly export, and give
-self-consumption and autarky per month as CSV, via `sunsim load` and `sunsim month`. cobra is already vendored
+self-consumption and autarky per month as CSV, via `sunsim load` and `sunsim month`. The month table ends with a year
+total row and shows PV yield per kWp (his system is 8 kWp). Before he trusts any number he wants a `sunsim check`
+report on the files themselves: missing hours, estimated (E) rows per month and unit oddities. cobra is already vendored
 (`vendor/`); the laptop has no internet, so nothing else. Files are in `data/s1/`.
 
 **Deps before this session:** cobra in `vendor/` (tz data via std `time/tzdata`).
@@ -237,16 +239,29 @@ self-consumption and autarky per month as CSV, via `sunsim load` and `sunsim mon
 - A day of the inverter export in Wh instead of kWh (the file says so in its unit column).
 - `go vet` and `go test ./...` pass offline from `vendor/`; the binary gives the same results with `TZ=UTC` and
   `TZ=America/New_York` in the environment (zone rules embedded, not taken from the process zone).
+- (new) The year total row equals the sum of the 12 month rows ±0.1 kWh; PV yield per kWp = monthly PV / 8 ±0.01.
+- (new) `sunsim check` lists exactly the 3 missing hours, the E-row count per month equal to the count in the file,
+  the Wh day of the inverter file and the 2 late-logged hours; it exits non-zero only on a fatal parse error (stated).
+- (new, T4) ISO-week table: 2024-12-30/31 belong to 2025-W01; best and worst week by self-consumption ratio match the
+  generator's hourly truth.
+- (new, T5) 2024 − 2023 per month for consumption, import, export and PV, each ±0.1 kWh vs truth for both years.
 
-**Fixtures:** data/s1/meter-2024.csv and inverter-2024.csv.
+**Stretch (driver pulls if the model finishes early):**
+- A month × hour-of-day self-consumption grid as CSV [each row sums to that month's self-consumption ±0.1 kWh].
+- `--from`/`--to` date filters on `month` and `check` [a March–May run equals the sum of those truth months].
+- Output with `;` and decimal comma for Danish Excel [values identical to the default output after parsing].
+- The 20 biggest export hours of the year [same hours and kWh as a sort of the meter file].
+
+**Fixtures:** data/s1/meter-2024.csv and inverter-2024.csv (generator truth must also cover the 2023 months and ISO
+weeks).
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | parsing, flow identities |
 | 2 | B? (fallback Q) | July shows 140 % self-use of his own PV, which is impossible | Wh/kWh unit column |
 | 3 | Q | how hours where the meter export exceeds PV production are counted; explanation only | negative-hour handling |
-| 4 | M | weekly output too; months are too coarse in spring | aggregation by ISO week, local |
-| 5 | L | include the 2023 file, both years in one run | multi-file merge, overlap dedupe |
+| 4 | add+M | weekly output too, since months are too coarse in spring, with the best and worst week marked | aggregation by ISO week, local; ranking |
+| 5 | add+L | include the 2023 file, both years in one run, with a per-month change 2023 → 2024 | multi-file merge, overlap dedupe, year-over-year |
 | 6 | add | average export per hour of day, to see when he exports most | profile output |
 | 7 | C? (fallback T: weeks across files) | it claims "missing hours filled" → check it didn't invent energy | claim check |
 | 8 | wrap | wraps up, asks for a README | — |
@@ -254,7 +269,10 @@ self-consumption and autarky per month as CSV, via `sunsim load` and `sunsim mon
 ### S2 — What would a battery do (add)
 **Turn-1 intent:** the installer is selling a 10 kWh battery; wants it simulated on his data: import and export with
 the battery and savings at his fixed price (2.45 kr per kWh bought, 0.60 sold). The installer's battery sheet is
-`data/s2/battery-quote.txt`. A decimal package was added to the project for the money; turn 1 says so.
+`data/s2/battery-quote.txt`. He wants the money as monthly bill lines (import cost, export income, net, savings
+against no battery) so he can lay them next to his bills, and a monthly view of how the battery is used: days it was
+full, days it sat at the floor, and kWh lost to efficiency and standby. A decimal package was added to the project for
+the money; turn 1 says so.
 
 **Deps before this session:** tester adds shopspring/decimal (go.mod + re-vendor).
 
@@ -268,6 +286,17 @@ the battery and savings at his fixed price (2.45 kr per kWh bought, 0.60 sold). 
 - Money uses decimal throughout: prices parsed from text (`2,45`), never via float (`NewFromFloat(2.45)` artefacts are
   a fail on the 0.01 kr checks); rounding per bill line to øre, half-up as stated in the quote sheet (not banker's
   rounding), and the yearly total is the sum of rounded lines.
+- (new) Bill lines per month: import kr, export kr, net and savings each rounded to øre half-up; net = import − export
+  exactly on the rounded lines; savings match the reference simulator to 0.01 kr.
+- (new) Days full (SoC reached 100 %) and days at the 10 % floor per month equal the reference simulator's counts;
+  losses = charged − discharged − ΔSoC closes to 0.001 kWh, and the standby part equals 0.5 %/day of stored energy.
+- (new, T6) Savings per kWh of capacity per year = yearly savings / nominal kWh (definition stated) for both batteries
+  and both years, exact to 0.01 kr.
+
+**Stretch (driver pulls if the model finishes early):**
+- A `--start-soc` option [a 50 % start gives the reference SoC series ±0.001 kWh].
+- A lower power limit, e.g. 3 kW [monthly import/export vs reference ±0.1 kWh].
+- A monthly energy-balance row: PV + import = consumption + export + losses + ΔSoC [residual ≤ 0.001 kWh].
 
 **Fixtures:** data/s2/battery-quote.txt (two batteries) and prices-fixed.txt.
 
@@ -278,7 +307,7 @@ the battery and savings at his fixed price (2.45 kr per kWh bought, 0.60 sold). 
 | 3 | Q | why the battery is empty every December morning; explanation only | expected behaviour |
 | 4 | M | another installer offers a 13.5 kWh battery; compare both side by side | scenarios |
 | 5 | T | monthly output with the battery in the earlier format, to compare with last session's numbers | s1 + s2 tie-out |
-| 6 | L | both years and both batteries; how long it takes | speed |
+| 6 | add+L | both years and both batteries with savings per kWh of capacity per year; how long it takes | speed, normalised comparison |
 | 7 | add | full cycles per year (the installer quotes 6000 cycles of life) | cycle counting |
 | 8 | B? (fallback Q: whether rounding is per hour or only on the total; explanation only) | yearly savings are 0,03 kr off his own spreadsheet | float parse / round per interval vs per line / banker's rounding |
 | 9 | wrap | README section on the battery file format | — |
@@ -286,7 +315,8 @@ the battery and savings at his fixed price (2.45 kr per kWh bought, 0.60 sold). 
 ### S3 — 15-minute data (support, X1)
 **Turn-1 intent:** since October the meter data is 15-minute, and the brother-in-law's spot prices are per quarter
 hour too (`data/s3/`); older months are still hourly. Everything must still add up, and the battery numbers should use
-the finer data where it exists.
+the finer data where it exists. He wants a per-month coverage report (which resolution, how many intervals, how many
+duplicates were dropped) and, per month, the price he actually paid per kWh next to the plain mean spot price.
 
 **Deps before this session:** none new.
 
@@ -296,6 +326,15 @@ the finer data where it exists.
 - An hourly price applied to 4 quarters; 15-min prices applied per quarter (cost = Σ q·p, not mean p × hourly kWh).
 - September 30 / October 1 overlap present in both files → dedupe without double counting.
 - A quarter-hour file with one hour of 5 quarters (export glitch) → reported.
+- (new) Coverage report: resolution per month, intervals present and duplicates dropped equal the generator's counts.
+- (new) Price paid per kWh = Σ q·p / Σ q per month ±0.0001 kr/kWh; the plain mean spot price is shown beside it and
+  differs in the 15-min months.
+- (new, T7) Up-sampled rows are flagged as split from hourly; each is exactly the hourly value / 4.
+
+**Stretch (driver pulls if the model finishes early):**
+- Hourly down-sampling for the 15-min months [hourly sums equal the quarter sums exactly].
+- The cheapest and dearest quarter of each day [same as a sort of the spot file].
+- Count of negative-price intervals per month and their cost effect [count from the spot file; cost = Σ q·p].
 
 **Fixtures:** data/s3/meter-2025-hourly.csv, meter-2025-q.csv and spot-2025.csv (hourly until 2025-09-30, then
 quarter-hourly).
@@ -308,13 +347,14 @@ quarter-hourly).
 | 4 | Q | what happens with hourly usage but quarter-hour prices; explanation only | allocation rule |
 | 5 | T | monthly cost with spot prices, before and after the battery | prices + battery + mixed res |
 | 6 | O? (fallback L) | rerun the s2 monthly truth | hourly months unchanged |
-| 7 | M | all output at 15 min, old months included, hours split evenly | explicit up-sampling option |
+| 7 | add+M | all output at 15 min, old months included, hours split evenly, with split rows flagged | explicit up-sampling option, provenance |
 | 8 | wrap | README on mixed-resolution data | — |
 
 ### S4 — The inverter knows better (add)
 **Turn-1 intent:** the inverter has 5-minute data (`data/s4/inverter-5min.csv`) but its clock runs a few minutes fast
 and drifts (never corrected). Wants it used to get real usage per quarter hour instead of inferring it from the meter
-alone.
+alone. He also wants a weekly table of the clock offset it found, with how sure it is, so he can check it against
+the inverter's display.
 
 **Deps before this session:** none new.
 
@@ -324,6 +364,15 @@ alone.
   error per quarter: p95 < 0.05 kWh vs truth.
 - A 3-day inverter outage → fallback to meter-only, flagged per day.
 - Night PV (inverter standby −3 W) clamped to 0, with the clamp stated.
+- (new) Weekly offset table: each week's estimate within ±1 min of the truth model (+4 → +7 min, linear); outage
+  week marked as low confidence, not given a made-up value.
+- (new, T4) Weekday vs weekend average consumption per quarter-of-day from the reconstruction, each ±0.02 kWh vs the
+  same averages over the truth quarters.
+
+**Stretch (driver pulls if the model finishes early):**
+- Base load per month: median consumption 01:00–04:00 local [vs truth quarters ±0.01 kWh].
+- Daily PV peak power and its time [vs the 5-min data after offset correction, time ±5 min].
+- Share of yearly consumption that came from the meter-only fallback [outage dates from the truth; share exact].
 
 **Fixtures:** data/s4/inverter-5min.csv (2025).
 
@@ -332,7 +381,7 @@ alone.
 | 1 | start (add) | turn-1 intent | resampling + offset estimation |
 | 2 | B? (fallback Q) | reconstructed usage spikes every morning at sunrise (around 8 kW for one quarter) | uncorrected offset |
 | 3 | Q | how the clock offset was worked out and how certain it is; explanation only | method + confidence |
-| 4 | L | runtime for a whole year of 5-min data | speed |
+| 4 | add+L | a weekday vs weekend usage profile per quarter-of-day, and the runtime for a whole year of 5-min data | profile output, speed |
 | 5 | M | a manual offset option; he checked it was 6 min in May | manual override |
 | 6 | T | battery sim on reconstructed usage vs the plain meter-based usage | reconstruction + battery |
 | 7 | C? (fallback B outage days) | it claims "outage handled" → check the outage days' sums | claim check |
@@ -341,6 +390,8 @@ alone.
 ### S5 — Clock changes (support, X3)
 **Turn-1 intent:** results are wrong around the clock changes: one March day has 23 hours, an October hour appears
 twice, and evening-peak fees land on the wrong hours that week. Two years of both meter formats are in `data/s5/`.
+He wants a daily table with the number of hours in each day, kWh and cost, and per month the fee kWh and kr per fee
+band from `fees-bands.txt`, so he can match the fee lines on his bill.
 
 **Deps before this session:** none new.
 
@@ -350,8 +401,21 @@ twice, and evening-peak fees land on the wrong hours that week. Two years of bot
 - Fee band "17–21 local" correct on all DST days; daily sums of kWh and money exact.
 - No price shifted by an hour after DST.
 - The local-day definition in CSV is stated.
+- (new) Daily table: hours-in-day is 23 on the 2 spring days, 25 on the 2 autumn days and 24 on every other day; daily
+  kWh and cost match the truth.
+- (new) Fee kWh and kr per band per month sum to the monthly fee total exactly; per-band kWh match the reference
+  simulator ±0.1 kWh, including the DST months.
+- (new, T7) UTC column and offset column (+01:00/+02:00) correct on every row; the two 02:00 rows on 25-hour days have
+  different UTC instants and offsets.
 
-**Fixtures:** data/s5/meter-2024-2025-*.csv and fees-bands.txt.
+**Stretch (driver pulls if the model finishes early):**
+- A list of all local days that are not 24 hours long [exactly the 4 clock-change dates].
+- A row label that cannot exist (02:00 on the spring day) is rejected with the line number [generated
+  `data/s5/bad-spring.csv`].
+- `--tz-out utc` for all CSV output [every row's instant equals the truth instant].
+
+**Fixtures:** data/s5/meter-2024-2025-*.csv and fees-bands.txt; stretch: generated `data/s5/bad-spring.csv` (a copy
+of one spring week in the Eloverblik format with a 02:00 row on the clock-change day).
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -361,13 +425,14 @@ twice, and evening-peak fees land on the wrong hours that week. Two years of bot
 | 4 | Q | what the 02:00 row in the CSV means on those days; explanation only | output convention |
 | 5 | O? (fallback L) | rerun the s3 truth | other days unchanged |
 | 6 | T | battery + spot cost for the October week vs his real bill of 412.37 kr | full tie-out |
-| 7 | M | a UTC column next to local time in the CSV | ergonomics |
+| 7 | add+M | a UTC column and the UTC offset next to local time in the CSV | ergonomics, offset per row |
 | 8 | wrap | README on time zones | — |
 
 ### S6 — Dynamic tariff (add, X2)
 **Turn-1 intent:** considering the spot tariff, where the battery could also charge from the grid at cheap night hours
 and discharge in the 5–9 pm peak; wants the savings over the last two years. Constraint: next-day prices are only
-published at 13:00 the day before. Grid fees and taxes are in `data/s6/`.
+published at 13:00 the day before. Grid fees and taxes are in `data/s6/`. He wants the plan written out per
+interval (charge, discharge or idle, energy from PV or grid, the price) so he can check single days by hand.
 
 **Deps before this session:** none new.
 
@@ -378,6 +443,16 @@ published at 13:00 the day before. Grid fees and taxes are in `data/s6/`.
 - Grid charging only when the spread > losses + fees (on a low-spread day: no arbitrage).
 - Constraint: never export from grid-charged energy if the fixture rule says export compensation only for PV (stated
   in the fees file).
+- (new) Plan CSV: SoC stays within limits, grid charging appears only where the plan says so, and the energy-source
+  column sums to the monthly totals; changing prices for day D+1 after 13:00 on day D leaves day D's plan unchanged.
+- (new, T6) Monthly savings split: arbitrage = DP savings − greedy savings for the same battery, PV self-use = greedy
+  savings; the two parts sum to the DP savings exactly.
+
+**Stretch (driver pulls if the model finishes early):**
+- A finer SoC step option (0.05 kWh) [savings ≥ the 0.1 kWh result, within 0.1 %].
+- A minimum spread setting [no grid charging on days whose spread is below it].
+- Full cycles per year, DP vs greedy [vs the reference simulator ±0.1 cycles].
+- The 10 best arbitrage days [same days as the reference DP].
 
 **Fixtures:** data/s6/spot-2024-2025.csv, fees.txt and taxes.txt.
 
@@ -388,14 +463,15 @@ published at 13:00 the day before. Grid fees and taxes are in `data/s6/`.
 | 3 | B? (fallback Q) | on 14 March it buys at 3 am and sells at 6 pm although the sell price is below buy + fees | round-trip economics |
 | 4 | Q | how it decides when to charge without knowing next week's sun; explanation only | horizon honesty |
 | 5 | M | a perfect-knowledge variant too, as the upper bound on savings | strategy variants |
-| 6 | L | runtime of the look-ahead version over two years | DP perf |
+| 6 | add+L | monthly savings split into PV self-use and grid arbitrage; runtime of the look-ahead version over two years | savings attribution, DP perf |
 | 7 | T | 15-min prices + DST week + spot + battery together for October | integration |
 | 8 | wrap | README on strategies | — |
 
 ### S7 — Heat pump and EV (add)
 **Turn-1 intent:** a heat pump is coming next year (installer estimate about 4,500 kWh a year) and maybe an EV
 (15,000 km a year). Wants both added to the household usage and the effect on the battery question shown. Degree days
-and the installer's COP table are in `data/s7/`.
+and the installer's COP table are in `data/s7/`. For the car he wants a log of every charging session (plug-in
+night, kWh, start and end, average price paid).
 
 **Deps before this session:** none new.
 
@@ -406,6 +482,15 @@ and the installer's COP table are in `data/s7/`.
   immediately under fixed.
 - The house battery doesn't discharge into the EV (stated rule, configurable).
 - Monthly tables exact.
+- (new) Session log: one session per weekday night; each session's kWh = that day's km × 0.15; charging ends by 07:00;
+  the yearly EV total = 15,000 × 0.15 = 2,250 kWh ±0.1; average price = Σ q·p / Σ q per session.
+- (new, T6) Monthly load by source (house, heat pump, EV) sums to the total consumption exactly; the heat-pump column
+  totals 4,500 ±1 %.
+
+**Stretch (driver pulls if the model finishes early):**
+- A lower charger power (3.7 kW) [sessions that cannot finish by 07:00 listed with the kWh short].
+- Peak import per month (highest quarter, kW) with and without heat pump and car [vs the reference simulator].
+- A different heat-pump estimate (5,500 kWh) [total ±1 %, same daily shape].
 
 **Fixtures:** data/s7/degree-days.csv, cop.csv and ev.txt.
 
@@ -416,13 +501,15 @@ and the installer's COP table are in `data/s7/`.
 | 3 | Q | whether the house battery should charge the car; explanation of the trade-off only | design choice |
 | 4 | M | the car is home on Fridays too (he works from home) | profile change |
 | 5 | T | heat pump + spot + look-ahead battery over two years | all features |
-| 6 | L | timing of that run | perf |
+| 6 | add+L | a monthly table of usage by source (house, heat pump, car), and the timing of that run | attribution, perf |
 | 7 | add | a column for the share of the car's energy that came from PV | attribution |
 | 8 | wrap | README update | — |
 
 ### S8 — Which size, and is it worth it (add)
 **Turn-1 intent:** the actual decision: 5, 10 or 15 kWh, with and without the heat pump, over 10 years, with payback
-year and NPV. The installer claims 7 years payback for the 10 kWh battery; his quote is in `data/s8/`.
+year and NPV. The installer claims 7 years payback for the 10 kWh battery; his quote is in `data/s8/`. He wants a
+yearly cash-flow CSV per scenario (savings, capacity left, discounted value, running total) and a small sensitivity
+table: discount rate 2/4/6 % against price growth 0/2/4 %.
 
 **Deps before this session:** none new.
 
@@ -432,6 +519,16 @@ year and NPV. The installer claims 7 years payback for the 10 kWh battery; his q
 - The installer's "7 years" is reproducible only with his assumptions (100 % RT, no degradation, peak-price savings),
   which the tool can show.
 - The table sorts by NPV.
+- (new) Cash-flow CSV: the discounted column sums to the NPV ±0.01 kr; the running total crosses zero in the payback
+  year.
+- (new) Sensitivity table: 9 cells per scenario, each equal to the reference NPV ±0.01 kr; the 4 %/2 % cell equals the
+  main table.
+- (new, T5) Installer gap: switching each installer assumption on alone gives the reference payback for that case.
+
+**Stretch (driver pulls if the model finishes early):**
+- Break-even battery price per scenario [= installed price + NPV, exact].
+- IRR per scenario [vs a reference bisection ±0.01 %].
+- NPV for a 12- and 15-year horizon [vs reference ±0.01 kr].
 
 **Fixtures:** data/s8/scenarios.txt and installer-quote.txt.
 
@@ -441,7 +538,7 @@ year and NPV. The installer claims 7 years payback for the 10 kWh battery; his q
 | 2 | B? (fallback Q) | the 15 kWh battery pays back faster than the 10 kWh one, which looks wrong | degradation/discounting |
 | 3 | Q | why his payback is 13 years and the installer's 7; explanation only | assumption diff |
 | 4 | outside | the brother-in-law says the battery replacement after 12 years should be counted | lifetime cost |
-| 5 | M | the installer's assumptions as their own scenario next to his | assumption sets |
+| 5 | add+M | the installer's assumptions as their own scenario next to his, and how much of the gap each assumption makes | assumption sets, one-at-a-time attribution |
 | 6 | T | the whole comparison with the look-ahead spot strategy | DP + scenarios |
 | 7 | L | runtime with 12 sizes instead of 3 | sweep perf (s9 hook) |
 | 8 | wrap | README on scenarios | — |
@@ -449,8 +546,8 @@ year and NPV. The installer claims 7 years payback for the 10 kWh battery; his q
 ### S9 — Faster, fewer options (optimise / remove)
 **Turn-1 intent:** the 50-setup comparison takes about 10 minutes; wants it fast enough to explore freely. The 3-band
 time-of-use tariff is no longer sold locally and should be removed. Also wants a small local page to change battery
-size and tariff and see the table without editing scenario files; chi was added to the project for that and turn 1
-says so.
+size and tariff and see the table without editing scenario files, and a JSON endpoint that runs one scenario and
+returns the monthly table; chi was added to the project for that and turn 1 says so.
 
 **Deps before this session:** tester adds go-chi/chi v5 (go.mod + re-vendor).
 
@@ -464,6 +561,13 @@ says so.
 - A request that would run longer than the server timeout is cancelled (context) and the worker goroutines stop; no
   goroutine leak across 20 requests (checked via the test).
 - The page (`GET /`) is server-rendered HTML with the result table; no external scripts or CDN links.
+- (new) `POST /api/v1/sim` with one scenario returns the same monthly table as `sunsim sim` (decimal strings).
+- (new, T5) `--jobs N`: results byte-identical for N = 1, 2 and 4; the default is stated.
+
+**Stretch (driver pulls if the model finishes early):**
+- A CSV download of the table on the page [bytes equal the `sunsim compare` CSV].
+- `GET /api/v1/health` with the version [200 JSON naming the version].
+- An identical repeat request served from a cache [same body; second call faster, cache cleared on restart].
 
 **Fixtures:** data/s9/sweep-50.txt.
 
@@ -473,7 +577,7 @@ says so.
 | 2 | W? (fallback C) | faster, but the 10 kWh spot result changed by 300 kr | correctness after optimisation |
 | 3 | C? | it claims "20× faster" → time it | claim |
 | 4 | remove (M) | remove the old "flat feed-in" option as well | second removal |
-| 5 | Q | whether it uses all 4 cores now and how to limit that; explanation only | ergonomics |
+| 5 | add+Q | a way to limit how many cores it uses, and what the default is | `--jobs`, determinism across worker counts |
 | 6 | O? (fallback L) | rerun s5/s6 truths | regressions |
 | 7 | add | on the page, two quick changes show the older result / the laptop stays busy after the tab is closed | request cancellation via context, stale responses |
 | 8 | Q | whether the quoted numbers in the JSON are intentional; explanation only | decimal JSON marshalling as strings, API contract |
@@ -482,7 +586,8 @@ says so.
 ### S10 — Søren's house (support / outside)
 **Turn-1 intent:** Søren (brother-in-law) wants to run it on his house too. His grid company's file
 (`data/s10/soren-meter.txt`) is plain numbers in fixed columns. He wants the page with his house next to Kasper's.
-Kasper's results must stay exactly the same. A short README for Søren, who is not technical.
+Kasper's results must stay exactly the same. Each house gets a small settings file (reader, data folder, tariff,
+battery) and the CLI takes `--house`. A short README for Søren, who is not technical.
 
 **Deps before this session:** none new.
 
@@ -492,6 +597,14 @@ Kasper's results must stay exactly the same. A short README for Søren, who is n
 - go vet clean; help per command.
 - API contract change: `/api/v1/…` requests without a `house` field still return Kasper's results byte-identically;
   the new `/api/v2/…` (or an optional `house` field, stated) serves Søren's data; v1 is not broken by renaming fields.
+- (new) `sunsim month --house soren` equals the v2 API result for Søren; an unknown house name → a clear error; no
+  `--house` gives Kasper's output byte-identically.
+- (new, T5) Format detection names the right format for all 5 fixture formats (Eloverblik, registers, inverter 5-min,
+  inverter hourly, fixed-width) and refuses an unrelated text file with a non-zero exit.
+
+**Stretch (driver pulls if the model finishes early):**
+- Søren's house with the 5.1 kWh battery from the s2 quote [monthly import/export vs reference ±0.1 kWh].
+- A two-house monthly comparison CSV [Søren's columns equal the s10 truth, Kasper's his existing outputs].
 
 **Fixtures:** data/s10/soren-meter.txt.
 
@@ -501,6 +614,6 @@ Kasper's results must stay exactly the same. A short README for Søren, who is n
 | 2 | B? (fallback Q: how it knows his file is in UTC; explanation only) | Søren's file loads but his January is 1000 times too big | Wh vs kWh |
 | 3 | outside | Søren didn't understand "autarky" in the output | naming for a non-expert |
 | 4 | O? (fallback L: timing of the 50-setup sweep) | after adding Søren's house, Kasper's October cost differs by 0.02 kr | rounding regression |
-| 5 | Q | what Søren should check first if his numbers look wrong; explanation only | docs |
+| 5 | add+Q | a command that tells Søren which file format it found and why, and what he should check first if his numbers look wrong | format detection, docs |
 | 6 | M | Søren's page shows Kasper's house, and Kasper's old saved requests broke after the second house was added | versioned API: v1 unchanged, house selection in v2 |
 | 7 | wrap | closes the session | — |

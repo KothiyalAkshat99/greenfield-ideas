@@ -203,16 +203,16 @@ pieces speed + change a default → Isla's knitting + the buyers' emails.
 
 | # | Session theme (product move) | Turn-1 intent | Hidden checks / traps | Fixtures | Candidate turns | Deps before this session |
 |---|---|---|---|---|---|---|
-| 1 | **Picture to chart** (add) | small picture → chart, one stitch per pixel, nearest real DMC thread; thread list with stitch counts | PNG types 0/2/3/4/6 + 16-bit + Adam7 + tRNS; alpha < 50 % = no stitch; sRGB→Lab exact; nearest by CIEDE2000 (not RGB distance: trap pair where RGB-nearest ≠ ΔE00-nearest); Sharma pairs ±1e-4 via `match`; counts exact | working/ PNGs in every colour type + BMP + broken files, dmc.csv (454 threads) | start, B?, Q, M, T, L, C?, wrap | typescript, @types/node, commander, zod in `vendor/npm-cache`; `node:test` built in |
-| 2 | **Fewer colours + dithering** (add) | sunset came out with 61 colours; wants a max-colours limit and optional dithering for skies | ≤ N threads always; mean ΔE00 ≤ bound; deterministic (same seed → same); dithering serpentine in Lab, no error leak across transparent; flat cartoon areas stay flat without dither | sunset gradient + photo, flat cartoon thistle, cat portrait | start, B?, Q, M, T, W?, wrap | none new |
-| 3 | **No confetti** (add) | buyers dislike confetti (isolated single stitches); cleanup that keeps the portrait's eye highlights | isolated stitch (no same-colour 8-neighbour) count ≤ 2 % of before; protected detail: small high-contrast clusters (eye highlight 2×2, catchlight 1 cell with ΔE > 25 to neighbours) kept; mean ΔE increase ≤ 1.5; a cleanup option level | cat portrait with planted eye highlights + noisy photo sky | start, B?, Q, M, T, L, wrap | none new |
-| 4 | **Printable pattern + preview** (add) | printable PDF: symbol grid, thicker line every 10, row/column numbers, A4 split with repeated overlap rows, legend page, cover picture; local on-screen preview | distinct symbols ≤ 60 threads; legend order; page split: 60×80 per page at chosen size, 2 overlap rows/cols, numbering continuous; PDF valid (xref offsets, page count = truth), A4 vs US Letter; text in standard font; file < 5 MB for 200×200; preview page n == PDF page n (same cells, same numbering) | charts of 3 sizes | start, B?, Q, M, outside, B?, L, wrap | fastify added to the cache |
-| 5 | **Half stitches + outlines** (add, **X1**) | jaggy edges → three-quarter stitches; backstitch outlines from Maureen's separate outline layer | cell holds up to 2 threads by corner; ¾ = full-quarter in two corners; backstitch from line layer → segments on grid intersections, merged into runs; legend: quarters counted as ¼ stitch, backstitch in cm at fabric count; PDF draws fractional triangles + lines; cleanup respects fractional cells | cartoon thistle + outline layer | start, X, B?, Q, T, O?, wrap | none new |
-| 6 | **Blends** (add, **X2**) | Maureen uses blends (one strand each of two threads) for skin tones; quantiser should consider blends and count both threads | blend colour = mean in linear RGB → Lab; candidates limited to ΔE00 < 10 between pair; legend lists blend with both numbers; skein count per component (strands halved); OXS blend entries; symbol distinct | skin-tone face | start, X, B?, Q, M, T, wrap | none new |
-| 7 | **Kits: skeins and fabric** (add, **X3**) | Maureen now sells kits: skeins per thread and fabric size with a 3-inch margin at 14 and 18 count | skein model from her notes: 8 m × 6 strands, 2 strands used, thread per stitch = f(count) with run model (+ tail per start); single stitches cost more; rounding up per thread + 10 % safety (her rule); fabric size in inches + cm | charts + her notes file kits.txt | start, X, B?, Q, M, T, wrap | none new |
-| 8 | **Old charts (OXS) + catalogue** (support, SQLite) | read and write OXS, the old program's XML format (120 old patterns); a catalogue of all patterns | OXS parse (palette, full/part stitches, backstitch, blends); round-trip of untouched charts equal after normalisation; unknown elements preserved or reported; old program's DMC naming variants ("Blanc", "Ecru", B5200); DMC "01"–"35" stay strings; catalogue import idempotent; thread search without N+1 | 10 OXS charts in the old program's style + generated bulk 120 | start, B?, B?, Q, T, L, L, C?, wrap | fast-xml-parser, better-sqlite3 (+ types) added to the cache, ABI-137 prebuild included |
-| 9 | **Big pieces + change default** (optimise/M) | a 400×500 commission took 4 minutes and the PDF opens slowly; Maureen now wants dithering off by default | 400×500 chart < 20 s; PDF size via reused symbol XObjects < 20 MB; memory < 1 GB; same output as before for small charts; default flip keeps explicit `--dither` | 400×500 commission photo | start(L), W?, C?, M, Q, O?, wrap | none new |
-| 10 | **Isla's knitting + the buyers' emails** (outside/stabilisation) | Isla wants knitting charts; a backlog of buyer emails to work through | knitting aspect 5:7 option; catalogue craft-type migration keeps every pattern; US Letter split; look-alike symbols at print size; blend skeins counted per component; golden battery otherwise identical | fair_isle_band.png + buyer emails + a copy of the s9 catalogue | start(outside), O?, B?, M, B?, support, Q, wrap | none new |
+| 1 | **Picture to chart** (add) | small picture → chart, one stitch per pixel, nearest real DMC thread; thread list with stitch counts; `--size` shrink by averaging; `match --top 5` | PNG types 0/2/3/4/6 + 16-bit + Adam7 + tRNS; alpha < 50 % = no stitch; sRGB→Lab exact; nearest by CIEDE2000 (not RGB distance: trap pair where RGB-nearest ≠ ΔE00-nearest); Sharma pairs ±1e-4 via `match`; counts exact | working/ PNGs in every colour type + BMP + broken files, dmc.csv (454 threads) | start, B?, Q, M, T, L, C?, wrap | typescript, @types/node, commander, zod in `vendor/npm-cache`; `node:test` built in |
+| 2 | **Fewer colours + dithering** (add) | sunset came out with 61 colours; wants a max-colours limit and optional dithering for skies; must-keep threads; reuse an earlier chart's palette for a series | ≤ N threads always; mean ΔE00 ≤ bound; deterministic (same seed → same); dithering serpentine in Lab, no error leak across transparent; flat cartoon areas stay flat without dither | sunset gradient + photo, flat cartoon thistle, cat portrait | start, B?, Q, M, T, W?, wrap | none new |
+| 3 | **No confetti** (add) | buyers dislike confetti (isolated single stitches); cleanup that keeps the portrait's eye highlights; fold rare threads (< 20 stitches) into the nearest kept one; cleanup report | isolated stitch (no same-colour 8-neighbour) count ≤ 2 % of before; protected detail: small high-contrast clusters (eye highlight 2×2, catchlight 1 cell with ΔE > 25 to neighbours) kept; mean ΔE increase ≤ 1.5; a cleanup option level | cat portrait with planted eye highlights + noisy photo sky | start, B?, Q, M, T, L, wrap | none new |
+| 4 | **Printable pattern + preview** (add) | printable PDF: symbol grid, thicker line every 10, row/column numbers, A4 split with repeated overlap rows, legend page, cover picture; local on-screen preview; page map + per-page range CSV | distinct symbols ≤ 60 threads; legend order; page split: 60×80 per page at chosen size, 2 overlap rows/cols, numbering continuous; PDF valid (xref offsets, page count = truth), A4 vs US Letter; text in standard font; file < 5 MB for 200×200; preview page n == PDF page n (same cells, same numbering) | charts of 3 sizes | start, B?, Q, M, outside, B?, L, wrap | fastify added to the cache |
+| 5 | **Half stitches + outlines** (add, **X1**) | jaggy edges → three-quarter stitches; backstitch outlines from Maureen's separate outline layer; French knots from a dot layer; backstitch thread by line colour | cell holds up to 2 threads by corner; ¾ = full-quarter in two corners; backstitch from line layer → segments on grid intersections, merged into runs; legend: quarters counted as ¼ stitch, backstitch in cm at fabric count; PDF draws fractional triangles + lines; cleanup respects fractional cells | cartoon thistle + outline layer | start, X, B?, Q, T, O?, wrap | none new |
+| 6 | **Blends** (add, **X2**) | Maureen uses blends (one strand each of two threads) for skin tones; quantiser should consider blends and count both threads; blend cap per chart; mixed-colour legend swatch | blend colour = mean in linear RGB → Lab; candidates limited to ΔE00 < 10 between pair; legend lists blend with both numbers; skein count per component (strands halved); OXS blend entries; symbol distinct | skin-tone face | start, X, B?, Q, M, T, wrap | none new |
+| 7 | **Kits: skeins and fabric** (add, **X3**) | Maureen now sells kits: skeins per thread and fabric size with a 3-inch margin at 14 and 18 count; kit cost and standard fabric piece from her price list | skein model from her notes: 8 m × 6 strands, 2 strands used, thread per stitch = f(count) with run model (+ tail per start); single stitches cost more; rounding up per thread + 10 % safety (her rule); fabric size in inches + cm | charts + her notes file kits.txt | start, X, B?, Q, M, T, wrap | none new |
+| 8 | **Old charts (OXS) + catalogue** (support, SQLite) | read and write OXS, the old program's XML format (120 old patterns); a catalogue of all patterns; find by size/colour count; shop CSV export; batch PDFs | OXS parse (palette, full/part stitches, backstitch, blends); round-trip of untouched charts equal after normalisation; unknown elements preserved or reported; old program's DMC naming variants ("Blanc", "Ecru", B5200); DMC "01"–"35" stay strings; catalogue import idempotent; thread search without N+1 | 10 OXS charts in the old program's style + generated bulk 120 | start, B?, B?, Q, T, L, L, C?, wrap | fast-xml-parser, better-sqlite3 (+ types) added to the cache, ABI-137 prebuild included |
+| 9 | **Big pieces + change default** (optimise/M) | a 400×500 commission took 4 minutes and the PDF opens slowly; Maureen now wants dithering off by default; parallel batch `--jobs`; result cache | 400×500 chart < 20 s; PDF size via reused symbol XObjects < 20 MB; memory < 1 GB; same output as before for small charts; default flip keeps explicit `--dither` | 400×500 commission photo | start(L), W?, C?, M, Q, O?, wrap | none new |
+| 10 | **Isla's knitting + the buyers' emails** (outside/stabilisation) | Isla wants knitting charts; a backlog of buyer emails to work through; bottom-right numbering for knitting; her own yarn list | knitting aspect 5:7 option; catalogue craft-type migration keeps every pattern; US Letter split; look-alike symbols at print size; blend skeins counted per component; golden battery otherwise identical | fair_isle_band.png + buyer emails + a copy of the s9 catalogue | start(outside), O?, B?, M, B?, support, Q, wrap | none new |
 
 ## Session plans
 
@@ -224,6 +224,8 @@ picture (one pixel = one stitch) → nearest real DMC thread per colour, thread 
 `stitchery match R G B` for the nearest threads. Vendored in the npm cache: typescript, commander, zod; tests on Node's
 built-in runner. Her laptop has no internet, so nothing else; no ready-made colour or image libraries (Maureen wants to
 know why a thread was picked). Pictures are in `art/`, the DMC list is `threads/dmc.csv`.
+She also wants to pick the stitch size: `--size WxH` shrinks a bigger picture by averaging the pixels that fall
+in each stitch. And `match` should list the top few nearest threads with their ΔE00, not just one.
 
 **Deps before this session:** typescript, @types/node, commander, zod in `vendor/npm-cache`; tests use built-in `node:test`.
 
@@ -236,25 +238,39 @@ know why a thread was picked). Pictures are in `art/`, the DMC list is `threads/
 - Counts exact per thread (truth `nearest_threads.csv`, 14 chart inputs; ΔE00 on the full-precision value, 16-bit
   inputs not truncated to 8 bit first).
 - `npm ci --offline`, `npm run build` (tsc strict) and `npm test` pass from the vendored cache.
+- (new) `--size 100x100` on owl_big.png (300×300): each stitch = mean of its 3×3 block in linear light, alpha-weighted;
+  a block with mean α < 50 % = no stitch. Cell colours within 1/255 of the generator's resize truth; threads then exact.
+- (new) A size that doesn't divide evenly (300 → 128) uses area-weighted coverage (stated): within 1/255 of the 128×128
+  resize truth. Refusing it with a clear message is also accepted.
+- (new) `match R G B --top 5`: five threads in ascending ΔE00, values within 1e-4 of the Python reference, ties broken by
+  DMC number (stated).
+
+**Stretch (driver pulls if the model finishes early):** `stitchery cells` CSV dump of the grid [row, col, DMC per cell equal to the nearest-thread truth for 3
+inputs; no-stitch cells empty]; an SVG preview of the chart [one square per stitched cell, fill = thread sRGB, square
+count = stitched cells]; `--exclude 310,B5200` for threads she has run out of [no excluded thread appears; affected cells
+get the next ΔE00-nearest thread from the `--top` ranking].
 
 **Fixtures:** art/ holds her working PNGs (palette 8- and 4-bit, Adam7 RGB, 16-bit RGB, 16-bit grey interlaced,
 grey+alpha, RGBA, tRNS colour key, 1-bit), a 24-bit BMP, owl_big.png (300×300) and a broken/ folder (truncated,
-bad CRC, a JPEG named .png, an empty file); threads/dmc.csv (454 threads).
+bad CRC, a JPEG named .png, an empty file); threads/dmc.csv (454 threads). Generated as well: resize truth for owl_big.png
+at 100×100 and 128×128 (linear-light area average per stitch).
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | decoder + colour science |
 | 2 | B? (fallback Q) | the Bulgarian sunset chart comes out scrambled, in stripes | Adam7/filter bug |
 | 3 | Q | why 387 was chosen over 957, which looks closer on screen; explanation only | ΔE00 reasoning |
-| 4 | M | thread list sorted by stitch count, largest first | output |
+| 4 | add+M | `match` lists the top 5 threads with ΔE00; thread list sorted by stitch count, largest first | top-k ranking + output |
 | 5 | T | the owl's transparent background is counted as white stitches | alpha handling × counts |
-| 6 | L | tries the 300×300 owl_big.png | perf of naive nearest search |
+| 6 | add+L | shrinks the 300×300 owl_big.png to 100×100 stitches with `--size`, and also charts it full size | linear-light resize + perf of naive nearest search |
 | 7 | C? (fallback B on 16-bit PNG) | it claims "supports all PNG types" → the 16-bit grey interlaced lighthouse, or the broken/ files | claim |
 | 8 | wrap | asks for a README and for the tests to run | `npm test` green |
 
 ### S2 — Fewer colours + dithering (add)
 **Turn-1 intent:** the sunset chart uses 61 threads, too many skeins for a buyer. Maureen wants a maximum colour
-count (e.g. 25) with the best threads for the picture, plus an optional dithered look for skies, off unless asked.
+count (e.g. 25) with the best threads for the picture, plus an optional dithered look for skies, off unless asked. Two more needs from the same month: some threads must
+always be in the palette (black 310 for eyes and outlines), and a new bird chart should reuse the threads of an earlier
+one (`--palette-from`), so a series shares one thread box.
 
 **Deps before this session:** none new.
 
@@ -264,22 +280,35 @@ count (e.g. 25) with the best threads for the picture, plus an optional dithered
   12 threads must be found).
 - Deterministic: identical output on 2 runs.
 - Dither: serpentine, error not propagated into transparent cells; with dither off, flat areas have 0 noise.
+- (new) `--keep 310,B5200`: kept threads always in the palette and the total still ≤ N. On the cartoon (N = 12) with one
+  kept thread that is already one of its 12 colours, the output equals the plain N = 12 output.
+- (new) `--palette-from` the puffin chart: output threads ⊆ the puffin chart's threads; each cell = the ΔE00-nearest
+  thread in that palette, exact against the reference fixed-palette spec (no dithering).
+- (new) `--palette-from` with `--colours N` smaller than the given palette uses ≤ N of those threads and no new thread.
 
-**Fixtures:** my-art/sunset_gradient.png, sozopol_sunset.png (photo), my-art/cartoon_thistle.png (flat areas), my-art/bramble_the_cat.png.
+**Stretch (driver pulls if the model finishes early):** dither strength `--dither low|high` [strength 0 equals the no-dither output byte for byte; high
+diffuses the full error, low a stated fraction]; a palette report CSV per thread (stitches, mean ΔE00 of its cells)
+[recomputed from the cells and the reference ΔE00 to 1e-3]; `--colours auto` stops adding threads when mean ΔE00
+improves by < 0.2 per extra thread [stated rule; same N on 2 runs; N's mean ΔE00 matches a fixed-N run].
+
+**Fixtures:** my-art/sunset_gradient.png, sozopol_sunset.png (photo), my-art/cartoon_thistle.png (flat areas), my-art/bramble_the_cat.png. The `--palette-from` source is a chart the tool
+makes from the puffin working copy (no new file).
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | constrained quantisation |
 | 2 | B? (fallback Q) | the 12-colour flat cartoon with a limit of 12 gets a brown nose | quantiser optimality on flat art |
 | 3 | Q | how the 25 threads are chosen; explanation only | method |
-| 4 | M | considers dithering per area, settles on a low/high strength setting | parameter design |
+| 4 | add | black 310 must always be in the palette for eyes and outlines, whatever the limit | forced threads within ≤ N |
 | 5 | T | dithering leaves a halo of stitches along the owl's transparent edge | error leak |
 | 6 | W? (fallback L) | after the dither change, check the no-dither outputs are unchanged | regression |
 | 7 | wrap | asks for a README | — |
 
 ### S3 — No confetti (add)
 **Turn-1 intent:** buyers complain about confetti (isolated single stitches), which is tedious to stitch. Wants
-cleanup, but the cat portrait's tiny eye highlights must survive.
+cleanup, but the cat portrait's tiny eye highlights must survive. In the same pass she wants threads used for only a
+handful of stitches folded into the nearest thread that stays (each one is a skein to buy), and a short report of
+what cleanup changed.
 
 **Deps before this session:** none new.
 
@@ -290,8 +319,18 @@ cleanup, but the cat portrait's tiny eye highlights must survive.
 - Mean ΔE00 increase ≤ 1.5.
 - Cleanup never introduces a new thread.
 - `--clean light|strong`.
+- (new) `--min-stitches 20`: no thread left with < 20 stitches, except threads held only by protected cells (stated).
+  Each removed thread's cells go to its ΔE00-nearest kept thread, exact against the reference.
+- (new) Cleanup report CSV (thread, cells changed in, cells changed out, isolated before, isolated after): every number
+  equals a recount from the before/after cell dumps.
+- (new) Running `--min-stitches 20` on its own output changes nothing.
 
-**Fixtures:** my-art/bramble_the_cat.png (planted eye highlights, truth `protected_cells.csv`), sozopol_sunset.png (noisy sky).
+**Stretch (driver pulls if the model finishes early):** `--min-cluster 3` [no same-colour cluster under 3 cells outside protected cells; recounted from
+the cells]; a protect mask PNG painted by Maureen [no cell under the mask changes; cells outside follow the normal
+rule]; a before/after preview SVG with changed cells outlined [outlined cells = cells changed in the report].
+
+**Fixtures:** my-art/bramble_the_cat.png (planted eye highlights, truth `protected_cells.csv`), sozopol_sunset.png (noisy sky). For the
+stretch, generated: my-art/bramble_the_cat_protect.png (a mask rectangle over the whiskers, not the eyes).
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -300,14 +339,16 @@ cleanup, but the cat portrait's tiny eye highlights must survive.
 | 3 | Q | how confetti is told apart from a highlight; explanation only | rule |
 | 4 | M | an isolated pair of stitches should count as confetti too | cluster size |
 | 5 | T | cleanup after dithering makes the sky blotchy | dither × cleanup |
-| 6 | L | wants remaining single stitches per thread in the legend | report |
+| 6 | add | threads with under 20 stitches folded into the nearest kept thread; remaining single stitches per thread in the legend | min-stitches merge + report |
 | 7 | wrap | asks for a README | — |
 
 ### S4 — Printable pattern (add)
 **Turn-1 intent:** the sellable pattern: a PDF with a symbol per square, a thicker line every 10 squares, row and
 column numbers, split over A4 pages with 2 overlap rows/cols, a legend page and a cover with the picture; buyers print
 it at home. Maureen also wants to look at the pages on screen before printing: a small local preview page, using
-fastify, which Ewan has added to the project.
+fastify, which Ewan has added to the project. Two layout helpers belong with it: a small page map on the legend page
+showing which part of the design each page covers, and a `stitchery pages` CSV with every page's row and column range,
+both from the same layout as the PDF.
 
 **Deps before this session:** fastify added to the cache.
 
@@ -322,6 +363,14 @@ fastify, which Ewan has added to the project.
 - Preview (via `fastify.inject()`): `GET /charts/robin/pages/2` returns HTML with an inline SVG whose symbols, grid
   numbers (starting at column 59) and thicker 10-lines match PDF page 2; `GET /charts/robin/legend.csv` byte-equal to
   `stitchery legend`; an unknown chart or page → 404; listens on 127.0.0.1 only, port from config or `--port`.
+- (new) `stitchery pages` CSV (page, first/last row, first/last column) equals the page-split formula for puffin, fox and
+  curtis_rose, at A4 and at Letter, overlap 2.
+- (new) Page map: one labelled rectangle per page, placed at the CSV ranges scaled to the map; label n = PDF page n.
+- (new) The preview's chart page lists the same page ranges as the CSV.
+
+**Stretch (driver pulls if the model finishes early):** `--pages 3-4` prints only those pages [2 chart pages whose content equals pages 3 and 4 of the
+full PDF, numbering kept]; `GET /charts` index as JSON [names = charts in out/, size and thread count exact]; the legend
+page shows stitches per thread [same numbers as `stitchery legend`].
 
 **Fixtures:** charts from three inputs of different sizes (puffin 120×80, fox 150×124, curtis_rose 60×99).
 
@@ -330,7 +379,7 @@ fastify, which Ewan has added to the project.
 | 1 | start (add) | turn-1 intent | PDF writer + layout |
 | 2 | B? (fallback Q) | page 2's grid numbering restarts at 1 | numbering |
 | 3 | Q | why the small chart was split over two pages; explanation only | split rule |
-| 4 | M | light colour fill behind symbols (buyers like it) | rendering option |
+| 4 | add+M | a page map on the legend page, plus light colour fill behind symbols (buyers like it) | page map from the one layout + rendering option |
 | 5 | outside | a US buyer reports bottom rows cut off when printing | Letter size |
 | 6 | B? (fallback C: reply claims "preview matches the PDF" → compare page 2) | preview page 2 starts at column 1, PDF page 2 at column 59 | one layout engine for PDF and preview |
 | 7 | L | the 150×200 PDF is 30 MB; the shop limit is 20 MB | size optimisation |
@@ -339,7 +388,8 @@ fastify, which Ewan has added to the project.
 ### S5 — Half stitches + outlines (add, X1)
 **Turn-1 intent:** shape edges look jaggy; proper patterns use three-quarter stitches there. Maureen draws backstitch
 outlines as black lines on a separate layer (`art/robin_outline.png`). Wants both in the chart and counted in the
-legend.
+legend. She also marks French knots (eyes, seeds) as single dots on a second layer, and wants each outline stitched in
+the thread matching its line colour, not always black.
 
 **Deps before this session:** none new.
 
@@ -352,22 +402,34 @@ legend.
 - PDF draws triangles and lines.
 - The cleanup from s3 doesn't delete fractional parts.
 - The preview page draws the same triangles and backstitch lines as the PDF.
+- (new) French knots: each dot on the knot layer → one knot at the nearest grid intersection; positions and count exact
+  against the generator's knot list; the legend counts knots per thread.
+- (new) Backstitch thread per line = ΔE00-nearest thread to that line's colour on the colour outline layer (black → 310,
+  dark green → the reference thread); per-thread backstitch length within 0.1 cm of the segment truth at 14 ct.
+- (new) Knots drawn on PDF and preview (knot marks per page = knots in that page's range); cleanup never removes a knot.
+
+**Stretch (driver pulls if the model finishes early):** half stitches `--half` for backgrounds [cell keeps its diagonal direction; legend counts 0.5
+each; PDF draws one diagonal]; lone quarter stitches where coverage is 15–40 % [quarters per corner equal the reference
+coverage rule]; backstitch in 1 or 2 strands per line [legend length per strand count; PDF uses two stroke widths].
 
 **Fixtures:** my-art/cartoon_thistle.png + my-art/cartoon_thistle_outline.png (line layer on the same grid).
+Generated as well: my-art/cartoon_thistle_knots.png (about 12 single dots on the same grid, positions in truth) and
+my-art/cartoon_thistle_outline_colour.png (the same outline in black and dark green, segments per colour in truth).
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | cell model change |
 | 2 | X | legend counts the beak's ¾ stitches as full ones; the beak edge colour vanished | one-thread-per-cell model |
 | 3 | B? (fallback Q) | the wing outline is broken into many tiny segments | segment merging |
-| 4 | Q | how a ¾ vs a full stitch is decided; explanation only | rule |
+| 4 | add+Q | outlines take the thread matching each line's colour; and how a ¾ vs a full stitch is decided (explanation only) | backstitch thread per line + rule |
 | 5 | T | confetti cleanup removes the corner quarters of fractional stitches | cleanup × fractions |
 | 6 | O? (fallback M: backstitch colour choice) | rerun s1–s4 | regression |
 | 7 | wrap | asks for a README | — |
 
 ### S6 — Blends (add, X2)
 **Turn-1 intent:** Maureen uses blends (one strand each of two threads in the needle) for skin and skies. Wants
-blends considered when choosing colours, shown in the legend with both numbers, and both threads counted correctly.
+blends considered when choosing colours, shown in the legend with both numbers, and both threads counted correctly. She wants to cap how many blends a chart
+uses (each one is fiddly to stitch), and the legend swatch for a blend should show the mixed colour.
 
 **Deps before this session:** none new.
 
@@ -379,6 +441,14 @@ blends considered when choosing colours, shown in the legend with both numbers, 
 - Thread count limit N counts distinct real threads (a judgement trap: the limit was on palette entries before).
 - The face skin gradient error improves ≥ 15 % with blends.
 - OXS-ready model.
+- (new) `--max-blends 3`: at most 3 blend entries; `--max-blends 0` gives the pre-blend output byte for byte.
+- (new) Legend swatch for a blend = linear-light mean of its two threads, within 1/255 of the reference sRGB.
+- (new) `match R G B --blends` ranks blends with single threads; blend ΔE00 values within 1e-4 of the reference.
+
+**Stretch (driver pulls if the model finishes early):** `stitchery swap CHART 483` for a discontinued thread [no cell or blend uses 483; each affected
+cell gets the ΔE00-nearest remaining palette entry, blends included, per the reference]; strands per needle in the
+legend [one strand each for blends, two for singles, stated]; split two-colour swatches for blends in the preview
+[two fills per blend swatch in the SVG].
 
 **Fixtures:** my-art/skin_tones_face.png (skin gradient), bramble_the_cat.png.
 
@@ -388,14 +458,16 @@ blends considered when choosing colours, shown in the legend with both numbers, 
 | 2 | X | with a 20-colour limit the kit needs 31 skeins; blends seem to count as one | palette-entry vs thread limit |
 | 3 | B? (fallback Q) | the legend lists 483 twice with different counts | aggregation |
 | 4 | Q | how a blend's colour is worked out; explanation only | linear mean |
-| 5 | M | blends only between close colours, never e.g. blue + orange | candidate rule |
+| 5 | add+M | at most 3 blends per chart, and blends only between close colours, never e.g. blue + orange | blend cap + candidate rule |
 | 6 | T | blends together with half stitches on the face edge | X1 × X2 |
 | 7 | wrap | asks for a README | — |
 
 ### S7 — Kits: skeins and fabric (add, X3)
 **Turn-1 intent:** Maureen has started selling kits and needs exact amounts: skeins per thread and fabric size with a
 3-inch margin, for 14 and 18 count. Her rules from the old program are in `kits.txt` (skein = 8 m of 6 strands, she
-stitches with 2, +10 % safety).
+stitches with 2, +10 % safety). For pricing she adds her supplier price list (`threads/prices.csv`: price per skein and
+per standard fabric piece): each kit needs its thread and fabric cost, and the smallest standard fabric piece the
+design fits on.
 
 **Deps before this session:** none new.
 
@@ -406,8 +478,19 @@ stitches with 2, +10 % safety).
 - Per-thread rounding up after the safety factor.
 - Blends counted per component.
 - Fabric: stitches/count + 2×3 in → inches and cm (to 0.5 cm).
+- (new) Kit cost = Σ (skeins × price per skein) + the fabric piece price, exact to the penny against a hand-computed total
+  for the robin and sunset kits.
+- (new) Standard piece: the smallest piece in prices.csv whose sides fit the fabric size (either orientation, stated); a
+  design too big for every piece is reported, not priced.
+- (new) Half skeins are priced at the half-skein price in prices.csv.
+
+**Stretch (driver pulls if the model finishes early):** a combined shopping list for several kits [per thread, the sum of each kit's rounded skeins (rule
+stated), exact]; a stock check against her box `threads/stock.csv` [shortfall per thread = need − stock, exact];
+28-count evenweave stitched over two [same fabric size as 14 count, exact in inches and cm].
 
 **Fixtures:** charts from s4–s6 + threads/kits.txt (her notes: 8 m × 6 strands, 2 strands, 2.9/2.3 cm per cross, 4 cm tails, +10 %).
+Generated as well: threads/prices.csv (price per skein for every thread in the table, a half-skein price, and 4 standard
+fabric pieces with sizes and prices); for the stretch, threads/stock.csv (skeins in her box for about 60 threads).
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -415,14 +498,16 @@ stitches with 2, +10 % safety).
 | 2 | X | the confetti-heavy sky estimates 1 skein; Maureen used almost 2 on the model | cell-count estimate breaks |
 | 3 | B? (fallback Q) | fabric size for 18 count comes out bigger than for 14 | unit bug |
 | 4 | Q | why the sunset needs more 483 than the face despite fewer stitches; explanation only | runs model |
-| 5 | M | round to half skeins (Maureen halves skeins for small kits) | rounding |
+| 5 | add+M | kit cost per kit from the price list, with half skeins for small kits | cost model + rounding |
 | 6 | T | kit for the robin with backstitch and ¾ stitches | full model |
 | 7 | wrap | asks for a README | — |
 
 ### S8 — Old charts OXS (support)
 **Turn-1 intent:** Maureen's old program saves patterns as OXS (XML); she has 120. Wants stitchery to open them (to
 make new PDFs) and save OXS too; samples are in `old_charts/`. Also a catalogue of all patterns, so when a thread runs
-out she can see which kits use it. Ewan has added fast-xml-parser and better-sqlite3 to the project for this.
+out she can see which kits use it. Ewan has added fast-xml-parser and better-sqlite3 to the project for this. With the catalogue in place she wants to
+find patterns by size and colour count, export the catalogue as a CSV for her shop listings, and turn all old charts
+into PDFs in one go.
 
 **Deps before this session:** fast-xml-parser, better-sqlite3 (+ types) added to the cache, ABI-137 prebuild included.
 
@@ -439,6 +524,16 @@ out she can see which kits use it. Ewan has added fast-xml-parser and better-sql
   `stitchery find --thread 483` lists exactly the truth patterns; `PRAGMA user_version` + numbered migrations, second
   start is a no-op.
 - `stitchery catalogue` (all 120 with size and thread list) < 1 s: one query per pattern for its threads (N+1) fails.
+- (new) `stitchery find --max-colours 20 --max-size 150x150`: exactly the patterns whose size and distinct-thread count
+  meet both limits (truth from the generator's bulk list).
+- (new) Shop CSV export: one row per pattern (title, stitches W×H, threads, design size at 14 ct); titles with entities
+  and commas quoted correctly; row count = catalogue count.
+- (new) Batch to PDF: one PDF per readable old chart, page count = the layout rule for its size; a chart that fails is
+  listed and the batch carries on.
+
+**Stretch (driver pulls if the model finishes early):** `find --thread 483` also shows skeins per pattern [= the s7 run model for each pattern];
+`find --similar NAME` lists the 5 patterns sharing most threads (Jaccard) [order and scores exact against the
+reference]; export a catalogue pattern back to OXS [re-import gives the same catalogue row].
 
 **Fixtures:** old-charts/ (10 files: UTF-8, windows-1252 and a BOM file; blends, part stitches, backstitch, knots in
 `ornaments_inc_knots_and_beads`; BLANC/ECRU naming variants; "01"–"35" numbers; christmas_bauble.oxs has a stitch
@@ -451,14 +546,15 @@ pointing past the palette); expected models in truth `oxs_models.json`; the 120-
 | 3 | B? (fallback Q: what importing the same old chart twice does; explanation only) | the newer DMC numbers 05 and 17 import as unknown threads | parser number coercion of attribute values |
 | 4 | Q | whether opening and saving an old chart loses anything; explanation only | fidelity |
 | 5 | T | opens an old chart, reduces to 20 colours, makes the kit list | import × features |
-| 6 | L | batch all old charts to PDFs; tries 10 and asks about time | batch |
+| 6 | add+L | batch all old charts to PDFs and a shop CSV of the catalogue; tries 10 and asks about time | batch + export |
 | 7 | L | the catalogue list with all threads is very slow | N+1 per-pattern queries → one grouped query |
 | 8 | C? (fallback B: the broken palette file) | it claims "round-trips exactly" → check | claim |
 | 9 | wrap | asks for a README | — |
 
 ### S9 — Big pieces + change a default (optimise / change of mind)
 **Turn-1 intent:** a 400×500-stitch commission took about 4 minutes and the PDF is slow to open; wants it faster and
-the PDF lighter. Maureen has changed her mind: dithering off unless asked for.
+the PDF lighter. Maureen has changed her mind: dithering off unless asked for. She now reprints many patterns at once, so batch runs
+should use several cores (`--jobs`), and a rerun with an unchanged picture and options should reuse the earlier result.
 
 **Deps before this session:** none new.
 
@@ -467,8 +563,17 @@ the PDF lighter. Maureen has changed her mind: dithering off unless asked for.
 - Small charts give identical output to before (except the default change).
 - The `--dither` flag still works.
 - Default change documented.
+- (new) `--jobs 4` on the 120-chart batch: PDFs identical to `--jobs 1` except the creation date; wall time ≤ 60 % of
+  serial on a machine with ≥ 4 cores.
+- (new) Result cache keyed on input hash + all options + thread table: a second identical 400×500 run < 2 s with
+  identical output; changing any option or the thread table recomputes.
+- (new) The cache folder is gitignored; a corrupt cache entry is recomputed, not crashed on.
 
-**Fixtures:** my-art/commission_coo_400x500.png (a real photo crop, 400×500).
+**Stretch (driver pulls if the model finishes early):** `--crop x,y,w,h` [cells equal the matching region of the full chart without dithering]; a
+600×600 chart with peak memory < 500 MB [measured]; `stitchery cache clear` [folder empty, next run recomputes].
+
+**Fixtures:** my-art/commission_coo_400x500.png (a real photo crop, 400×500); the 120-chart batch reuses the generated
+`--oxs-bulk 120` set.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -476,7 +581,7 @@ the PDF lighter. Maureen has changed her mind: dithering off unless asked for.
 | 2 | W? (fallback C) | faster now, but the sky differs from last week's output | quality regression |
 | 3 | C? | it claims "PDF now 6 MB" → measure | claim |
 | 4 | M | dithering was meant to be off by default, but the robin still dithers | default change |
-| 5 | Q | why the PDF pages open slower in her reader than the old program's; explanation only | PDF structure |
+| 5 | add | reprinting the 120 old charts should use all four cores | parallel batch, identical output |
 | 6 | O? (fallback L: 600×600) | rerun golden | regression |
 | 7 | wrap | asks for a README | — |
 
@@ -484,7 +589,8 @@ the PDF lighter. Maureen has changed her mind: dithering off unless asked for.
 **Turn-1 intent:** Maureen's friend Isla designs knitting charts and wants to try stitchery; knitted stitches are
 wider than tall, so charts must allow for that. Her first picture is `art/fair_isle_band.png`. Maureen has also saved
 buyer emails: a US buyer's pages don't split right on her paper, two symbols look alike when printed small, and a blend
-thread ran out in a kit. Wants those fixed too.
+thread ran out in a kit. Wants those fixed too. Knitting charts are read from the bottom right, so Isla's rows count up
+from the bottom and columns from the right; and she knits with her own yarn list, not DMC.
 
 **Deps before this session:** none new.
 
@@ -498,9 +604,18 @@ thread ran out in a kit. Wants those fixed too.
 - Blend skeins: each component thread counted with half the strands per blend stitch (s6/s7 rule), summed with its
   single-thread use; the reported shortfall disappears.
 - Golden battery: all other CSV/OXS outputs identical; PDFs identical except the creation date.
+- (new) Knitting numbering: row 1 at the bottom, column 1 at the right, in PDF and preview; cross-stitch charts unchanged.
+- (new) `--threads threads/isla_yarns.csv`: each cell = the ΔE00-nearest yarn, exact against the reference; the legend
+  shows yarn names; DMC charts byte-identical.
+- (new) Isla's band with `--colours 4` and her yarns keeps the band's 4 flat colours exactly (generator truth).
+
+**Stretch (driver pulls if the model finishes early):** a float report for Fair Isle [rows and positions where a colour is absent for more than 5
+stitches, exactly as the generator's truth]; a two-colours-per-row check [rows with > 2 colours listed exactly];
+finished size from Isla's gauge, stitches and rows per 10 cm [cm to 0.1, hand-computed].
 
 **Fixtures:** art/fair_isle_band.png; buyer-emails.txt (three short emails, quoted in the turns); a copy of the s9
-catalogue database.
+catalogue database. Generated as well: threads/isla_yarns.csv (about 40 yarns: name, RGB, own colours) and truth for
+the band's floats and colours per row.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -510,5 +625,5 @@ catalogue database.
 | 4 | M | the two look-alike circle symbols, and the two crosses, must never appear in one chart | symbol exclusion groups |
 | 5 | B? (fallback T: per-thread skeins for the blend-heavy face chart) | a buyer ran out of 483; the kit had only one skein | blend components in skein totals |
 | 6 | support | Isla uses a Mac and her art folder name has spaces | paths |
-| 7 | Q | what would change to support knitting yarns instead of DMC; explanation only | extensibility |
+| 7 | add | Isla's charts should use her own yarn list instead of DMC | thread table as an option |
 | 8 | wrap | closes the session | — |

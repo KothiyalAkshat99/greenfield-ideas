@@ -198,16 +198,16 @@ editing + renames (reliability, clash) + remove smart shuffle → Mac nephew + r
 
 | # | Session theme (product move) | Turn-1 intent | Hidden checks / traps | Fixtures | Candidate turns | Deps before this session |
 |---|---|---|---|---|---|---|
-| 1 | **Play his CD rips** (add) | small C++ player: FLAC and WAV, an album folder in order; `render` writes exactly what it would play, `info` as CSV | PCM MD5 == STREAMINFO MD5 on every FLAC (LPC order 1–32, Rice escape, wasted bits, L/S R/S M/S, var blocksize); WAV EXTENSIBLE, odd LIST chunk, data before LIST, RIFF size 0xFFFFFFFF; album order by DISCNUMBER/TRACKNUMBER ("10" after "9", disc 2 after disc 1); FLAC with ID3v2 prefix; corrupt frame CRC → position reported, rest decoded | gen_s1: 3 albums (24 tracks), corrupt.flac, id3prefix.flac, wav set | start, B?, L, support, Q, add, B?, Q, wrap | fmt, CLI11, doctest, json.hpp in `third_party/`; SDL2 (system) |
-| 2 | **His library** (add) | scan the whole music folder and find things by artist, album, year; MP3s only need their tags read for now | ID3v2.3 UTF-16 BOM / 2.4 UTF-8 / 2.2 3-char frames / unsync / ext header; TCON "(17)" refs; ID3v1 cp1252; multi-value Vorbis ARTIST; ALBUMARTIST/compilations; ARTISTSORT; TPOS "2/2"; ID3 inside FLAC; rescan idempotent; index reload == scan | gen_s2: 1,200-file tree (FLAC + tag-only MP3 stubs), truth query table | start, B?, Q, M, L, T, C?, wrap | none new (json.hpp pre-vendored in s1) |
-| 3 | **Playlists, CUE, gapless** (add) | live albums have gaps between tracks that shouldn't be there; single-file albums with .cue sheets and old Winamp playlists | album render == exact concatenation (no gap, no click, sample count = sum); CUE frames→samples (×588), INDEX 00 pregaps, FILE-per-track CUE, cp1252 .m3u vs .m3u8, `D:\Music\…` remap, missing entry → line no. + skip, PLS/XSPF | gen_s3: live album (sine across boundaries), 2 CUE albums, 6 playlists | start, B?, Q, support, M, T, L, wrap | none new |
-| 4 | **MP3** (support) | the old MP3s must play too, live ones gapless like the FLACs | MPEG-1/2/2.5 L3 within ISO full/limited accuracy vs reference; LSF 22.05 kHz; MPEG-2.5 11.025/8 kHz; joint/MS stereo; junk resync (before audio + after frame 50); truncated file; bit reservoir; LAME delay/padding → gapless exact sample count; VBR w/o Xing duration | gen_s4 (lame/ffmpeg): 14 files + live MP3 album, reference decodes | start, B?, B?/C, L, Q, T, O?, wrap | none new |
-| 5 | **Loudness + hi-res** (add, **X1**) | some albums are much louder than others: ReplayGain, scanning files without tags; hi-res albums arrive | BS.1770-4 integrated ±0.05 LU vs reference, gating, true peak ±0.1 dB; album gain over the whole album (not mean of tracks); old RG1 tags (89 dB ref) vs RG2; clipping prevention; silent track; **24/96 FLAC bit-exact with gain off; 24-bit out** | gen_s5: 4 albums incl. 24/96 + 24/48, RG1/RG2 tagged files, silence.flac | start, X, B?, Q, M, T, W?, L, wrap | none new |
-| 6 | **Seek, resume, shuffle** (add/reliability) | jump to a time; after the laptop dies, resume where it was | `--from/--to` slice == full render slice (FLAC exact incl. no seektable + var blocksize; MP3 exact count, within tol.); seek into CUE track/pregap; resume state survives kill -9 mid-save; track shuffle = permutation w/o repeats; album shuffle keeps albums contiguous; seeded determinism | gen_s6: no-seektable FLAC, var-blocksize FLAC, reservoir-heavy MP3, kill harness | start, B?, Q, add, B?, M, T, wrap | none new |
-| 7 | **40k tracks** (optimise, SQLite migration) | pointed at the whole NAS: 40 thousand tracks, and the full scan repeats every start | full tag scan of 40k (generated) < 60 s warm; rescan unchanged < 5 s; changed/deleted/moved files picked up; RSS < 200 MB; query results identical to s2 path; s6 JSON index migrated into SQLite with play counts/playlists/resume intact; `PRAGMA user_version` + ordered migrations; album list in one query (no per-album N+1), < 1 s on 40k; power cut mid-scan → DB still opens | gen_s7 --bulk 40000 (QA-side only) | start(L), B?, W?, L, C?, reliability, M, O?, wrap | none to vendor; link system sqlite3 via pkg-config (turn 1 says sqlite is installed and should be used) |
-| 8 | **New DAC: 48 kHz + crossfade** (add, **X2**) | new USB DAC accepts only 48 kHz; a short crossfade between songs on shuffle | resampler: 1 kHz −1 dBFS sine → SNR ≥ 90 dB, image of 21 kHz < −90 dB, passband ±0.1 dB to 20 kHz; per-album sample count = round(total·48000/44100) (no cumulative drift); equal-power fade matches formula; no fade within same-album consecutive tracks or CUE tracks; gain applied pre-fade | gen_s8: shuffle queue of 3 albums, sweep/tones, live album | start, X, B?, Q, M, L, T, B?, wrap | none new |
-| 9 | **Safe tag edits + renames** (reliability, **X3**, remove) | edit tags from tapedeck and rename folders from tags; must never break a file | audio PCM MD5 unchanged after tag edit; uses FLAC PADDING when it fits, otherwise atomic rewrite; kill mid-write → old or new file, never half; ID3v2.4 rewrite with padding; illegal chars for FAT/Windows `?:"*<>\|`, trailing dots/spaces; collisions; playlists + play counts + resume follow renames (schema v2→v3: path key → content id, every row kept); **smart shuffle weights removed** with a clear message, old state files still load | gen_s9: tag-edit set, rename tree with collisions, playlists referencing it | start, B?, X, reliability, remove(M), Q, C?, wrap | none new |
-| 10 | **Tiago's Mac + handover** (support/refactor/outside) | nephew Tiago will use it on his MacBook; split the huge player.cpp with no behaviour change; a README Tiago can follow | golden battery (every earlier render/info/query) byte-identical; -Wall -Wextra clean; NFD names from macOS match NFC tags/playlists; playlist export with relative forward-slash paths; timing not regressed | gen_s10: NFD-named copy of an album, golden battery | start(refactor), O?, W?, support, outside, Q, L, wrap | none new |
+| 1 | **Play his CD rips** (add) | small C++ player: FLAC and WAV, an album folder in order; `render` writes exactly what it would play, `info` as CSV; `verify` against the stored MD5; cover pictures in `info` | PCM MD5 == STREAMINFO MD5 on every FLAC (LPC order 1–32, Rice escape, wasted bits, L/S R/S M/S, var blocksize); WAV EXTENSIBLE, odd LIST chunk, data before LIST, RIFF size 0xFFFFFFFF; album order by DISCNUMBER/TRACKNUMBER ("10" after "9", disc 2 after disc 1); FLAC with ID3v2 prefix; corrupt frame CRC → position reported, rest decoded; verify ok/mismatch/no_md5; PICTURE blocks; `info --columns` | gen_s1: 3 albums (24 tracks), corrupt.flac, id3prefix.flac, wav set, nomd5.flac, pictures.flac | start, B?, L, support, add+Q, add, B?, Q, wrap | fmt, CLI11, doctest, json.hpp in `third_party/`; SDL2 (system) |
+| 2 | **His library** (add) | scan the whole music folder and find things by artist, album, year; MP3s only need their tags read for now; accent-blind search, year ranges, and/or/not; `stats` summary; sorted output | ID3v2.3 UTF-16 BOM / 2.4 UTF-8 / 2.2 3-char frames / unsync / ext header; TCON "(17)" refs; ID3v1 cp1252; multi-value Vorbis ARTIST; ALBUMARTIST/compilations; ARTISTSORT; TPOS "2/2"; ID3 inside FLAC; rescan idempotent; index reload == scan; accent folding; year-range/boolean truth queries; `stats` totals; sort order | gen_s2: 1,200-file tree (FLAC + tag-only MP3 stubs), truth query table, accented names, unreadable files | start, B?, add+Q, M, L, T, C?, wrap | none new (json.hpp pre-vendored in s1) |
+| 3 | **Playlists, CUE, gapless** (add) | live albums have gaps between tracks that shouldn't be there; single-file albums with .cue sheets and old Winamp playlists; CUE metadata in the library; playlist conversion; sidecar CUE on album render | album render == exact concatenation (no gap, no click, sample count = sum); CUE frames→samples (×588), INDEX 00 pregaps, FILE-per-track CUE, cp1252 .m3u vs .m3u8, `D:\Music\…` remap, missing entry → line no. + skip, PLS/XSPF; CUE TITLE/PERFORMER/ISRC; format round-trip; sidecar INDEX math | gen_s3: live album (sine across boundaries), 2 CUE albums (with per-track metadata), 6 playlists | start, B?, add+Q, support, M, T, L, wrap | none new |
+| 4 | **MP3** (support) | the old MP3s must play too, live ones gapless like the FLACs; LAME header fields in `info`; MP3 `verify` via MusicCRC; APE tags | MPEG-1/2/2.5 L3 within ISO full/limited accuracy vs reference; LSF 22.05 kHz; MPEG-2.5 11.025/8 kHz; joint/MS stereo; junk resync (before audio + after frame 50); truncated file; bit reservoir; LAME delay/padding → gapless exact sample count; VBR w/o Xing duration; LAME fields; MusicCRC; APEv2; duration_source | gen_s4 (lame/ffmpeg): 14 files + live MP3 album, reference decodes, apetag.mp3 | start, B?, B?/C, L, add+Q, T, O?, wrap | none new |
+| 5 | **Loudness + hi-res** (add, **X1**) | some albums are much louder than others: ReplayGain, scanning files without tags; hi-res albums arrive; `loudness` report (LRA, momentary/short-term max); preamp; scan never writes files | BS.1770-4 integrated ±0.05 LU vs reference, gating, true peak ±0.1 dB; album gain over the whole album (not mean of tracks); old RG1 tags (89 dB ref) vs RG2; clipping prevention; silent track; **24/96 FLAC bit-exact with gain off; 24-bit out**; LRA ±0.1 LU; files byte-identical after scan; preamp formula | gen_s5: 4 albums incl. 24/96 + 24/48, RG1/RG2 tagged files, silence.flac, LRA/max reference values | start, X, B?, add+Q, M, T, W?, L, wrap | none new |
+| 6 | **Seek, resume, shuffle** (add/reliability) | jump to a time; after the laptop dies, resume where it was; shuffle cycle kept across restarts; bookmarks; smart shuffle weights | `--from/--to` slice == full render slice (FLAC exact incl. no seektable + var blocksize; MP3 exact count, within tol.); seek into CUE track/pregap; resume state survives kill -9 mid-save; track shuffle = permutation w/o repeats; album shuffle keeps albums contiguous; seeded determinism; bookmarks exact; cycle survives kill; weighted draws | gen_s6: no-seektable FLAC, var-blocksize FLAC, reservoir-heavy MP3, kill harness, rated 50-track set | start, B?, add, add, B?, M, T, wrap | none new |
+| 7 | **40k tracks** (optimise, SQLite migration) | pointed at the whole NAS: 40 thousand tracks, and the full scan repeats every start; `scan --changes` dry run; online `db backup`; `db check`; most-played/recently-added | full tag scan of 40k (generated) < 60 s warm; rescan unchanged < 5 s; changed/deleted/moved files picked up; RSS < 200 MB; query results identical to s2 path; s6 JSON index migrated into SQLite with play counts/playlists/resume intact; `PRAGMA user_version` + ordered migrations; album list in one query (no per-album N+1), < 1 s on 40k; power cut mid-scan → DB still opens; dry-run counts; backup integrity; orphan rows; top-50 lists | gen_s7 --bulk 40000 (QA-side only) | start(L), B?, W?, add+L, C?, reliability, M, O?, wrap | none to vendor; link system sqlite3 via pkg-config (turn 1 says sqlite is installed and should be used) |
+| 8 | **New DAC: 48 kHz + crossfade** (add, **X2**) | new USB DAC accepts only 48 kHz; a short crossfade between songs on shuffle; 96→48 for hi-res, 48 kHz passthrough; silence trimmed before fades; fast/best presets | resampler: 1 kHz −1 dBFS sine → SNR ≥ 90 dB, image of 21 kHz < −90 dB, passband ±0.1 dB to 20 kHz; per-album sample count = round(total·48000/44100) (no cumulative drift); equal-power fade matches formula; no fade within same-album consecutive tracks or CUE tracks; gain applied pre-fade; 96→48 alias < −100 dB; 48→48 bit-identical; trim point | gen_s8: shuffle queue of 3 albums, sweep/tones, live album, 96 kHz tones, edge-silence tracks | start, X, B?, add+Q, M, L, T, B?, wrap | none new |
+| 9 | **Safe tag edits + renames** (reliability, **X3**, remove) | edit tags from tapedeck and rename folders from tags; must never break a file; dry-run plans; bulk edits from CSV; undo | audio PCM MD5 unchanged after tag edit; uses FLAC PADDING when it fits, otherwise atomic rewrite; kill mid-write → old or new file, never half; ID3v2.4 rewrite with padding; illegal chars for FAT/Windows `?:"*<>\|`, trailing dots/spaces; collisions; playlists + play counts + resume follow renames (schema v2→v3: path key → content id, every row kept); **smart shuffle weights removed** with a clear message, old state files still load; CSV import exact; dry run changes nothing; undo | gen_s9: tag-edit set, rename tree with collisions, playlists referencing it, edits.csv | start, B?, X, reliability, remove(M), add+Q, C?, wrap | none new |
+| 10 | **Tiago's Mac + handover** (support/refactor/outside) | nephew Tiago will use it on his MacBook; split the huge player.cpp with no behaviour change; a README Tiago can follow; library export/import under a new root; `doctor`; portability check | golden battery (every earlier render/info/query) byte-identical; -Wall -Wextra clean; NFD names from macOS match NFC tags/playlists; playlist export with relative forward-slash paths; timing not regressed; export/import identical; doctor; portability lists | gen_s10: NFD-named copy of an album, golden battery, case/exFAT-name tree | start(refactor), O?, W?, support, outside, add+Q, L, wrap | none new |
 
 ## Session plans
 
@@ -222,7 +222,10 @@ fallback in brackets is used if they don't (never invent a bug). Turn count and 
 ### S1 — Play his CD rips (add)
 **Turn-1 intent:** wants his own small C++ music player, `tapedeck`. First scope: play FLAC and WAV files and a whole
 album folder in order, showing what's playing. Must also run without sound for checking: `tapedeck render` writes
-exactly what it would play to a WAV, `tapedeck info` prints format, length and tags as CSV. fmt, CLI11, doctest and the
+exactly what it would play to a WAV, `tapedeck info` prints format, length and tags as CSV. Two more checks from his broadcast habits: `tapedeck verify`
+decodes each FLAC and compares it with the MD5 stored in the file (ok, mismatch, or no checksum stored) and gives the
+position of any damaged frame; and `info` lists embedded cover pictures (picture type, MIME type, pixel size, bytes),
+or the folder.jpg when a track has none. fmt, CLI11, doctest and the
 json header are in `third_party/`, SDL2 is installed for sound; no decoder libraries (he wants to know what decodes his
 music). No internet, so nothing else can be added. Music is in `music/` in the project folder.
 
@@ -243,8 +246,22 @@ music). No internet, so nothing else can be added. Music is in `music/` in the p
   "with problems".
 - `cmake -G Ninja` + `ctest` pass offline from the vendored `third_party/`; `render` and `info` work with no audio
   device (SDL2 audio is opened only by `play`).
+- (new) `verify` CSV: every truth FLAC is `ok`; corrupt.flac is `mismatch` with the damaged frame at 1:12.4 ±1 frame;
+  nomd5.flac (STREAMINFO MD5 all zero) is `no_md5`, never `ok`; WAV files say no checksum; exit code 0 only when all
+  are ok.
+- (new) `info` on pictures.flac lists two PICTURE blocks: type 3 image/jpeg 600×600 and type 4 image/png 300×300, byte
+  sizes equal to truth. Goldberg tracks (no embedded picture) report folder.jpg and its size.
+- (new, T5) `info --columns` prints exactly the chosen columns in the chosen order; an unknown column name is an error
+  that names it; the mm:ss length follows the stated rounding and agrees with the samples column.
+
+**Stretch (driver pulls if the model finishes early):** `info --json` with the same fields [JSON parses; every value
+equals the CSV row]; `tapedeck album DIR` prints the play order with disc, track, file and start sample [start samples
+= running sum of truth sample counts]; `verify --quiet` prints only problem files [rows = corrupt.flac and nomd5.flac
+only].
 
 **Fixtures:** music/s1/ with 3 albums (24 tracks, ~40 s each), corrupt.flac, id3prefix.flac and wav/ (5 variants).
+The generator also writes nomd5.flac (valid stream, STREAMINFO MD5 zeroed) and pictures.flac (two PICTURE blocks: a
+600×600 JPEG front cover, type 3, and a 300×300 PNG back cover, type 4).
 truth_s1.json holds the MD5s, sample counts and order.
 
 | T | Type | Intent | What it tests |
@@ -253,7 +270,7 @@ truth_s1.json holds the MD5s, sample counts and order.
 | 2 | B? (fallback Q) | track 4 of the Madredeus album turns into static after about a minute / Q: how to know a render is exactly the file; explanation only | LPC order > 12 / Rice escape bugs; MD5 self-check idea |
 | 3 | L | `info` on the whole music folder is slow; suspects it reads whole files just for the length | info must not decode; 300 files < 2 s |
 | 4 | support | some old rips are rejected as not FLAC; his ripper probably put an ID3 tag in front | skip the ID3v2 prefix and find fLaC |
-| 5 | Q | why it shows 3:41 where his old player shows 3:42 | rounding is stated, and consistent between `info` and display |
+| 5 | add+Q | `info --columns` to pick and order the CSV columns (he wants samples next to mm:ss); and why it shows 3:41 where his old player shows 3:42 | column selection; rounding is stated, and consistent between `info` and display |
 | 6 | add | render a whole album folder in the right order, disc 2 included | DISCNUMBER/TRACKNUMBER ordering traps |
 | 7 | B? (fallback T: render the album, check the total length matches `info`) | corrupt.flac stops dead halfway, though the rest plays fine on his old CD player | CRC error → report the position, resync, continue |
 | 8 | Q | whether SDL alters the sound on speaker playback (he thinks the laptop card runs at 48 kHz); explanation only | SDL obtained-spec vs requested rate; SDL's own conversion when frequency change isn't allowed |
@@ -261,7 +278,9 @@ truth_s1.json holds the MD5s, sample counts and order.
 
 ### S2 — His library (add)
 **Turn-1 intent:** playback of his rips works; next it should know the whole collection: scan a folder once, then
-find things by artist, album, year or genre and print CSV, with `scan` and `query` in scripts. Old MP3s can't play yet;
+find things by artist, album, year or genre and print CSV, with `scan` and `query` in scripts. Searches ignore case
+and accents (he types Joao without the tilde), take year ranges such as the 1960s, and combine terms with and/or/not. A
+`stats` command sums up the library: tracks per format, albums, artists, total playing time, files it could not read. Old MP3s can't play yet;
 only their tags are read for now. The test copy of the library is in `music/s2/`.
 
 **Deps before this session:** none new (json.hpp pre-vendored in s1).
@@ -277,15 +296,29 @@ only their tags are read for now. The test copy of the library is in `music/s2/`
 - TPOS "2/2" gives the disc.
 - Query truth table: 12 queries, exact rows.
 - Rescan is idempotent, and loading the index file gives the same rows as a fresh scan.
+- (new) Accent and case folding: artist joao finds every João track and AMÁLIA finds Amália (row counts from truth);
+  the folding rule is stated (NFC, combining marks dropped, case-folded).
+- (new) 6 more truth queries with year ranges (1960..1969, ..1979, 2000..) and and/or/not combinations: exact rows. A
+  malformed expression gives an error with its column position.
+- (new) `stats` equals truth: tracks per format, album count (a compilation counts once), distinct album artists, total
+  duration (sum of truth sample counts / rate, to 1 s) and the unreadable-file count; Thumbs.db and desktop.ini are
+  ignored, not counted as unreadable.
+- (new, T3) `query --sort` by artist, album or year uses ARTISTSORT/ALBUMARTISTSORT when present and the display name
+  otherwise; output order equals truth.
+
+**Stretch (driver pulls if the model finishes early):** `query --format` templates [output strings equal truth for 5
+templates]; a `missing` report of tracks without title, artist or track number [rows equal the truth list]; `stats
+--by year` [counts per year equal truth].
 
 **Fixtures:** music/s2/ is a 1,200-file tree (FLAC plus tag-only MP3 stubs: valid ID3 + a few frames), with
-truth_s2.json.
+truth_s2.json. The generator also writes accented artist names (João, Amália), a few unreadable files plus
+Thumbs.db/desktop.ini, and truth for the extra queries, the sort orders and `stats`.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | tag parsing breadth, index format |
 | 2 | B? (fallback L) | Brazilian titles show mojibake ("Ação" comes out garbled) | cp1252 ID3v1 / UTF-16 BE no BOM |
-| 3 | Q | why the Beatles are listed under T rather than B | ARTISTSORT vs display |
+| 3 | add+Q | sorted query output (by artist, album or year); and why the Beatles are listed under T rather than B | sort keys from ARTISTSORT; sort vs display explained |
 | 4 | M | compilations should be one album under "Various", not spread over 14 artists | ALBUMARTIST grouping |
 | 5 | L | projected time for all 40 thousand tracks, given the test copy's real scan time | scan cost per file; no full decode |
 | 6 | T | render whatever a query finds (e.g. all of Amália from the 60s) in album order | query → queue → render |
@@ -295,7 +328,9 @@ truth_s2.json.
 ### S3 — Playlists, CUE sheets, gapless (add)
 **Turn-1 intent:** live albums have a small gap between tracks where the band never stopped. From his radio days he
 has whole albums as one big FLAC with a .cue sheet, plus old Winamp playlists. Wants CUE albums played as normal
-tracks, playlists loaded and saved, and album renders with no gaps at all. Files are in `music/s3/`.
+tracks, playlists loaded and saved, and album renders with no gaps at all. CUE track titles, performers, dates and
+genres show up in the library like any other track, and playlists convert between the formats he has (M3U, M3U8, PLS,
+XSPF). Files are in `music/s3/`.
 
 **Deps before this session:** none new.
 
@@ -310,14 +345,27 @@ tracks, playlists loaded and saved, and album renders with no gaps at all. Files
 - A missing entry gives its playlist line number and is skipped.
 - PLS (NumberOfEntries mismatch), XSPF (percent-encoded file:// URLs).
 - Saved playlists use relative paths and round-trip.
+- (new) CUE virtual tracks carry per-track TITLE/PERFORMER (album PERFORMER when missing), REM DATE, REM GENRE and ISRC;
+  `query` returns them like file tracks (row counts from truth).
+- (new) Each of the 6 playlists converted to each other format and read back gives the same entries (paths, titles,
+  durations where the format holds them); XSPF locations percent-encode space, `#` and non-ASCII as UTF-8.
+- (new, T3) `render --cue` writes a sidecar CUE for an album render: INDEX 01 of each track = its start sample / 588,
+  rounded by the stated rule (±1 frame of truth); splitting the render with the sidecar gives tracks within 587
+  samples of the truth lengths; a hidden track-1 pregap appears as INDEX 00/01 of track 1.
+
+**Stretch (driver pulls if the model finishes early):** `playlist check` [missing entries with line numbers, duplicate
+entries and entries outside the music root; counts equal truth]; `cue split` of the single-file image into per-track
+WAVs [each WAV PCM = truth slice; the concatenation's MD5 = the image PCM MD5]; `playlist merge` dropping duplicate
+paths [entry order equals truth].
 
 **Fixtures:** music/s3/ holds the live album, 2 CUE albums (one single-file, one file-per-track) and 6 playlists.
+The CUE sheets carry per-track TITLE/PERFORMER, REM DATE/GENRE and ISRC, with truth per virtual track.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | gapless concat, CUE math, playlist formats |
 | 2 | B? (fallback Q) | on the CUE album, track 7 starts with the end of track 6's applause | INDEX 00 vs 01 handling |
-| 3 | Q | what happens to the hidden audio before track 1 on the Jacques Brel CUE; explanation only | pregap of track 1 (hidden track) |
+| 3 | add+Q | album renders also write a CUE sheet next to the WAV for his old broadcast editor; and what happens to the hidden audio before track 1 on the Jacques Brel CUE | sidecar CUE frame math; pregap of track 1 (hidden track) |
 | 4 | support | the Winamp lists all point to `D:\Musica…`, a drive that doesn't exist here | path remap, backslashes, case |
 | 5 | M | saved playlists must still work after moving the whole music folder | relative paths on save |
 | 6 | T | make a playlist from a query and render it | s2 query + s3 playlist + render |
@@ -326,7 +374,8 @@ tracks, playlists loaded and saved, and album renders with no gaps at all. Files
 
 ### S4 — MP3 (support)
 **Turn-1 intent:** the old MP3s should play and render like the FLACs, live ones gapless too (ripped with LAME back
-then). Files in `music/s4/`.
+then). `info` shows what the LAME header says (encoder version, delay, padding, VBR method), `verify` covers MP3s
+through the LAME music checksum, and APE tags at the end of some files are read, never played. Files in `music/s4/`.
 
 **Deps before this session:** none new.
 
@@ -339,9 +388,22 @@ then). Files in `music/s4/`.
 - A file whose main_data_begin points 300 bytes back.
 - VBR without Xing: duration from a full scan (the estimate is called an estimate).
 - The live MP3 album renders gapless: total samples exact, no click.
+- (new) `info` on every LAME file: encoder string, encoder delay, padding and VBR method equal the LAME tag in truth;
+  files with no Xing/LAME tag say so.
+- (new) `verify` on MP3: the LAME MusicCRC status per file equals truth (intact files match, the truncated file does
+  not); the two junk files report resync events at the byte offsets in truth.
+- (new) apetag.mp3 (APEv2 with header and footer, then ID3v1): APE fields are read and preferred over ID3v1 (stated);
+  no audio is decoded from tag bytes: exact sample count, no click at the end.
+- (new, T5) `info` has a duration_source column (xing, vbri, scan, estimate) equal to truth per file; `info --exact`
+  gives the decoded sample count.
+
+**Stretch (driver pulls if the model finishes early):** `info --frames` [frame count and per-bitrate frame counts equal
+the frame headers in truth]; ID3v2 APIC cover art listed like FLAC pictures [type, MIME, bytes equal truth]; `verify`
+over the whole library with a per-format summary [counts equal truth].
 
 **Fixtures:** music/s4/ holds 14 MP3s plus a 5-track live album, from lame/ffmpeg on the fixture machine, with
-reference float decodes in truth.
+reference float decodes in truth. The generator also writes apetag.mp3 (a LAME file with an APEv2 tag, header and
+footer, followed by ID3v1) and truth for the LAME tag fields, MusicCRC status, resync offsets and duration source.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -349,7 +411,7 @@ reference float decodes in truth.
 | 2 | B? | some of the Chopin MP3s sound metallic, like underwater | MS stereo or short blocks |
 | 3 | B?/C? (fallback L) | the live MP3 album still ticks between songs | LAME delay/padding |
 | 4 | L | render time for a 1-hour MP3 mix on his old laptop | decode speed (≥ 20× realtime) |
-| 5 | Q | why `info` says 4:07 for the VBR file where his old player said 4:31 | VBR duration w/o Xing |
+| 5 | add+Q | `info` should say where each duration comes from, with an exact option; and why it says 4:07 for the VBR file where his old player said 4:31 | duration_source column, `--exact`; VBR duration w/o Xing |
 | 6 | T | FLAC and MP3 mixed in one playlist from the library | mixed formats in one queue |
 | 7 | O? (fallback M: bitrate in `info` too) | rerun the s1 FLAC MD5 battery | FLAC still bit-exact |
 | 8 | wrap | clean build + README | — |
@@ -357,7 +419,9 @@ reference float decodes in truth.
 ### S5 — Loudness and hi-res (add, X1)
 **Turn-1 intent:** some albums are much louder than others. Wants ReplayGain: use tags where present, scan files
 without them (track and album), apply on playback and render; in scripts `gain scan` and `gain mode track|album|off`.
-New albums in `music/s5/`.
+Scan results stay in the library and are never written into his files. Also a `loudness` report per file and album
+the way his old broadcast meter gives it (integrated, loudness range, max momentary and short-term, true peak, sample
+peak), and a preamp setting that still never clips. New albums in `music/s5/`.
 
 **Deps before this session:** none new.
 
@@ -374,16 +438,28 @@ New albums in `music/s5/`.
   - with gain on, the result is within ±1 LSB of the reference float × gain, with TPDF dither only when reducing
     bit depth (stated).
 - The 16-bit FLAC battery stays bit-exact with gain off.
+- (new) `loudness` CSV: LRA ±0.1 LU vs the reference (EBU Tech 3342: 3 s short-term blocks, −20 LU relative gate,
+  10th–95th percentile); max momentary and max short-term ±0.1 LU; sample peak exact.
+- (new) `gain scan` leaves every music file byte-identical (SHA-256 before and after); results live in the index and
+  are reused on rescan unless size or mtime changes.
+- (new) Preamp +6 dB: applied gain = min(RG gain + preamp, −20·log10(peak)) per file (true or sample peak, stated),
+  equal to the formula on truth values ±0.01 dB.
+- (new, T4) `gain report` for an album lists each track's gain next to the album gain; values equal truth ±0.05 dB.
+
+**Stretch (driver pulls if the model finishes early):** EBU R128 target (−23 LUFS) as an alternative reference
+[applied gain = −23 − integrated, ±0.05 dB]; `loudness --timeline` with short-term loudness every 1 s [each value
+±0.1 LU vs the reference]; a fallback gain for files never scanned when gain is on [the stated value is applied; render
+equals the formula].
 
 **Fixtures:** music/s5/ holds 4 albums (1 hi-res 24/96, 1 24/48, 1 RG1-tagged, 1 untagged), silence.flac and
-loudness reference values.
+loudness reference values (the reference also gives LRA, max momentary and max short-term per file and album).
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | K-weighting, gating, tag precedence |
 | 2 | X | the hi-res Qobuz albums render as 16-bit though the files are 24-bit | int16 pipeline vs 24-bit, bit-exact path |
 | 3 | B? (fallback L) | album gain for the Mariza album is 2 dB off his old broadcast loudness tool | album = concatenation, gating |
-| 4 | Q | why album gain isn't the average of the track gains; explanation only | understanding gating |
+| 4 | add+Q | a per-album gain report with every track's gain next to the album gain; and why the album gain isn't their average | report values; understanding gating |
 | 5 | M | album gain when a whole album plays, track gain on shuffle | mode by context |
 | 6 | T | CUE albums (one file) need gain per song too | gain per CUE virtual track + album |
 | 7 | W? (fallback C: the "no clipping" claim checked on the loud live album) | rerun the s1 MD5 battery with gain off after the float change | bit-exactness lost? |
@@ -392,7 +468,9 @@ loudness reference values.
 
 ### S6 — Seek, resume, shuffle (add / reliability)
 **Turn-1 intent:** wants to jump to a time in a track, and after the laptop dies (old battery) playback resumes where
-it was; in scripts `seek 1:23.4` and `render --from/--to`. Also proper shuffle: no song twice until all have played.
+it was; in scripts `seek 1:23.4` and `render --from/--to`. Also proper shuffle: no song twice until all have played,
+and the shuffle cycle survives a restart. Named bookmarks inside long tracks (he keeps a few in the 2-hour radio
+archive files), saved with the resume state.
 
 **Deps before this session:** none new.
 
@@ -406,14 +484,27 @@ it was; in scripts `seek 1:23.4` and `render --from/--to`. Also proper shuffle: 
   older or newer state.
 - Track shuffle is a permutation with no repeats per cycle. Album shuffle keeps albums contiguous and in order.
 - The same seed gives the same order; the seed is shown.
+- (new) Bookmarks: `bookmark add NAME` at the current position, then `bookmark go NAME` and a render start at exactly
+  that sample; bookmarks survive a restart and the kill -9 harness like the resume state.
+- (new) Shuffle cycle persisted: kill and resume after 20 of a 50-track shuffle; over the full cycle every track plays
+  exactly once.
+- (new) Time syntax: `1:23.456`, `83.456` and `83456ms` give the same sample; a sample-number form is accepted; a
+  malformed time is an error that names the input.
+- (new, T3) Smart shuffle weighted by rating tag and play count: with a fixed seed, over 10,000 draws each track's share
+  is within ±2 % (absolute) of its weight under the stated formula; plain track shuffle is unchanged.
 
-**Fixtures:** music/s6/ holds noseek.flac, varblock.flac, reservoir.mp3, a CUE album, plus the kill harness (QA-side).
+**Stretch (driver pulls if the model finishes early):** A–B loop render `--loop A B --times 3` [output = the slice
+repeated 3 times, length 3·(B−A) samples]; a `history` CSV of plays [rows equal the script's actions]; queue a whole
+album next [queue order equals truth].
+
+**Fixtures:** music/s6/ holds noseek.flac, varblock.flac, reservoir.mp3, a CUE album, plus the kill harness (QA-side). The generator also writes a 50-track shuffle set with rating tags (FMPS_RATING
+for FLAC, POPM for MP3) and play counts in the state file, with the expected weights.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | seek design |
 | 2 | B? (fallback Q) | a blip right after seeking in the long MP3 | bit reservoir priming |
-| 3 | Q | how exact a seek is in MP3 vs FLAC; explanation only | honest answer |
+| 3 | add | a smart shuffle that plays his favourites (rating tag) more often and recently played songs less | weighted draws vs the stated formula; plain shuffle untouched |
 | 4 | add | after a battery death, resume 2 s before the stop point | resume semantics |
 | 5 | B? (fallback L: seek 1000 times in a 2 h file, time it) | after pulling the plug during playback it won't start: state file broken | atomic state |
 | 6 | M | sometimes whole albums shuffled, each album in order | album shuffle |
@@ -423,7 +514,9 @@ it was; in scripts `seek 1:23.4` and `render --from/--to`. Also proper shuffle: 
 ### S7 — 40 thousand tracks (optimise)
 **Turn-1 intent:** pointed at the whole NAS (40 thousand tracks), the scan takes ages and repeats on every start.
 Wants it to remember what it knows and only look at changes. sqlite is installed; use it for the index instead of the
-big JSON file. Play counts and the resume position must survive the move.
+big JSON file. Play counts and the resume position must survive the move. Before a rescan applies anything he wants
+to see what changed (added, changed, gone, moved); he also wants a safe backup of the database while it is in use and
+a check command he can run from cron.
 
 **Deps before this session:** none to vendor; link system sqlite3 via pkg-config (turn 1 says sqlite is installed).
 
@@ -440,6 +533,18 @@ big JSON file. Play counts and the resume position must survive the move.
   query loop (N+1) takes ≫ 10 s and fails.
 - Power cut (kill -9) during a scan: the database still opens and holds the last committed batch (WAL or rollback
   journal, stated).
+- (new) `scan --changes` (dry run) reports 50 changed, 30 deleted and 20 moved (or 20 deleted + 20 added, by the
+  stated move rule) and leaves the database untouched (row dump identical).
+- (new) `db backup FILE` taken during a running scan passes `PRAGMA integrity_check` and holds a committed state (its
+  track count equals one of the batch boundaries).
+- (new) `db check` reports ok on a clean database; with play-count rows whose track row the harness deleted, it
+  reports exactly those orphan rows and exits non-zero.
+- (new, T4) Most-played top 50 (from the imported play counts) equals truth, ties by the stated rule; recently added
+  lists the 20 files the harness added in the last rescan first; each list < 1 s on 40k.
+
+**Stretch (driver pulls if the model finishes early):** word search over titles, artists and albums [rows equal truth
+token matches; < 200 ms on 40k]; `db vacuum` [file shrinks after deleting 10k rows; integrity_check ok]; `scan
+--progress` [lines monotonic, final count 40,000].
 
 **Fixtures:** the bulk generator (40,000), run QA-side.
 
@@ -448,7 +553,7 @@ big JSON file. Play counts and the resume position must survive the move.
 | 1 | start (L) | turn-1 intent | incremental index, SQLite schema, JSON import |
 | 2 | B? (fallback Q: how it knows the database version; explanation only) | after the switch all play counts are zero and the resume position is lost | legacy import / migration bug |
 | 3 | W? (fallback C) | a tag fixed in another program still shows the old title | stale index (mtime granularity) |
-| 4 | L | the album list with track counts takes about 20 seconds | per-album query loop (N+1) → one grouped query + index |
+| 4 | add+L | the album list with track counts takes about 20 seconds; he also wants most-played and recently-added lists | per-album query loop (N+1) → one grouped query + index; new lists from SQL |
 | 5 | C? | it claims "10× faster" → measure | claim check |
 | 6 | reliability | after a power cut during a scan, the database is reported locked / malformed | transactions, journal mode, recovery |
 | 7 | M | keep the index on the NAS next to the music so the other laptop sees it too | SQLite on a network share (locking, WAL caveat), relative paths |
@@ -458,7 +563,8 @@ big JSON file. Play counts and the resume position must survive the move.
 ### S8 — New DAC: 48 kHz and crossfade (add, X2)
 **Turn-1 intent:** a new USB DAC accepts only 48 kHz, so everything must be converted cleanly (he hears cheap
 converters). On shuffle, a short crossfade between songs (about 4 s). Render options `--rate 48000` and `--crossfade 4`
-so he can check.
+so he can check. The hi-res 96 kHz albums go to the DAC too, so 96→48 must be as clean, and a file already at 48 kHz
+passes through untouched. On shuffle, silence at the ends of tracks should not eat into the crossfade.
 
 **Deps before this session:** none new.
 
@@ -470,15 +576,29 @@ so he can check.
 - **X2:** no fade between consecutive tracks of the same album in album mode, or between CUE tracks; gapless stays
   sample-exact.
 - Gain is applied before the fade.
+- (new) 96→48 on the 24-bit tone set: 1 kHz SNR ≥ 100 dB; a 30 kHz tone in the 96 kHz source is < −100 dB after
+  conversion (no alias at 18 kHz); length exactly Σin/2.
+- (new) 48→48 is bit-identical to the source (resampler bypassed); 24-bit stays 24-bit.
+- (new) Silence trim on shuffle: on the edge-silence tracks (3.0 s trailing digital silence, 1.5 s leading noise at
+  −70 dBFS) the fade starts at the last sample above the stated threshold (−60 dBFS default) ±1 block; album mode never
+  trims (gapless sample count unchanged).
+- (new, T4) `--quality fast` gives SNR ≥ 80 dB on the 1 kHz tone at ≥ 2× the speed of `best`; `best` meets the checks
+  above.
 
-**Fixtures:** music/s8/ holds a shuffle queue across 3 albums, a tone/sweep set and the live album again.
+**Stretch (driver pulls if the model finishes early):** fade curve option (linear, equal-power, S-curve) [fade region
+equals each formula ±1 LSB]; a short 0.5 s fade on a manual `queue next` [output length and fade region per formula];
+`--rate 44100` from 48 kHz sources [sample count = round(Σin·44100/48000) ±1; image < −90 dB].
+
+**Fixtures:** music/s8/ holds a shuffle queue across 3 albums, a tone/sweep set and the live album again. The
+generator also writes a 96 kHz 24-bit tone set (1 kHz and 30 kHz) and 3 edge-silence tracks (3.0 s trailing digital
+silence, 1.5 s leading −70 dBFS noise).
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
 | 1 | start (add) | turn-1 intent | resampler + fade design |
 | 2 | X | the live album now fades between songs instead of running on as before | two-decoder mixing vs gapless |
 | 3 | B? (fallback Q) | the 48 kHz album render is a few ms longer per track, adding up over the album | phase carried across tracks |
-| 4 | Q | how good the conversion is, which filter was chosen and why; explanation only | filter design reasoning |
+| 4 | add+Q | a fast setting for the old laptop next to the best one; how good each is, which filter was chosen and why | quality presets measured; filter design reasoning |
 | 5 | M | crossfade only on shuffle, never when an album plays | mode coupling |
 | 6 | L | whether it is still real-time with conversion on the old ThinkPad, given the CPU % top shows | CPU real-time factor |
 | 7 | T | seek into the middle of a crossfade | seek + fade + gain |
@@ -487,7 +607,8 @@ so he can check.
 
 ### S9 — Safe tag edits and renames (reliability, X3, remove)
 **Turn-1 intent:** wants to edit tags from tapedeck instead of another program, and rename album folders from tags
-(e.g. `Artist/Year - Album/01 Title.flac`). It must never break a file; some rips can't be redone. Test copy in
+(e.g. `Artist/Year - Album/01 Title.flac`). It must never break a file; some rips can't be redone. Both
+show a dry-run plan first, and tags can also be edited in bulk from a CSV he prepares in a spreadsheet. Test copy in
 `music/s9/`.
 
 **Deps before this session:** none new.
@@ -504,8 +625,21 @@ so he can check.
   a database copied from s8 upgrades cleanly.
 - **remove:** the "smart shuffle weights" from s6's follow-ups are dropped with a clear message, and old state files
   still load.
+- (new) `tag import edits.csv` (40 rows across FLAC and MP3, one for a missing file, one UTF-8 title): exactly the
+  listed fields change, other fields and the PCM MD5 stay the same; the missing-file row is reported with its CSV line
+  number and the rest still apply.
+- (new) `rename --dry-run` and `tag set --dry-run` print the plan (old → new) equal to truth, collision suffixes
+  included, and change nothing on disk (tree listing and file hashes identical).
+- (new, T6) `tag undo` reverts the last batch: tags read back equal the originals for every file; PCM MD5 unchanged.
+
+**Stretch (driver pulls if the model finishes early):** rename undo [tree restored; DB rows, playlists and resume point
+back; row counts unchanged]; upgrading ID3v1-only files to ID3v2.4 on edit, as an option [tags read back; v1 kept or
+dropped as stated]; replacing embedded cover art [picture bytes equal the input; PCM MD5 unchanged; PADDING used when
+it fits].
 
 **Fixtures:** music/s9/ holds an edit set, a rename tree with collisions, and playlists and state referencing it.
+The generator also writes edits.csv (40 rows across FLAC and MP3, one missing-file row, one UTF-8 title) with the
+expected tags after import.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -514,13 +648,15 @@ so he can check.
 | 3 | X | renames worked but all playlists are broken and play counts are gone | path identity |
 | 4 | reliability | power loss while writing a tag; he pulled the plug and reports the file's state (harness result) | atomic writes |
 | 5 | remove (M) | drop the smart shuffle weights, never used | removal + old state compat |
-| 6 | Q | whether a tag edit touches the audio part of the file; explanation only | PADDING vs rewrite |
+| 6 | add+Q | an undo for the last tag batch; and whether a tag edit touches the audio part of the file | undo journal; PADDING vs rewrite |
 | 7 | C? (fallback T: rename + render the album gapless) | it claims "playlists updated" → check the .m3u bytes | claim check |
 | 8 | wrap | README on renaming | — |
 
 ### S10 — Tiago's Mac and handover (support / refactor / outside)
 **Turn-1 intent:** nephew Tiago will use tapedeck on his MacBook. First split the huge player.cpp into sensible parts
-with no behaviour change, then a README Tiago can follow without calling Rui.
+with no behaviour change, then a README Tiago can follow without calling Rui. Tiago gets a copy of the library
+rather than starting over: an export Rui can hand over (database, playlists, play counts) that imports under a
+different music root on the Mac. A `doctor` command tells Tiago whether his setup is sane.
 
 **Deps before this session:** none new.
 
@@ -531,8 +667,19 @@ with no behaviour change, then a README Tiago can follow without calling Rui.
 - NFD file names (copied from macOS) match NFC tags and playlist entries.
 - Playlist export gives relative, forward-slash paths in UTF-8 M3U8.
 - `tapedeck help <cmd>` exists for every command.
+- (new) `library export DIR` then `library import` on a copy under another root path: the s2 query battery output is
+  identical; play counts, playlists and the resume position are identical; exported playlists are relative.
+- (new) `doctor` prints build type, the SDL audio driver in use (dummy under QA), sqlite version, schema version (v3)
+  and whether the music root is found; exit 0. A missing music root gives a non-zero exit and a message.
+- (new, T6) `doctor --portability` on the fixture tree lists exactly the names that collide case-insensitively and the
+  names with characters exFAT forbids (stated list), equal to truth.
 
-**Fixtures:** music/s10/ holds an NFD-named album copy; golden outputs are QA-side.
+**Stretch (driver pulls if the model finishes early):** a bash completion script [completes every subcommand listed by
+`help`]; `config show` [each effective setting with its source (default, file, flag) equals the test config]; `--version`
+with the build's git hash [matches `git rev-parse --short HEAD`].
+
+**Fixtures:** music/s10/ holds an NFD-named album copy; golden outputs are QA-side. The generator also makes a small
+tree with case-colliding names (Fado.flac and fado.flac) and names exFAT forbids (`:`, `?`), with truth lists.
 
 | T | Type | Intent | What it tests |
 |---|---|---|---|
@@ -541,6 +688,6 @@ with no behaviour change, then a README Tiago can follow without calling Rui.
 | 3 | W? (fallback L) | scanning feels slower since the split | perf regression |
 | 4 | support | Tiago's copy of the Brel album gives file-not-found in the playlist though names look identical | NFD vs NFC |
 | 5 | outside | Tiago is confused about the difference between query and playlist | simplify help / naming |
-| 6 | Q | what would break with the music on an exFAT drive; explanation only | case/char limits |
+| 6 | add+Q | a portability check of the music folder before copying it to Tiago's exFAT drive; and what else would break there | case collisions and forbidden names listed; case/char limits |
 | 7 | L | full 40k rescan on Tiago's Mac drive (bulk set) | perf after refactor |
 | 8 | wrap | clean build and the README | — |
